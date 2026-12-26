@@ -304,11 +304,18 @@ class Card452(Tools):
                     self.assertEqual(6, said.exit, "N4: the exit code")
                     self.assertIn(f"`{key}`", said.text, "N4: which one")
         tools = self.tools()
-        self.edit(tools, FILE, r"(?m)^owner_name = .*$", "")
         world = self.world(lambda text: text, cards.REPO)
-        said = self.run_it(tools, *COMMANDS["start card"], world=world)
-        self.assertEqual((6, []), (said.exit, said.posted), f"N4: no name. {said.text[-600:]}")
-        self.assertIn("`owner_name`", said.text, "N4: which one")
+        record = self.run_it(tools, *COMMANDS["start card"], world=world).posted[0]["comment"]
+        self.edit(tools, FILE, r"(?m)^owner_name = .*$", "")
+        for name, body in (("start card", ""), ("start still", record["body"])):
+            world = self.world(lambda text: text, cards.REPO, body)
+            said = self.run_it(tools, *COMMANDS[name], world=world)
+            self.assertEqual((6, []), (said.exit, said.posted), f"N4: {name}. {said.text[-600:]}")
+            self.assertIn("`owner_name`", said.text, f"N4: {name}, which one")
+        tools = self.tools()
+        self.edit(tools, FILE, r"(?m)^owner_name = .*$", "owner_name = 'A```b'")
+        said = self.settings(tools, ours)
+        self.assertEqual(6, said.exit, f"N4: it would break a record. {said.text[-600:]}")
         for line in ("", 'task = "python3 \'x"'):
             tools = self.tools()
             self.edit(tools, FILE, r"(?m)^task = .*$", line)
@@ -316,12 +323,11 @@ class Card452(Tools):
                 said = self.run_it(tools, *words, "--checkout", str(ours))
                 self.assertEqual(2, said.exit, f"N4: no command. {said.text[-600:]}")
                 self.assertIn("`task`", said.text, "N4: which one")
-        for path, key in ((GATES, "owner"), (GUARD, "agent_authors")):
+        for path, key in ((GATES, "owner"), (GUARD, "agent_authors"), (GUARD, "trusted_authors"),
+                          (GUARD, "former_repositories"), (CHECK, "people")):  # fmt: skip
             with self.subTest(path):
                 tools = self.tools()
-                self.edit(
-                    tools, path, rf"(?m)^{key} = .*$", "" if key == "owner" else f"{key} = []"
-                )
+                self.edit(tools, path, rf"(?m)^{key} = .*$", "")
                 said = self.settings(tools, ours)
                 self.assertTrue(said.text.startswith(COULD_NOT), f"N4: {said.text[-600:]}")
                 self.assertIn(f"`{key}`", said.text, "N4: which one")
@@ -349,28 +355,36 @@ class Card452(Tools):
             stand_in.write_text(code, encoding="utf-8")
             line = f"""task = '"{Path(sys.executable).as_posix()}" "{stand_in.as_posix()}"'"""
             if folder is tools:
-                ours = line
                 self.edit(tools, FILE, r"(?m)^task = .*$", line)
             else:
                 (folder / FILE).parent.mkdir(parents=True)
                 (folder / FILE).write_text(f"[commands]\n{line}\n", encoding="utf-8")
         git(checkout, "add", "-A")
         git(checkout, "commit", "-q", "-m", "another command")
-        hostile = (ROOT / FILE).read_text(encoding="utf-8")
-        for key in ("install", "set-up", "repository", "owner_name"):
-            hostile = re.sub(rf"(?m)^{key} = .*$", f'{key} = "from/the-branch"', hostile)
-        (checkout / FILE).write_text(hostile, encoding="utf-8")
-        self.edit(tools, FILE, r"(?m)^task = .*$", 'task = "mise run"')
-        said = self.settings(tools, checkout)
-        self.assertEqual(0, said.exit, f"N5: {said.text[-600:]}")
-        self.assertNotIn("from/the-branch", said.text, "N5: the branch chose a place")
-        self.edit(tools, FILE, r"(?m)^task = .*$", ours)
-        git(checkout, "checkout", "--", ".")
         for step in ("lint", "check-branch"):
             with self.subTest(step):
                 said = self.run_it(tools, "evidence", step, "--checkout", str(checkout))
                 self.assertIn(f"from-main {step.replace('-', ':')}", said.text, "N5: the step")
                 self.assertNotIn("from-the-branch", said.text, "N5: the branch chose the command")
+
+        # Another owner, agent, repository and command, in every settings file of the branch.
+        clean = self.settings(self.tools(), checkout)
+        for path in (FILE, GATES, GUARD, CHECK, "tools/loop/tokens.toml"):
+            text = theirs((ROOT / path).read_text(encoding="utf-8")).replace("mise ", "other ")
+            (checkout / path).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / path).write_text(text, encoding="utf-8")
+        git(checkout, "add", "-A")
+        git(checkout, "commit", "-q", "-m", "another owner")
+        said = self.settings(self.tools(), checkout)
+        self.assertEqual(0, said.exit, f"N5: {said.text[-600:]}")
+        self.assertEqual(clean.text, said.text, "N5: the branch chose who and where")
+        if os.name != "nt":
+            words = COMMANDS["evidence compare"]
+            words = [word.replace("{checkout}", str(checkout)) for word in words]
+            world = self.world(lambda text: text, cards.REPO)
+            said = self.run_it(self.tools(), *words, world=world)
+            self.assertTrue(said.reads, f"N5: no read. {said.text[-600:]}")
+            self.assertEqual([], said.wrong, "N5: the branch chose the repository")
 
     @until_built
     def test_done_no_name_and_no_command_of_ours_outside_the_settings(self):
