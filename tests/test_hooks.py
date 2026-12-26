@@ -148,14 +148,14 @@ class OtherWorktreeTests(unittest.TestCase):
 
     def test_a_project_folder_that_is_no_repository(self):
         """The first repository seen is watched then, and the other worktrees of that one."""
-        with tempfile.TemporaryDirectory() as plain:
-            with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": plain}):
-                for where in (self.repo.root, self.other):
-                    payload = {"tool_name": "Bash", "tool_input": {"command": str(where)}}
-                    _run(self.repo, "claude", "pre-tool", payload | {"cwd": str(where)})
-                self.repo.write("AGENTS.md", "changed\n")
-                self._edit_other()
-                code, _, said = _run(self.repo, "claude", "stop", {"cwd": plain})
+        plain = self.enterContext(tempfile.TemporaryDirectory())
+        with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": plain}):
+            for where in (self.repo.root, self.other):
+                payload = {"tool_name": "Bash", "tool_input": {"command": str(where)}}
+                _run(self.repo, "claude", "pre-tool", payload | {"cwd": str(where)})
+            self.repo.write("AGENTS.md", "changed\n")
+            self._edit_other()
+            code, _, said = _run(self.repo, "claude", "stop", {"cwd": plain})
         self.assertEqual(code, 2)
         self.assertEqual(said.count("changed since this session began: AGENTS.md"), 2)
         self.assertEqual(said.count("clerk: in "), 1)
