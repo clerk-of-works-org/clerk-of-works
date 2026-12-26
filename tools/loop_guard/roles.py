@@ -86,15 +86,16 @@ def brief_role(text: str) -> str:
 
 
 def recorded(text: str) -> Pair | None:
-    """The models of a build's start record, or None for any other brief: those choose nothing."""
-    blocks = rules.blocks_in(text, "loop-start") if _role_and_start(text)[1] else []
-    return {role: blocks[0].get(role, "") for role in BUILD} if len(blocks) == 1 else None
+    """The models of a start record, or None for any other brief: those choose nothing."""
+    role, is_start = _role_and_start(text)
+    blocks = rules.blocks_in(text, "loop-start") if is_start else []
+    return {one: blocks[0].get(one, "") for one in pair_of(role)} if len(blocks) == 1 else None
 
 
 def _role_and_start(text: str) -> tuple[str, bool]:
     names = "|".join(ROLES)
     found = re.search(rf"brief-[0-9a-z]+-({names})(-start-)?\b", rules.brief_id(text))
-    return (found[1], bool(found[2]) and found[1] in BUILD) if found else ("", False)
+    return (found[1], bool(found[2])) if found else ("", False)
 
 
 def notes(
