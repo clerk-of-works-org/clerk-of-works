@@ -8,7 +8,7 @@ Runtime guards run in the agent hooks, while the agent works, not at commit time
 
 ## Early feedback, not the security boundary
 
-The boundary is the commit hook and CI, which read what actually changed, so secrets and forbidden files are refused there whatever happened while the agent worked. A change to a protected file is not refused there: it is [named for a person to review](../reference/checks.md#changes-to-what-judges-a-change). The runtime guards stop most mistakes and prompt-injected actions before they happen and tell the agent why, which saves a wasted commit.
+The boundary is the commit hook and CI, which read what actually changed, so secrets and forbidden files are refused there whatever happened while the agent worked. A change to a protected file is not refused there: it is [named for a person to review](../reference/checks.md#changes-to-what-judges-a-change). The runtime guards stop many mistakes and prompt-injected actions before they happen and tell the agent why, which saves a wasted commit. What a shell command does to a protected file is only reported after it ran.
 
 A shell has endless spellings, and the guards read commands, not running programs, so they are best effort. A gap is fixed when it is common or cheap to close, not chased spelling by spelling.
 
@@ -22,9 +22,9 @@ Only tools that change files are guarded: reading is never blocked, wherever the
 
 Shell commands go through a small reader (`shell.py`), not a full shell. It splits a command line into simple commands, sees past `sudo`, `env`, `VAR=value` and `sh -c "..."`, follows `cd`, and finds what each command writes: redirects, `tee`, `cp`, `mv`, `rm`, `sed -i`, `git rm`, `find -delete` and others. The scope fence applies to those targets as it does to edit tools.
 
-Protected files are stricter, because a reader can never know every program. Any command that is not on a short read-only list (`cat`, `grep`, `git diff` and the like) and names a protected file is blocked, whether the name is a word, part of a quoted word or matched by a wildcard. Removing, moving or copying over a folder counts as touching every protected file inside it.
+A command is not judged by the protected files it names. No reader can know every program, so that stopped honest commands and missed real changes. An edit tool that names a protected file is refused, and so is a patch passed to `apply_patch` or `git apply`, or any text in a command that looks like one. Any other command runs, unless another guard refuses it, and the clerk then [says what changed on disk](#changes-to-protected-files-and-git-hooks). Not being stopped does not mean it is allowed: only a person may decide to change these files.
 
-Text fed to a shell, through `| sh`, `eval`, `<<<` or a heredoc, is treated as code, so every word in it is checked. Patches passed to `apply_patch` or `git apply` are read for the files they change.
+This is a trade. The report comes after the change, so it cannot undo harm, and [some changes pass in silence](#what-the-look-does-not-see).
 
 ## The guards
 
@@ -59,7 +59,7 @@ The scope fence has two rules. It always blocks agent writes outside the reposit
 
 The scope fence is enforced at the agent hook layer, not at the git level. The commit hook and CI do not check it, because they judge the change itself, not where it was written from.
 
-Only people can change the fence. A person runs `clerk task scope <id> <paths...>` with the **full** new list, for example `clerk task scope PAY-12 "src/pay/**" "tests/pay/**"`. With no paths, the task may change anything in the project. Agents are refused `clerk task scope`, `clerk task start --scope`, starting another task while one is fenced, and edits to the file that stores the scope. [People-only commands](#people-only-commands) gives the limits of this. `.clerk/config.toml` is itself protected, so an agent cannot widen the fence by editing the config.
+Only people can change the fence. A person runs `clerk task scope <id> <paths...>` with the **full** new list, for example `clerk task scope PAY-12 "src/pay/**" "tests/pay/**"`. With no paths, the task may change anything in the project. Agents are refused `clerk task scope`, `clerk task start --scope`, starting another task while one is fenced, and edits to the file that stores the scope with an edit tool. A shell command that rewrites that file is neither refused nor reported. [People-only commands](#people-only-commands) gives the limits of this. `.clerk/config.toml` is itself protected, so an agent that edits the config to widen the fence is refused or reported.
 
 ## People-only commands
 
@@ -80,16 +80,17 @@ If `clerk` refuses you, your terminal was started by an agent's tool. Open a new
 
 ## What the runtime guards cannot see
 
-A program's own file writes, such as a script, a patch read from a file or a build step, do not appear in the command line. Naming a protected file is enough to block, so `python -c "open('AGENTS.md', 'w')"` is caught, but a path built at run time is not refused. Shell variables the hook cannot see, `cd -` and unusual quoting are treated as unknown and allowed.
+A program's own file writes, such as a script, a patch read from a file or a build step, do not appear in the command line. So the scope fence does not refuse them. Shell variables the hook cannot see, `cd -` and unusual quoting are treated as unknown and allowed.
 
-A protected file changed this way is reported after the call, and named again as `protected-change` at commit and in CI. The end-of-turn check leaves that second name out. Other changes still show up in `git diff`, so the commit hook and CI check them like any other change.
+A protected file changed by any command is reported after the call, and named again as `protected-change` at commit and in CI. The end-of-turn check leaves that second name out. Other changes still show up in `git diff`, so the commit hook and CI check them like any other change.
 
 ## Changes to protected files and git hooks
 
-Before the first tool call of a session, the clerk notes what is in every protected file, in git's hooks and in `core.hooksPath`. It looks again after each call and when the agent stops, and says what differs from that first look. It reads the disk, not the command and not git, so it does not matter what made the change, or whether git ignores the file, was told to skip it or has already committed it.
+Before the first tool call of a session, the clerk notes what is in every protected file, in git's hooks and in `core.hooksPath`. It looks again after each call and when the agent stops, and says what differs from that first look. It reads the disk, not the command and not git, so it does not matter what made the change, or whether git ignores the file, was told to skip it or has already committed it. This is all that stands between a shell command and these files while the agent works. It has not been tried in a live Kiro or Copilot session.
 
-- **After a call,** a change is said once, as a block. The call has already run, so this undoes nothing: it makes the agent read the report. It tells the agent not to undo the change and to tell you. A report names up to 50 paths and counts the rest, which are named after the next calls.
+- **After a call,** a change is said once, as a block. The call has already run, so this undoes nothing: it makes the agent read the report. Git cannot bring back a deleted file that it does not track, or a deleted `.git`, and an agent that approves its own edit to a shared file has done so before you hear of it. It tells the agent not to undo the change and to tell you. A report names up to 50 paths and counts the rest, which are named after the next calls.
 - **When the agent stops,** it is held for one more turn and told once more, then it may stop. After three holds in a row it is told without being held.
+- **Other worktrees** of the project are watched from the first call the agent makes in them, and from then on at every event. Each is compared with its own first look, by the protected list of its own config, and its report starts with its folder. Git's hooks and `core.hooksPath` are looked at for the project only. A worktree that is removed is no alarm.
 - **It accuses nobody.** Your own edit, `clerk approve`, `clerk accept`, a branch switch or a merge is reported too. The clerk does not know who or what made a change.
 - **A file that changes again** is said again. A file that is put back is not mentioned. A git hook that Clerk installs during the session counts as the new starting point, so removing it is said.
 - **What the clerk could not check** is said, never taken for "nothing changed": a file it cannot read, git failing, or its record of the first look lost.
@@ -113,16 +114,20 @@ Some ordinary set-ups are still reported:
 - One in a project whose path has a space, unless uv made it, or one with other letters than plain English ones, if the installer puts that path in the first line.
 - One with a copied Python (`venv --copies`), or with PyPy.
 
+### What the look does not see
+
 It does not see:
 
 - What `.venv/bin/clerk` runs in the end. The clerk looks at the file and at the Python it starts, not at what that Python then loads: Clerk's own code, or code added to `.venv`. It does not check that the program is a genuine Python either. So a script that sets up `.venv` and also changes one of these is not reported. Nor is a set-up over a fake file that was reported earlier in the session: the agent is not told of that fake again when it stops.
 - A Python swapped beside a `.venv/bin/clerk` that was there when the session began.
-- A change undone before the next look, such as within one call.
-- Clerk's hooks being switched off. Emptying `.clerk/bin/hook`, or a setting that stops the agent running hooks, silences the report as well.
-- Files outside the repository, and the network. If a protected folder is a link to one, only the files directly in it are compared. The session watches the repository it first looked at, so another one, or another worktree, that the agent moves to is not watched.
-- Clerk's own state in `.clerk/local/`, except `approvals.json` and `accepted.json`. Someone who rewrites the record of the first look there hides a change.
-- The rest of `.git/`, such as other git settings that run programs. Hooks are the files directly in git's hooks folder, not a script that one of them calls.
-- What changed before all of `.clerk/local/` was deleted, when that happened in a call that failed or between two calls, such as by `git clean -fdx`. The next look then counts as the first.
+- A change undone before the next look, such as within one call, or a file put back as the session found it. That can throw away an edit you made since, and nobody is told.
+- Clerk's hooks being switched off. Emptying `.clerk/bin/hook` silences the report, and the commit hook too, which starts the same file. Only CI then names it, in a note that fails nothing. Deleting that file can leave the agent stuck, because its every call is then refused. A setting that stops the agent running hooks is silent too.
+- Files outside the repository, and the network. If a protected folder is a link to one, only the files directly in it are compared. The session watches the project, or the first repository it looked at when the project folder is not one. It watches no other repository.
+- What a command sent from the project's folder does in a worktree that the agent has not worked in, such as `cd ../second && …`, however often. The commit there names the change, if git tracks the file.
+- A path that you protect after the session's first look.
+- Clerk's own state in `.clerk/local/`, except `approvals.json` and `accepted.json`. So nothing is said when an agent rewrites `active-task.json`, which holds a task's scope, to lift its limit, or changes the log of catches. Someone who rewrites the record of the first look there hides a change.
+- The rest of `.git/`, such as the index, and other settings in `.git/config` that run programs. Hooks are the files directly in git's hooks folder, not a script that one of them calls.
+- What changed in a call that also deleted `.clerk/local/`, such as `git clean -fdx`, or before it. You hear only that the record is lost, and the worktrees the agent worked in are forgotten with it. If the call failed, or it happened between two calls, you hear nothing. The next look then counts as the first.
 - A look that takes longer than the agent waits for a hook, such as over very many or very slow files. The agent then hears nothing.
 - A linked folder in the middle of a pattern with a wildcard before it, such as `docs/x` for `docs/*/rules.md`.
 - A commit that differs from the file on disk ([#197](https://github.com/clerk-of-works-org/clerk-of-works/issues/197)). The commit hook and CI check commits.

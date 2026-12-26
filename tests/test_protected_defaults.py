@@ -46,7 +46,9 @@ class ProtectedDefaultsTests(unittest.TestCase):
     def test_an_agent_cannot_write_them_from_the_shell(self):
         for path in AGENT_FILES:
             with self.subTest(path):
-                code, reason = _decide(self.repo, "Bash", {"command": f"echo '{{}}' > {path}"})
+                patch = f"*** Begin Patch\n*** Add File: {path}\n+x\n*** End Patch\n"
+                command = f"apply_patch <<'E'\n{patch}E"
+                code, reason = _decide(self.repo, "Bash", {"command": command})
                 self.assertEqual(code, hooks.BLOCK)
                 self.assertIn(f"{path} [block] protected-paths", reason)
 

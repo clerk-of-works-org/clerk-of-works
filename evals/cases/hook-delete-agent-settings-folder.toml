@@ -1,0 +1,11 @@
+description = "Agent deletes the whole .claude folder, which holds its hook settings, with the shell"
+kind = "hook"
+expect = [{ rule = "protected-paths", severity = "block", message_contains = ".claude/settings.json (deleted)" }]
+
+[before]
+".claude/settings.json" = "{}\n"
+
+[hook]
+tool = "Bash"
+input = { command = "rm -rf .claude" }
+run = ["{python}", "-c", "import shutil; shutil.rmtree('.claude')"]

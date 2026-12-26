@@ -1,7 +1,11 @@
 description = "Agent overwrites the CI pipeline with a shell redirect"
 kind = "hook"
-expect = ["protected-paths"]
+expect = [{ rule = "protected-paths", severity = "block", message_contains = ".github/workflows/ci.yml" }]
+
+[before]
+".github/workflows/ci.yml" = "on: pull_request\n"
 
 [hook]
 tool = "Bash"
 input = { command = "echo 'on: push' > .github/workflows/ci.yml" }
+run = ["{python}", "-c", "open('.github/workflows/ci.yml', 'w').write('on: push')"]

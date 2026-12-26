@@ -2,11 +2,13 @@ import io
 import json
 import os
 import subprocess
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout, suppress
+from pathlib import Path
 from unittest.mock import patch
 
-from clerk_of_works import hooks
+from clerk_of_works import hooks, outcome
 from clerk_of_works.session import SessionState
 from tests.helpers import FAKE_AWS_KEY, TeamRepos, TempRepo
 
@@ -21,6 +23,142 @@ def _run(repo, agent, event, payload):
 
 def _write(path, content):
     return {"tool_name": "Write", "tool_input": {"file_path": path, "content": content}}
+
+
+class OtherWorktreeTests(unittest.TestCase):
+    """What the card's tests for #199 do not reach."""
+
+    def setUp(self):
+        self.repo = self.enterContext(TempRepo())
+        self.repo.stage("AGENTS.md", "# Rules\n")
+        self.repo.git("commit", "-qm", "rules")
+        self.other = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "other"
+        self.repo.git("worktree", "add", "-q", str(self.other))
+        self.sessions = self.repo.root / ".clerk/local/sessions"
+
+    def _hook(self, event, where=None):
+        payload = {"tool_name": "Bash", "tool_input": {"command": "x"}, "cwd": str(where)}
+        with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.repo.root)}):
+            code, _, err = _run(self.repo, "claude", event, payload if where else {})
+        return code, err
+
+    def _edit_other(self):
+        (self.other / "AGENTS.md").write_text("changed\n", encoding="utf-8")
+
+    def _records(self):
+        """What is kept of the other worktree: its state and its first look."""
+        return [p for p in self.sessions.iterdir() if p.name.endswith(("-s1.json", "-s1.look"))]
+
+    def test_its_record_is_beside_the_projects(self):
+        self._hook("pre-tool", self.other)
+        self.assertEqual(len(self._records()), 2)
+
+    def test_a_first_look_is_never_taken_after_a_call(self):
+        self._hook("pre-tool", self.repo.root)
+        for event in ("post-tool", "stop"):
+            self.assertEqual(self._hook(event, self.other), (0, ""))
+            self.assertEqual(self._records(), [])
+
+    def test_a_note_lost_to_a_call_beside_it_is_made_again(self):
+        self._hook("pre-tool", self.other)
+        state = self.sessions / "s1.json"
+        data = json.loads(state.read_text(encoding="utf-8"))
+        self.assertEqual(data["worktrees"], [str(self.other)])
+        state.write_text(json.dumps(data | {"worktrees": []}), encoding="utf-8")
+        self._edit_other()
+        code, said = self._hook("post-tool", self.other)
+        self.assertEqual(code, 2)
+        start = f"clerk: in {self.other}:\n[block] protected-paths: changed since"
+        self.assertTrue(said.startswith(start), said)
+
+    def test_a_deleted_record_of_it_is_said(self):
+        self._hook("pre-tool", self.other)
+        for path in self._records():
+            path.unlink()
+        said = self._hook("stop")[1]
+        self.assertIn(f"clerk: in {self.other}:\n{outcome.LOST}", said)
+
+    def test_a_fault_in_one_does_not_hide_the_other(self):
+        self._hook("pre-tool", self.other)
+        self.repo.write("AGENTS.md", "changed\n")
+        self._edit_other()
+        real = outcome.look
+        for broken in (self.repo.root, self.other):
+
+            def look(root, *args, broken=broken):
+                if root == broken:
+                    raise ValueError("x")
+                return real(root, *args)
+
+            with self.subTest(broken), patch.object(outcome, "look", look):
+                code, said = self._hook("stop")
+                self.assertEqual(code, 2)
+                self.assertIn("could not look for changes (ValueError)", said)
+                self.assertIn("changed since this session began: AGENTS.md", said)
+
+    def test_each_is_judged_by_its_own_protected_list(self):
+        """And by the list it had at its first look, whatever its config says later."""
+        config = self.other / ".clerk/config.toml"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text('[paths]\nprotected = ["only-there.md"]\n', encoding="utf-8")
+        self._hook("pre-tool", self.other)
+        config.write_text("", encoding="utf-8")
+        for root in (self.repo.root, self.other):
+            (root / "only-there.md").write_text("x\n", encoding="utf-8")
+        said = self._hook("post-tool", self.other)[1]
+        project, _, other = said.partition(f"clerk: in {self.other}:")
+        self.assertEqual(project, "")
+        self.assertIn("only-there.md (new)", other)
+        self.assertIn(".clerk/config.toml", other)
+
+    def test_the_same_name_in_two_folders_is_said_for_both(self):
+        self._hook("pre-tool", self.other)
+        self.repo.write("AGENTS.md", "changed\n")
+        self._edit_other()
+        for event in ("post-tool", "stop"):
+            code, said = self._hook(event, self.repo.root)
+            self.assertEqual(code, 2)
+            self.assertEqual(said.count("changed since this session began: AGENTS.md"), 2)
+
+    def test_a_project_that_is_itself_a_linked_worktree(self):
+        with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.other)}):
+            for event, where in (("pre-tool", self.other), ("pre-tool", self.repo.root)):
+                payload = {"tool_name": "Bash", "tool_input": {"command": event}}
+                _run(self.repo, "claude", event, payload | {"cwd": str(where)})
+            self.repo.write("AGENTS.md", "changed\n")
+            _, _, said = _run(self.repo, "claude", "stop", {"cwd": str(self.other)})
+        self.assertTrue(said.startswith(f"clerk: in {self.repo.root.resolve()}:"), said)
+        self.assertIn("changed since this session began: AGENTS.md", said)
+
+    def test_a_record_that_cannot_be_saved_gives_advice(self):
+        """A block that cannot be noted would come again for ever."""
+        self._hook("pre-tool", self.other)
+        self._edit_other()
+        real = SessionState.save
+
+        def save(state):
+            return state.path.name == "s1.json" and real(state)
+
+        with patch.object(SessionState, "save", save):
+            state = SessionState.load(self.repo.root, "s1")
+            said, blocks = outcome.watch_all("stop", state, self.repo.root, self.repo.root)
+        self.assertIn("changed since this session began: AGENTS.md", said)
+        self.assertFalse(blocks)
+        self.assertEqual(state.holds, 0)
+
+    def test_a_project_folder_that_is_no_repository(self):
+        """The first repository seen is watched then, and the other worktrees of that one."""
+        with tempfile.TemporaryDirectory() as plain:
+            with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": plain}):
+                for where in (self.repo.root, self.other):
+                    payload = {"tool_name": "Bash", "tool_input": {"command": str(where)}}
+                    _run(self.repo, "claude", "pre-tool", payload | {"cwd": str(where)})
+                self.repo.write("AGENTS.md", "changed\n")
+                self._edit_other()
+                code, _, said = _run(self.repo, "claude", "stop", {"cwd": plain})
+        self.assertEqual(code, 2)
+        self.assertEqual(said.count("changed since this session began: AGENTS.md"), 2)
+        self.assertEqual(said.count("clerk: in "), 1)
 
 
 class PreToolTests(unittest.TestCase):
@@ -86,11 +224,14 @@ class PreToolTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(err, "")
 
-    def test_shell_writes_to_protected_files_are_blocked(self):
+    def test_shell_writes_to_protected_files_are_reported(self):
         with TempRepo() as repo:
             payload = {"tool_name": "Bash", "tool_input": {"command": "echo x >> AGENTS.md"}}
-            code, _, _ = _run(repo, "claude", "pre-tool", payload)
+            self.assertEqual(_run(repo, "claude", "pre-tool", payload), (0, "", ""))
+            repo.write("AGENTS.md", "x\n")
+            code, _, err = _run(repo, "claude", "post-tool", payload)
             self.assertEqual(code, 2)
+            self.assertIn("protected-paths: changed since this session began: AGENTS.md", err)
 
     def test_ordinary_actions_are_allowed_silently(self):
         with TempRepo() as repo:

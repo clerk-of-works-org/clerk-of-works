@@ -29,7 +29,9 @@ RULES: dict[str, dict[str, str]] = {
         "what": "An attempt to change the clerk rules, agent hooks and settings, agent "
         "instruction files (AGENTS.md, CLAUDE.md, steering), MCP servers or CI config. Or a "
         "report, after a tool call or when the agent stops, that one of them, a git hook or "
-        "core.hooksPath is not as it was when the session began, whatever changed it.",
+        "core.hooksPath is not as it was when the session began, whatever changed it. An edit "
+        "tool or a patch is refused. A shell command is not: it runs, and is reported after. "
+        "Not being stopped does not mean it is allowed.",
         "why": "If an agent could edit its own guardrails, the guardrails would mean nothing. A "
         "report accuses nobody: a merge or your own edit causes one too.",
         "fix": "A person makes this change and gets it reviewed, like any other change to "

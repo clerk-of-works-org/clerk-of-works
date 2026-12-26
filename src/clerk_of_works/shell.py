@@ -1,15 +1,11 @@
 """Read an agent's shell command well enough to guard it.
 
 This is not a shell, and no reader of command lines can know everything a
-command will do. So it is used in two ways:
-
-- For protected files, the hooks do not try to work out exactly what a command
-  writes. Any command that is not on a short read-only list (``cat``, ``grep``,
-  ``git log`` and the like) and mentions a protected file, directly or through a
-  wildcard, is blocked. That holds however the write is spelled.
-- For the scope fence, which guards against drift rather than attack, it finds
-  what common commands write: redirects, ``tee``, ``cp``, ``mv``, ``rm``,
-  ``sed -i``, ``git rm`` and others, following ``cd``.
+command will do. So it does not guard protected files: ``outcome`` looks at the
+disk after the command. It finds which programs run, for the people-only checks,
+and, for the scope fence, which guards against drift rather than attack, what
+common commands write: redirects, ``tee``, ``cp``, ``mv``, ``rm``, ``sed -i``,
+``git rm`` and others, following ``cd``.
 
 It splits a command line into simple commands, drops heredoc bodies, sees past
 wrappers (``sudo``, ``env``, ``VAR=value``) and into ``sh -c`` and ``eval``.
@@ -21,7 +17,6 @@ show up in ``git diff``, at commit and in CI.
 
 from __future__ import annotations
 
-import glob
 import os
 import re
 import shlex
@@ -42,18 +37,6 @@ _BRACED = re.compile(r"\$\{(\w+)[^{}]*\}")
 _ROUGH_TOKEN = re.compile(r"\|\||&&|;;|&>>|&>|>>|>\||<>|[;&|<>(){}\n]|[^\s;&|<>(){}]+")
 WILDCARD = re.compile(r"[*?[]")
 
-# Programs that only read, so mentioning a protected file is fine.
-_READ_ONLY = {"cat", "less", "more", "head", "tail", "grep", "egrep", "fgrep", "rg", "ag", "ack",
-              "ls", "tree", "wc", "diff", "cmp", "file", "stat", "du", "echo", "printf", "pwd",
-              "which", "type", "whoami", "date", "true", "false", "test", "[", "sort", "uniq",
-              "cut", "tr", "basename", "dirname", "realpath", "readlink", "md5sum", "sha1sum",
-              "sha256sum", "shasum", "column", "nl", "od", "xxd", "hexdump", "strings", "bat",
-              "cd", "pushd", "popd", "jq", "yq", "awk", "sed", "find", "clerk"}  # fmt: skip
-# git subcommands that do not change files in the working tree.
-_GIT_READ_ONLY = {"log", "show", "diff", "status", "blame", "grep", "add", "commit", "push",
-                  "fetch", "describe", "rev-parse", "ls-files", "ls-tree", "remote", "shortlog",
-                  "reflog", "cat-file", "show-ref", "merge-base", "name-rev", "branch", "tag",
-                  "help", "version"}  # fmt: skip
 _GIT_OPTIONS_WITH_VALUES = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 
 
@@ -270,66 +253,6 @@ def git_subcommand(args: list[str]) -> tuple[str, list[str]]:
     while i < len(args) and args[i].startswith("-"):
         i += 2 if args[i] in _GIT_OPTIONS_WITH_VALUES else 1
     return (args[i], args[i + 1 :]) if i < len(args) else ("", [])
-
-
-def read_only(simple: Simple) -> bool:
-    """True if the command only reads files (its redirects are judged separately)."""
-    if not simple.words:
-        return True
-    name, args = program(simple.words[0]), simple.words[1:]
-    if name == "git":
-        sub, rest = git_subcommand(args)
-        return sub in _GIT_READ_ONLY or (sub == "stash" and rest[:1] in (["list"], ["show"]))
-    if name not in _READ_ONLY:
-        return False
-    if name in ("sed", "awk", "perl"):
-        return not any(re.match(r"^-[a-zA-Z]*i", a) or a.startswith("--in-place") for a in args)
-    if name in ("jq", "yq"):
-        return "-i" not in args and "--inplace" not in args
-    if name == "find":
-        return not {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint"} & set(args)
-    if name == "sort":
-        return "-o" not in args and not any(a.startswith("--output") for a in args)
-    return True
-
-
-def feeds_a_shell(simples: list[Simple]) -> bool:
-    """True if text reaches a shell or eval, where any word may be code: `echo ... | sh`."""
-    return any(
-        s.words and program(s.words[0]) in (*_SHELLS, "eval", "source", ".") for s in simples
-    )
-
-
-def words_in(text: str) -> list[str]:
-    """Every word in raw text, heredoc bodies included."""
-    return [w for w in re.split(r"[\s;&|<>()`'\"]+", text) if w]
-
-
-def mentions(simple: Simple) -> list[str]:
-    """Every word, and every piece of a quoted word, that could name a file."""
-    pieces = []
-    for word in simple.words[1:]:
-        for piece in re.split(r"[\s;&|<>()`'\"]+", word):
-            if not piece:
-                continue
-            pieces.append(piece)
-            if "=" in piece:  # --file=AGENTS.md, of=disk.img
-                pieces.append(piece.split("=", 1)[1])
-    return pieces
-
-
-def expand(base: Path | None, target: str, limit: int = 2000) -> list[Path]:
-    """Paths a target names: itself, or what its wildcard matches on disk."""
-    path = _resolve(base, target)
-    if path is None:
-        return []
-    if not WILDCARD.search(target):
-        return [path]
-    try:
-        matches = glob.glob(str(path), recursive=True)[:limit]
-    except (OSError, ValueError, re.error):
-        return []
-    return [Path(m) for m in matches]
 
 
 def write_targets(simple: Simple) -> list[tuple[str, bool]]:
