@@ -102,7 +102,9 @@ class Card:
     def is_request(self, pull: dict) -> bool:
         """Whether a pull request holds a request for a plan of this issue, and nothing else."""
         asked = rules.asked_issue(pull["body"] or "") == self.issue
-        return asked and rules.is_request(pull["body"], self.story.files(pull))
+        if not asked or not self.desk.by_loop(pull):
+            return False
+        return rules.is_request(pull["body"], self.story.files(pull))
 
     is_own, _is_ours = is_card, _is_the_cards  # what another kind of card has its own of
 

@@ -10,6 +10,7 @@ import hashlib
 import io
 import os
 import re
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -925,13 +926,85 @@ class PlanTests(plans.CardTests):
             ({"state": "closed"}, "issue #360 is not open"),
             ({"body": " \n"}, "issue #360 has no text"),
             ({"pull_request": {}}, "#360 is a pull request"),
-            ({"body": "a\u202eb"}, "the text hides something (U+202E, line 10 of the request)"),
+            ({"body": "a\u202eb"}, "the text hides something (U+202E, line 1 of its text)"),
         ):
             with self.subTest(why):
                 world = plans.World()
                 world.issue |= change
                 said = self.run_it(world, "request", "360", "--checkout", os.devnull)
                 self.assertEqual((4, [f"no request: {why}"]), (said.exit, said.lines))
+
+    def test_a_refusal_names_the_place_in_the_issue_and_an_older_file(self):
+        world, made = plans.World(), tempfile.TemporaryDirectory()
+        self.addCleanup(made.cleanup)
+        words = ("request", "360", "--checkout", made.name)
+        self.says("written", plans.REQUEST, self.run_it(world, *words))
+        world.issue["title"] = "a\u202eb"
+        said = self.run_it(world, *words).lines[0]
+        self.assertIn("(U+202E, its title)", said)
+        self.assertIn("work/plans/360.md there is from before: do not commit it", said)
+
+    def test_only_the_loop_s_own_pull_request_asks(self):
+        world = plans.World()
+        world.pull["user"] = user(OUTSIDER)
+        self.refused("another's", (plans.NOT_ONLY,), self.start(world))
+
+    def test_a_plan_whose_challenger_came_first_holds_its_place(self):
+        def world(*roles, **more):
+            one = plans.World(**more)
+            one.loop(501, 11)
+            merge = one.another(379, 13, -60)["merge_commit_sha"]
+            return one, [one.record(role, 13, -30, merge) for role in roles]
+
+        self.says("the challenger", plans.NOT_YET, self.start(world("challenger")[0]))
+        both, records = world("planner", "challenger")
+        self.says("both", plans.NOT_YET, self.start(both))
+        both.loop(400, 13, records[0]["html_url"], card=True)["state"] = "closed"
+        self.started("its pull request is closed", self.start(both))
+        changed = world()[0]
+        changed.data["issues"]["13"]["body"] = "Other"
+        self.started("its text is another now", self.start(changed))
+
+    def test_a_plan_is_over_after_its_pull_request_or_a_week(self):
+        world = plans.World()
+        link = self.keep(world)["html_url"]
+        world.loop(400, ISSUE, link, card=True)["state"] = "closed"
+        over = ("its loop is over",)
+        self.refused("closed", over, self.start(world, "challenger"))
+        old = plans.World()
+        self.keep(old)["created_at"] = old.at(-7 * 86400)
+        self.refused("a week", over, self.start(old, "challenger"))
+
+    def test_a_ready_plan_is_his_turn(self):
+        world = plans.World(60)
+        link = self.keep(world)["html_url"]
+        self.keep(world, "challenger")
+        world.loop(400, ISSUE, link, card=True)["labels"] = [{"name": "loop:ready"}]
+        self.watched(world, f"{TURN} (#360)")
+
+    def test_a_missing_challenger_is_told_though_the_plan_had_waited(self):
+        world = self.full(50)
+        self.watched(world, f"{NEVER} (#360)")
+        for number in ("501", "502"):
+            world.data["pulls"].pop(number)
+        world.data["login"] = AGENT
+        record = self.keep(world)
+        record["created_at"] = record["updated_at"] = world.at(1500)
+        self.watched(world)  # 25 minutes: its session may still come
+        record["created_at"] = record["updated_at"] = world.at(1100)
+        words = self.watched(world, f"{NEVER} (#360)").comments[0]["body"]
+        self.assertIn("has no challenger record", words)
+        self.watched(world)
+
+    def test_what_cannot_be_read_of_a_card_does_not_hide_its_request(self):
+        world = plans.World(45)
+        merge = world.another(390, ISSUE, 5, card=True)["merge_commit_sha"]
+        world.data["fail"] = [f"contents/{CARD}?[('ref', '{merge}')]#1"]
+        world.data["login"] = BOT
+        said = self.run_it(world, "watch", "--post")
+        self.assertEqual(6, said.exit)
+        self.assertIn(f"told: {NEVER} (#360)", said.lines[0])
+        self.assertEqual(1, len(said.comments))
 
     def test_a_main_that_cannot_be_read_gives_no_count(self):
         world = plans.World()

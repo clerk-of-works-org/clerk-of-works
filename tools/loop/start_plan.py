@@ -52,7 +52,7 @@ def count_in(text: str) -> int:
     return int(found[1]) if found else 0
 
 
-def hidden(text: str) -> str:
+def hidden(text: str, whose: str = "the request") -> str:
     """The first sign that a reader would not see, and its line, or nothing."""
     gap = GAP.search(text)
     found = [(gap.start(), "a gap of 100 or more")] if gap else []
@@ -63,7 +63,7 @@ def hidden(text: str) -> str:
     if not found:
         return ""
     place, name = min(found)
-    return f"{name}, line {text.count(chr(10), 0, place) + 1} of the request"
+    return f"{name}, line {text.count(chr(10), 0, place) + 1} of {whose}"
 
 
 def _is_hidden(sign: str, before: str) -> bool:
@@ -90,9 +90,13 @@ def request(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
     path = rules.request_path(number)
     held = desk.records.one(f"{path} on main", f"contents/{path}?ref=main", may_be_absent=True)
     text = text_of(issue, 1 + (count_in(desk.text(path, "main")[1]) if held else 0))
-    if sign := hidden(text):
-        return "no request:", f"the text hides something ({sign})"
     file = Path(options.checkout, path)
+    if sign := hidden(text):
+        # Where it is in the issue, as that is where somebody has to take it out.
+        title, body = hidden(issue["title"]), issue["body"].replace("\r\n", "\n")
+        sign = f"{title.partition(',')[0]}, its title" if title else hidden(body, "its text")
+        old = f"; {path} there is from before: do not commit it" if file.exists() else ""
+        return "no request:", f"the text hides something ({sign}){old}"
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_bytes(text.encode())
     return "request:", (
@@ -175,12 +179,17 @@ def builds_of(desk: Desk, record: dict, pulls: list[dict]) -> list[dict]:
 
 
 def under_way(desk: Desk, issue: int, role: str, pulls: list[dict]) -> str:
-    """The link of the newest record of this role on the issue, if what it started still runs."""
+    """The link of the newest record of this role on the issue, or of a plan's other role, if what
+    it started still runs."""
     comments = desk.comments(issue)
-    mine = [one for one in filter(desk.by_loop, comments) if record_in(one).get("role") == role]
-    if not mine or is_over(desk, mine[-1], comments, pulls):
+    starts = [(record_in(one), one) for one in filter(desk.by_loop, comments)]
+    # Either role of a plan may start first, and both end together.
+    either = roles.PLAN if role in roles.PLAN else (role,)
+    starts = [(block, one) for block, one in starts if block.get("role") in either]
+    newest = [one for block, one in starts if block.get("merge") == starts[-1][0].get("merge")]
+    if not newest or any(is_over(desk, one, comments, pulls) for one in newest):
         return ""
-    return mine[-1]["html_url"]
+    return newest[-1]["html_url"]
 
 
 # --- the request as a kind of card ----------------------------------------------------------------

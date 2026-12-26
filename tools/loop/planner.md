@@ -31,7 +31,7 @@ Your brief's id then starts `brief-<n>-planner-start-`: code made it from a requ
 - **Ask Ryan before the card only if** you cannot say in one sentence what is true afterwards, or two parts ask for opposite things. Any other gap is a decision on the card.
 - **If the issue has changed since,** the card says how. You still plan the request's text.
 - **If the card's pull request is open,** go on there, on its branch, his newest Request changes first, with your own record as `brief:`. Never open a second one.
-- **Before your first push, each hand-over and any `LOOP STOPPED`,** ask `still` with your record's number, as "When the brief is a start record" in [engineer.md](engineer.md) says, and do what it says there of each answer. The rest of that part is for builds.
+- **Before your first push, each hand-over and any `LOOP STOPPED`,** ask `still` with your record's number, as "When the brief is a start record" in [engineer.md](engineer.md) says, and do what it says there of each answer, but one: `a build is open` with the link of your own pull request means that it is not exactly the card, by its files or its first line, so put that right and ask again. The rest of that part is for builds.
 
 ## The work
 

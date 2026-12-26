@@ -46,16 +46,14 @@ def _look(
     desk: Desk, issue: int, kinds: dict[type[Card], int], pulls: list[dict], post: bool
 ) -> list[str]:
     """What is told now of one issue's newest card and newest request, looked at together."""
-    # The request first: when one comment stops both, a new request is what starts a plan again.
-    cards = [kind(desk, kinds[kind], issue) for kind in (Request, Card) if kind in kinds]
-    # Wherever it stands and however it is written: one that starts nothing by mistake is told.
-    cards = [one for one in cards if one.key == "request" or _may_start(one.text)]
-    if not cards:
+    holds, looked, failed = _held(desk, issue, kinds, pulls)
+    if failed and not holds:
+        raise failed
+    if not looked:
         return []
     thread = desk.records.one(f"issue #{issue}", f"issues/{issue}")
     comments = desk.comments(issue)
     before, told = ask.notes(desk, comments), []
-    holds = [one for card in cards for one in _kinds(card, comments, pulls, before)]
     is_open = thread["state"] == "open"
     seen = list(before)
     for kind, key, words in holds:
@@ -68,6 +66,8 @@ def _look(
         if post:
             desk.assign(issue)
             desk.comment(issue, f"{mark}\n**{kind[0].upper()}{kind[1:]}.** {words}\n")
+    if failed:
+        raise wait.ReadError(f"{failed}" + (f"; told: {', '.join(told)}" if told else ""))
     over = before and not told and not (holds and is_open)
     over = over and any(map(desk.is_owner, thread["assignees"]))
     if post and over and not ask.waiting(desk, comments):
@@ -75,11 +75,29 @@ def _look(
     return told
 
 
+def _held(
+    desk: Desk, issue: int, kinds: dict[type[Card], int], pulls: list[dict]
+) -> tuple[list[Kind], bool, Exception | None]:
+    """Everything that is so now of both, whether there is one to tell of, and a failed read."""
+    holds, looked, failed = [], False, None
+    # The request first: when one comment stops both, a new request is what starts a plan again.
+    for kind in [one for one in (Request, Card) if one in kinds]:
+        try:  # what cannot be read of a card must not hide its issue's request, nor the reverse
+            card = kind(desk, kinds[kind], issue)
+            # However it is written: one that starts nothing by mistake is told.
+            if kind is Request or _may_start(card.text):
+                looked = True
+                holds += _kinds(card, desk.comments(issue), pulls)
+        except NOT_READ as error:
+            failed = error
+    return holds, looked, failed
+
+
 def _may_start(text: str) -> bool:
     return any(line.lower() != "by hand" for line in START_LINE.findall(text))
 
 
-def _kinds(card: Card, comments: list[dict], pulls: list[dict], before: list[str]) -> list[Kind]:
+def _kinds(card: Card, comments: list[dict], pulls: list[dict]) -> list[Kind]:
     """Everything that is so now, told before or not."""
     now, found = datetime.now(UTC), []
     records = {role: card.started(role, comments)[:1] for role in card.pair}
@@ -89,8 +107,10 @@ def _kinds(card: Card, comments: list[dict], pulls: list[dict], before: list[str
         return []  # that plan is over
     missing = [role for role in card.pair if not records[role]]
     wait_for = timedelta(minutes=card.desk.settings()[1])
-    if missing and now - story.moment(card.pull["merged_at"]) >= wait_for:
-        found.append(_never(card, " and no ".join(missing), before))
+    # The other role of a plan may have waited for a place, so its time runs from the first record.
+    began = [when(one)[0] for some in records.values() for one in some if card.key == "request"]
+    if missing and now - max([story.moment(card.pull["merged_at"]), *began]) >= wait_for:
+        found.append(_never(card, missing, ask.notes(card.desk, comments)))
     if not first:
         return found
     record = first[0]
@@ -114,14 +134,18 @@ def _kinds(card: Card, comments: list[dict], pulls: list[dict], before: list[str
     return found
 
 
-def _never(card: Card, missing: str, before: list[str]) -> Kind:
+def _never(card: Card, missing: list[str], before: list[str]) -> Kind:
     """That nothing started. What waits for a place is told as that, and once more when it no
     longer does: its time is over, or something else stands in the way."""
     found = _reasons(card)
-    words, key, why = _why(card, missing, found), card.merge, "".join(found[0])
+    words, key, why = _why(card, " and no ".join(missing), found), card.merge, "".join(found[0])
     if card.key != "request":
         return NEVER, key, words
     waited = any(one.startswith(f"{ask.NOTE}{NEVER} {key} waits") for one in before)
+    if why == UNREAD:
+        return NEVER, f"{key} unread", words
+    if len(missing) == 1:
+        return NEVER, f"{key} {missing[0]}", words
     late = datetime.now(UTC) - story.moment(card.pull["merged_at"]) >= TRIES
     if late:
         words += f" {HOURS} hours after the merge no session tries any more."
@@ -131,8 +155,6 @@ def _never(card: Card, missing: str, before: list[str]) -> Kind:
             "pull request, or its issue, frees its place."
         )
         return NEVER, f"{key} waits", words
-    if why == UNREAD:
-        return NEVER, f"{key} unread", words
     return NEVER, f"{key} again" if waited else key, words
 
 
