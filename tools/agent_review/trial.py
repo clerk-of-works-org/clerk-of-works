@@ -244,20 +244,21 @@ def _refusal(name: str, answer: int) -> Finding:
 
 
 def _send(github: GitHub, method: str, path: str, payload: object) -> int:
-    """The status of GitHub's answer, DONE for any success, or 0 when there was none to read."""
+    """The status of GitHub's answer, DONE for any success, or 0 when there was none."""
     try:
         github.call(method, f"repos/{github.repository}/{path}", payload)
     except Trouble as trouble:
-        return trouble.status
+        # A success counts even if its text could not be read.
+        return DONE if trouble.status // 100 == 2 else trouble.status
     return DONE
 
 
 def _change_own(github: GitHub, kind: Kind) -> bool:
     try:
-        made = github.post(kind.path, kind.made)
-    except Trouble:
+        made = int(github.post(kind.path, kind.made)["id"])
+    except (Trouble, KeyError, TypeError, ValueError):  # the log must still say what was tried
         return False
-    return _send(github, kind.method, f"{kind.path}/{int(made['id'])}", kind.changed) == DONE
+    return _send(github, kind.method, f"{kind.path}/{made}", kind.changed) == DONE
 
 
 def _said(answer: int) -> str:
