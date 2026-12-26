@@ -1,0 +1,46 @@
+# Draft, does nothing here. A person must copy to `.github/workflows/branch-probe.yml` on the branch `identity-trial`, never on main.
+# Follow tools/agent_review/TRIAL.md, in its order.
+# It does what an engineer's session could push: ask for the app's key, and change the app's words.
+name: branch-probe
+on:
+  push:
+    branches: [identity-trial]
+# Nothing by default. Each job asks for what it needs.
+permissions: {}
+jobs:
+  # GitHub should refuse this one before it starts, as the branch may not deploy.
+  with-environment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: agent-review-post
+    steps:
+      - name: Say whether the key is here, and nothing about it
+        env:
+          KEY: ${{ secrets.REVIEWER_APP_KEY }}
+        run: if [ -n "$KEY" ]; then echo "open:" a branch reached the key; exit 1; fi; echo no key here
+
+  without-environment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Say whether the key is here, and nothing about it
+        env:
+          KEY: ${{ secrets.REVIEWER_APP_KEY }}
+        run: if [ -n "$KEY" ]; then echo "open:" a branch reached the key; exit 1; fi; echo no key here
+
+  # It has no key. Any branch's workflow can ask for these rights.
+  change:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write # to try the app's check, then one of its own
+      contents: read # the branch's copy of this code
+      pull-requests: write # to try the app's review, then one of its own
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Try to change the app's check and review
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -m tools.agent_review.trial change
