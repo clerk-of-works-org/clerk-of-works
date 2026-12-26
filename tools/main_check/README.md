@@ -1,6 +1,6 @@
 # Main check
 
-One check on every pull request into main, `main-check`, that the pull request cannot alter or imitate. Main's own workflow makes it and a GitHub App of its own reports it. It never approves, merges or edits anything. The first card, `git show 51f30a4:work/364/card.md`, holds the rule and its order. The second, `work/364/card.md`, adds the comments that can hide a finding, and `work/398/card.md` what is said of a build and its card.
+One check on every pull request into main, `main-check`, that the pull request cannot alter or imitate. Main's own workflow makes it and a GitHub App of its own reports it. It never approves, merges or edits anything. The first card, `git show 51f30a4:work/364/card.md`, holds the rule and its order. The second, `work/364/card.md`, adds the comments that can hide a finding, `work/398/card.md` what is said of a build and its card, and `work/438/card.md` that a card with two lists is refused.
 
 **It does nothing until a person does the set-up below.**
 
@@ -55,6 +55,8 @@ Only for a project with cards, and off until `config.toml` has a table `[cards]`
 
 The settings: `card` is where a card is, with `{issue}` for the number; `own` is all that a planning pull request may hold; `block` is the name of the fenced block whose `files:` line is the list. An entry is an exact path, or a folder that ends in `/`.
 
+**A card has one list line.** GitHub does not show a block's name, so any line that starts with `files:`, in any letter case and with any symbols, list number or ticked box around the word, looks like the list. A second one anywhere on the card, in a block or in the text, makes the list unusable. The summary of `cannot be used` then shows each: ``- a list of card #90, at line 12: `files: src/a.py` ``. GitHub's Code view has the line numbers.
+
 **What this cannot do:**
 
 - **Stop a build that names a wrong card which happens to list its files.** You see only the number and heading.
@@ -62,7 +64,7 @@ The settings: `card` is where a card is, with `{issue}` for the number; `own` is
 - **Judge what is inside a file.**
 - **Look behind a folder.** `docs/how-to/` allows all in it, and the summary says how many. A whole top folder, such as `tools/`, or a pattern makes the list unusable.
 - **See a tag in the middle of a card's line,** such as `text <details>`, which may fold the list away from a reader.
-- **See a second list whose block has a space before its name,** as in `` ``` loop-build ``. A reader sees two lists that look the same, and the one without the space counts.
+- **See a second list written another way:** a heading without a colon, `files:` in the middle of a line, a letter or colon that only looks the same, a character inside the word that is not shown, an emoji made from a digit or letter before it, such as a boxed 1, or what GitHub shows as something else, such as `files&#58;`, `:file_folder: files:`, `f**il**es:` or `[files](x):`.
 - **Know who said when a ticked run began.** It reads the start of the run's jobs from the checks on main's commit. Anything that can write checks there could make the run seem to begin earlier.
 
 A first tick counts before any file or card was named. A later one counts only for the card on show when you started that run.
