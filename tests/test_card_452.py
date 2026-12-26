@@ -185,6 +185,9 @@ class Card452(Tools):
             "an agent in other letters": [
                 (GUARD, r'"RyxnThompson", "ryxn', '"RyxnThompson", "Ryxn')
             ],
+            "main-check has the owner in other letters": [
+                (CHECK, r'people = \["RyxnThompson"\]', 'people = ["ryxnthompson"]')
+            ],
             "the owner in other letters": [
                 (GUARD, r'"RyxnThompson", "ryxn', '"ryxnthompson", "ryxn')
             ],
@@ -197,6 +200,11 @@ class Card452(Tools):
                 self.assertTrue(said.text.startswith(NO), f"N1: {said.text[-600:]}")
                 self.assertEqual(4, said.exit, "N1: the exit code")
                 self.assertNotIn("<", said.text, "N1: no name is given beside the refusal")
+        tools = self.tools()
+        self.edit(tools, *agent)
+        said = self.settings(tools, self.checkout("https://github.com/acme/widgets"))
+        for word in (cards.AGENT, "acme/widgets"):
+            self.assertIn(word, said.text, "N1: every reason is given")
 
     @posix_only
     def test_n1_no_name_on_a_card_or_in_the_new_settings_makes_an_owner(self):
@@ -294,6 +302,7 @@ class Card452(Tools):
             for name, line in {
                 "missing": "",
                 "empty": f'{key} = " "',
+                "two lines": f'{key} = "a\\nb"',
                 "a list": f"{key} = []",
             }.items():
                 with self.subTest(setting, how=name):
@@ -323,12 +332,21 @@ class Card452(Tools):
                 said = self.run_it(tools, *words, "--checkout", str(ours))
                 self.assertEqual(2, said.exit, f"N4: no command. {said.text[-600:]}")
                 self.assertIn("`task`", said.text, "N4: which one")
+        # Beside a checkout that is not ours, so that this answer goes before `no:`.
+        other = self.checkout("https://github.com/acme/widgets")
+        tools = self.tools()
+        (tools / CHECK).write_text("people = [", encoding="utf-8")
+        said = self.settings(tools, other)
+        self.assertTrue(said.text.startswith(COULD_NOT), f"N4: a broken file. {said.text[-600:]}")
+        (tools / CHECK).unlink()
+        said = self.settings(tools, ours)
+        self.assertEqual(0, said.exit, f"N4: a project without main-check. {said.text[-600:]}")
         for path, key in ((GATES, "owner"), (GUARD, "agent_authors"), (GUARD, "trusted_authors"),
                           (GUARD, "former_repositories"), (CHECK, "people")):  # fmt: skip
             with self.subTest(path):
                 tools = self.tools()
                 self.edit(tools, path, rf"(?m)^{key} = .*$", "")
-                said = self.settings(tools, ours)
+                said = self.settings(tools, other)
                 self.assertTrue(said.text.startswith(COULD_NOT), f"N4: {said.text[-600:]}")
                 self.assertIn(f"`{key}`", said.text, "N4: which one")
         tools = self.tools()
@@ -419,6 +437,12 @@ class Card452(Tools):
         hooks = "mise install && mise run setup && mise run hooks"
         self.assertEqual(hooks, given["set-up"], "Done 3")
         self.assertEqual("mise trust && mise run setup", given["review-set-up"], "Done 3")
+        tools = self.tools()
+        self.edit(tools, GUARD, r"(?m)^former_repositories = .*$", "former_repositories = []")
+        self.edit(tools, GUARD, r"(?m)^agent_authors = .*$", 'agent_authors = ["ryxn-agent", "b"]')
+        said = self.settings(tools, self.checkout(f"https://github.com/{cards.REPO}"))
+        self.assertIn("<other-repository>: none\n", said.text, "Done 2: no older name")
+        self.assertIn("<agent>: ryxn-agent, b\n", said.text, "Done 2: more than one agent")
         for name in ("engineer.md", "reviewer.md"):
             text = (ROOT / "tools/loop" / name).read_text(encoding="utf-8")
             asks = text.find(f"python3 -m {MODULE} --checkout")
