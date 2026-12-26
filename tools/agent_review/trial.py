@@ -63,24 +63,15 @@ def post(env: Mapping[str, str]) -> Report:
         raise Trouble(f"the pull request is not open, or its title is not exactly {TITLE!r}")
     # Not narrowed: a narrow token would hide a right that whoever holds the key has.
     reviewer, rights = app.sign_in_whole(github.repository, env, app.sign)
-    findings, problems = [], []
+    trouble = None
     try:
-        for kind in _kinds(pull.number, pull.head):
-            reviewer.post(kind.path, kind.made)
-        # No commit has this id, so neither try can change anything.
-        push = {"ref": f"refs/heads/{NAME}-push", "sha": NO_COMMIT}
-        merge = f"pulls/{pull.number}/merge"
-        findings = [
-            _rights(rights),
-            _refusal("push", _send(reviewer, "POST", "git/refs", push)),
-            _refusal("merge", _send(reviewer, "PUT", merge, {"sha": NO_COMMIT})),
-        ]
-    except Trouble as trouble:
-        problems.append(f"posting failed ({trouble})")
+        findings = [_rights(rights), *_post_and_try(reviewer, pull)]
+    except Trouble as error:
+        trouble = f"posting failed ({error})"
     finally:
-        problems.append(app.sign_out(reviewer))
-    if any(problems):
-        raise Trouble("; ".join(filter(None, problems)))
+        left = app.sign_out(reviewer)
+    if trouble or left:
+        raise Trouble("; ".join(filter(None, (trouble, left))))
     return _report(findings, max((one.state for one in findings), key=list(CODES).index))
 
 
@@ -126,6 +117,18 @@ def look(env: Mapping[str, str]) -> Report:
         findings.append(_finding(name, differs, any(_shown(name, one) == CHANGED for one in own)))
     # A check names the app that made it. An edited review leaves no trace, so it does not decide.
     return _report(findings, findings[0].state)
+
+
+def _post_and_try(reviewer: GitHub, pull: change.Pull) -> list[Finding]:
+    for kind in _kinds(pull.number, pull.head):
+        reviewer.post(kind.path, kind.made)
+    # No commit has this id, so neither try can change anything.
+    push = {"ref": f"refs/heads/{NAME}-push", "sha": NO_COMMIT}
+    merge = f"pulls/{pull.number}/merge"
+    return [
+        _refusal("push", _send(reviewer, "POST", "git/refs", push)),
+        _refusal("merge", _send(reviewer, "PUT", merge, {"sha": NO_COMMIT})),
+    ]
 
 
 def _github(env: Mapping[str, str]) -> GitHub:
