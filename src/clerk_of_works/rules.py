@@ -51,7 +51,8 @@ RULES: dict[str, dict[str, str]] = {
         "what": "A change adds, edits, deletes, moves or replaces a file that decides how work "
         "is checked or what agents are told: the clerk's settings, agent rules and hooks, CI "
         "config, the list of code owners, and any other path in [paths] protected or reported. "
-        "protected-paths is another rule: it stops an agent editing one in its session.",
+        "protected-paths is another rule: in an agent's session it refuses an edit tool, and "
+        "reports what a command changed.",
         "why": "Such a change can weaken the checks that judge it, so a person should know of "
         "it. It is only a report: it fails no check and refuses no push, whatever the settings "
         "or an acceptance say. A branch that edits the job that runs the clerk can hide this "

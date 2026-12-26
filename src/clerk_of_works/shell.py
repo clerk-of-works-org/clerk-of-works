@@ -259,7 +259,7 @@ def write_targets(simple: Simple) -> list[tuple[str, bool]]:
     """(path as written, whole tree) for each path a simple command writes, moves or deletes.
 
     ``whole tree`` is True when anything under the path may be affected, as with
-    ``rm -r dir`` or copying into a folder, so a protected file inside counts.
+    ``rm -r dir`` or copying into a folder. Nothing reads that until the fence does.
     """
     targets = [(t, False) for t in simple.redirects]
     words = simple.words

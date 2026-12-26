@@ -549,14 +549,22 @@ def _shared(root: Path) -> Path | None:
     return (root / name.removesuffix("\n")).resolve() if code == 0 else None
 
 
-def _note(event_name: str, state: SessionState, here: str) -> None:
-    """Remember ``here`` when it is another worktree of the project. Only before a call: a
-    first look after it would take what the call changed for how things were."""
+def _worktrees(state: SessionState) -> list[str]:
+    """The noted ones, and those with a record: of two calls at once, one can overwrite the
+    other's note, but not its record."""
+    found = []
+    for record in state.path.parent.glob(f"*-{_record(state).name}"):
+        first = _load(record)
+        if first and _record(_beside(state, first.root)) == record:  # not another session's
+            found.append(first.root)
+    return list(dict.fromkeys([*state.worktrees, *sorted(found)]))
+
+
+def _note(state: SessionState, here: str) -> None:
+    """Remember ``here`` when it is another worktree of the project."""
     first = _load(_record(state))
     if first is None or here in (first.root, *state.worktrees):
         return
-    if event_name != "pre-tool" and not _record(_beside(state, here)).exists():
-        return  # there is a look from before when a call beside this one lost the note
     if (shared := _shared(Path(here))) and shared == _shared(Path(first.root)):
         state.worktrees.append(here)
 
@@ -565,8 +573,10 @@ def watch_all(event_name: str, state: SessionState, root: Path, here: Path) -> t
     """``watch`` for the project, whose own ``state`` this is, and for each other worktree of it
     that the session has worked in, in one answer. ``here`` is where the event is from."""
     said, blocks = _watched(event_name, state, root)
-    parts, known = [said], list(state.worktrees)
-    _note(event_name, state, str(here))
+    parts, known = [said], _worktrees(state)
+    state.worktrees = list(known)
+    if event_name == "pre-tool":  # a first look after a call would take its changes as given
+        _note(state, str(here))
     for folder in state.worktrees:
         if not fingerprint(Path(folder)):  # removed, which is no alarm
             continue

@@ -59,17 +59,54 @@ class OtherWorktreeTests(unittest.TestCase):
             self.assertEqual(self._hook(event, self.other), (0, ""))
             self.assertEqual(self._records(), [])
 
-    def test_a_note_lost_to_a_call_beside_it_is_made_again(self):
+    def test_a_lost_note_does_not_lose_the_worktree(self):
+        """Two calls at once write the state one over the other, and it can be deleted."""
         self._hook("pre-tool", self.other)
         state = self.sessions / "s1.json"
         data = json.loads(state.read_text(encoding="utf-8"))
         self.assertEqual(data["worktrees"], [str(self.other)])
-        state.write_text(json.dumps(data | {"worktrees": []}), encoding="utf-8")
         self._edit_other()
-        code, said = self._hook("post-tool", self.other)
-        self.assertEqual(code, 2)
         start = f"clerk: in {self.other}:\n[block] protected-paths: changed since"
-        self.assertTrue(said.startswith(start), said)
+        state.write_text(json.dumps(data | {"worktrees": []}), encoding="utf-8")
+        code, said = self._hook("post-tool", self.repo.root)
+        self.assertEqual((code, said[: len(start)]), (2, start))
+        state.unlink()
+        code, said = self._hook("stop")
+        self.assertEqual((code, said[: len(start)]), (2, start))
+
+    def test_a_record_of_another_session_is_left_alone(self):
+        with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.repo.root)}):
+            payload = {"session_id": "x-s1", "cwd": str(self.repo.root), "tool_name": "Bash"}
+            _run(self.repo, "claude", "pre-tool", payload | {"tool_input": {"command": "x"}})
+        self.repo.write("AGENTS.md", "changed\n")
+        self.assertEqual(self._hook("pre-tool", self.repo.root), (0, ""))
+        self.assertEqual(self._hook("stop"), (0, ""))
+
+    def test_every_worktree_is_remembered(self):
+        """However many there are, and not those of another repository."""
+        folders = [self.other, *(self.other.with_name(name) for name in ("two", "three"))]
+        for folder in folders[1:]:
+            self.repo.git("worktree", "add", "-q", str(folder))
+        foreign = self.other.with_name("foreign")
+        with TempRepo() as stranger:
+            stranger.stage("AGENTS.md", "# Rules\n")
+            stranger.git("commit", "-qm", "rules")
+            stranger.git("worktree", "add", "-q", str(foreign))
+            for folder in (*folders, foreign):
+                self._hook("pre-tool", folder)
+                (folder / "AGENTS.md").write_text("changed\n", encoding="utf-8")
+            said = self._hook("stop")[1]
+        for folder in folders:
+            self.assertIn(f"clerk: in {folder}:", said)
+        self.assertNotIn(str(foreign), said)
+
+    def test_a_linked_project_is_watched_when_the_first_call_was_elsewhere(self):
+        with TempRepo() as stranger, patch.dict(os.environ, CLAUDE_PROJECT_DIR=str(self.other)):
+            payload = {"tool_name": "Bash", "tool_input": {"command": "x"}}
+            _run(self.repo, "claude", "pre-tool", payload | {"cwd": str(stranger.root)})
+            self._edit_other()
+            _, _, said = _run(self.repo, "claude", "stop", {"cwd": str(self.other)})
+        self.assertIn("changed since this session began: AGENTS.md", said)
 
     def test_a_deleted_record_of_it_is_said(self):
         self._hook("pre-tool", self.other)
