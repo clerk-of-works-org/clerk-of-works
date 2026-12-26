@@ -514,8 +514,12 @@ class PassesTodayTests(CardCase):
 class StaysTests(CardCase):
     """S1, whose other half is the first test of the harness, and S2."""
 
-    def test_s1_a_command_that_writes_to_a_protected_file_is_refused(self):
-        code, said = self._hook("pre-tool", _bash(f"echo x >> {RULES}"))
+    def test_s1_a_command_that_writes_to_a_protected_file_is_reported(self):
+        """It was refused for its text until #199. Now it runs, and what it did is said."""
+        call = _bash(f"echo x >> {RULES}")
+        self.assertEqual(self._hook("pre-tool", call), (0, ""))
+        _edit(self.repo)
+        code, said = self._hook("post-tool", call)
         self.assertEqual(code, 2)
         self.assertIn(RULES, said)
         self.assertIn("protected-paths", said)

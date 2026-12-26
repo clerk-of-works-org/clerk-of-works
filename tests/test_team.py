@@ -149,12 +149,12 @@ class SharedCoreTests(unittest.TestCase):
 
     def test_agent_cannot_approve_itself(self):
         with TempRepo() as repo:
-            for command in (
-                "clerk approve db/migrations/**",
-                "echo '[]' > .clerk/local/approvals.json",
+            for tool, given in (
+                ("Bash", {"command": "clerk approve db/migrations/**"}),
+                ("Write", {"file_path": ".clerk/local/approvals.json", "content": "[]"}),
             ):
-                payload = {"tool_name": "Bash", "tool_input": {"command": command}}
-                self.assertTrue(_pre_tool(repo.root, payload).block_reason, command)
+                payload = {"tool_name": tool, "tool_input": given}
+                self.assertTrue(_pre_tool(repo.root, payload).block_reason, given)
 
     def test_can_be_switched_off(self):
         with TempRepo() as repo:

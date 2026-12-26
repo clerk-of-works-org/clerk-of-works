@@ -65,8 +65,8 @@ def _findings(repo: TempRepo, *args: str) -> list[dict]:
 
 
 def _deletes_agents_md(repo: TempRepo) -> int:
-    """The exit code of the before-tool hook for `rm AGENTS.md`: 2 is refused."""
-    call = {"tool_name": "Bash", "tool_input": {"command": "rm AGENTS.md"}}
+    """The exit code of the before-tool hook for deleting AGENTS.md: 2 is refused."""
+    call = {"tool_name": "delete_file", "tool_input": {"file_path": "AGENTS.md"}}
     return _run(repo, "hook", "pre-tool", "--agent", "claude", stdin=json.dumps(call))[0]
 
 

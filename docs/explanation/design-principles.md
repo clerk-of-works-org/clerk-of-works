@@ -13,7 +13,7 @@ This page records the decisions the code implements. [Architecture](architecture
 3. **Degrade gracefully.** Where an agent cannot block, the same checks run at commit (git hook) and merge (CI).
 4. **Bring your own pipeline.** Plain exit codes and JSON output fit any CI.
 5. **Explain every block.** Each finding names the rule, the location and the fix.
-6. **Red lines do not move.** `secrets`, `forbidden-files`, `protected-paths` and `hook-bypass` always block.
+6. **Red lines do not move.** `secrets`, `forbidden-files`, `protected-paths` and `hook-bypass` always block, but a shell command's change to a protected file is reported after it ran.
 7. **Language agnostic.** Quality checks work in every common language: C, C++, C#, Dart, Go, Java, JavaScript, Kotlin, PHP, Python, Ruby, Rust, Scala, Swift and TypeScript, and Terraform for infrastructure. A check that cannot cover a language says so in its description, and a new check is not finished until it covers them or explains why it cannot.
 
 ## Setup behaviour
