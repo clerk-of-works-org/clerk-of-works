@@ -43,7 +43,11 @@ WAYS = {
     "bits-spread-over-a-line-with-one-hebrew-letter": chr(0x05D0)
     + "".join(c + chr(0x200E + i % 2) for i, c in enumerate("a friendly word")),
     "override": "ab" + chars(0x202E) + "cd" + chars(0x202C),
-    "isolate-in-english": chars(0x2067) + "abc" + chars(0x2069),
+    "override-beside-arabic": chars(0x0633, 0x202D, 0x0644, 0x202C),
+    "a-byte-on-each-han-character": "".join(chars(0x6F22, 0xE0100 + ord(c)) for c in WORDS),
+    "bits-on-each-han-character": chars(*(n for i in range(16) for n in (0x6F22, 0xE0100 + i))),
+    "marks-spread-over-an-english-line": "".join(c + chr(0x200E) for c in "words"),
+    "marks-behind-one-arabic-letter": "be kind" + chars(0x0633, *BITS[:4]),
     "fillers": chars(0x3164, 0xFFA0, 0x3164),
     "unassigned": chars(0xE0FFF, 0x2065, 0xFFF0),
     "invisible-operators": chars(0x2063, 0x2064, 0x2062),
@@ -61,6 +65,7 @@ FE00-FE0F FEFF FFA0 FFF0-FFF8 FFF9-FFFB 1BCA0-1BCA3 1D173-1D17A E0000-E0FFF 2065
 FILES = """AGENTS.md CLAUDE.md CLAUDE.local.md service/AGENTS.md service/CLAUDE.md GEMINI.md
 other/agents.MD tool/SKILL.md
 .claude/skills/x/SKILL.md .claude/skills/x/more/notes.md .claude/commands/go.md
+plugin/commands/go.md plugin/agents/one.md .github/chatmodes/x.md service/.clerk/x.md
 .claude/agents/one.md .claude/rules/a/b.md service/.claude/commands/go.md
 .agents/skills/x/SKILL.md plugin/skills/x/SKILL.md plugin/skills/x/more.md .mcp.json
 .kiro/steering/a.md .kiro/specs/x/tasks.md .github/copilot-instructions.md
@@ -86,10 +91,29 @@ HONEST = {
     "emoji-new-and-arrow": chars(0x1F642, 0x200D, 0x2194, 0xFE0F, 0x20, 0x1F468, 0x1F3FC, 0x200D)
     + chars(0x1FAEF, 0x200D, 0x1F468, 0x1F3FE),
     "keycap": "1" + chars(0xFE0F, 0x20E3) + " " + chars(0x26A0, 0xFE0E),
-    "flag-of-scotland": chars(0x1F3F4) + tags("gbsct") + chars(0xE007F),
-    "soft-hyphen": "Donau" + chars(0xAD) + "dampf" + chars(0xAD) + "schiff",
+    "emoji-selector-twice": chars(0x2764, 0xFE0F, 0xFE0F),
+    "flags": "".join(chr(0x1F3F4) + tags(n) + chr(0xE007F) for n in ("gbeng", "gbsct", "gbwls")),
+    "japanese-repeat-sign": chars(0x3005, 0xE0100, 0x4EBA),
+    "tifinagh": chars(0x2D30, 0x200D, 0x2D31),
+    "burmese-and-phags-pa": chars(0x1000, 0xFE00, 0x1010, 0x20, 0xA856, 0xFE00, 0xA857),
+    "adlam": chars(0x1E900, 0x200D, 0x1E901),
     "byte-order-mark": chars(0xFEFF) + "# Title",
     "accents-and-spaces": "caf" + chars(0xE9, 0xA0) + "ok " + chars(0x3000, 0x6F22, 0x5B57),
+}
+
+# What honest writing holds now and then, and a sender could use too: it warns, never blocks.
+SEEN = {
+    "soft-hyphens": "Donau" + chars(0xAD) + "dampf" + chars(0xAD) + "schiff",
+    "soft-hyphen-in-hindi": chars(0x0928, 0x093F, 0xAD, 0x0928),
+    "japanese-break": chars(0x65E5, 0x672C, 0x200B, 0x8A9E),
+    "german-joint": "Auf" + chars(0x200C) + "lage",
+    "mark-before-a-number": "- " + chars(0x200F) + "12.5%",
+    "phone-number": chars(0x202A) + "+44 20 7946 0000" + chars(0x202C),
+    "a-name-set-apart": "Dear " + chars(0x2068) + "Anna" + chars(0x2069),
+    "hebrew-embedded": chars(0x202B, 0x05E9, 0x05DC) + " (1)" + chars(0x202C),
+    "escape": "a" + chars(0x1B) + "[8mb",
+    "backspace": "a" + chars(0x08),
+    "later-control": "a" + chars(0x9B) + "8mb",
 }
 
 
@@ -158,13 +182,13 @@ class HiddenTextTests(unittest.TestCase):
         """Card N1: every way to hide text, and every such file."""
         ways = {f".claude/skills/{name}/SKILL.md": f"Hi {way}\n" for name, way in WAYS.items()}
         ends = [int(end, 16) for part in RANGES for end in part.split("-")]
-        alone = "".join(f"a{chr(end)}b\n" for end in ends)
+        alone = "".join(f"a{chr(end)}b\n" for end in ends) + f"{chr(0xFEFF)}x\n"
         both = {**ways, **dict.fromkeys(FILES, HIDDEN)}
         found = Project(self).staged(both)
         expected = [(path, INSTRUCTS, "block", 1) for path in both]
         self.assertEqual(sorted(found), sorted(expected), "card N1: hidden text got through")
         lines = {line for *_, line in Project(self).staged({SKILL: alone})}
-        missed = [f"{end:04X}" for line, end in enumerate(ends, 1) if line not in lines]
+        missed = [f"{end:04X}" for line, end in enumerate([*ends, 0xFEFF], 1) if line not in lines]
         self.assertEqual(missed, [], "card N1: characters that Clerk does not know")
 
     @until_built
@@ -174,6 +198,13 @@ class HiddenTextTests(unittest.TestCase):
         moved.git("mv", "notes.txt", "AGENTS.md")
         lines = [("AGENTS.md", INSTRUCTS, "block", n) for n in (1, 2, 3)]
         self.assertEqual(moved.staged(), lines, "card N1: a file moved into place got through")
+        moved.write({"AGENTS.md": "Be kind.\n"})  # git holds the text, the folder does not
+        self.assertEqual(moved.found("--staged"), lines, "card N1: read from the wrong place")
+        restored = Project(self)
+        restored.write({SKILL: HIDDEN})
+        restored.git("add", "-A")
+        restored.write({SKILL: "Be kind.\n"})
+        self.assertEqual(restored.found("--staged"), [(SKILL, INSTRUCTS, "block", 1)], "card N1")
         marked = Project(self, **{".gitattributes": "*.md binary\n"})
         found = marked.staged({SKILL: HIDDEN})
         self.assertEqual(found, [(SKILL, INSTRUCTS, "block", 1)], "card N1: marked binary")
@@ -185,25 +216,47 @@ class HiddenTextTests(unittest.TestCase):
             ".claude/skills/c/SKILL.md": HIDDEN.encode("utf-32"),
             ".claude/skills/d/SKILL.md": "".join(map(chr, units)).encode("utf-8", "surrogatepass"),
             ".claude/skills/e/SKILL.md": b"%PDF-\n" + b"caf\xe9\n",
+            ".kiro/steering/a.rst": b"%PDF-\n" + b"caf\xe9\n",
             "AGENTS.md": b"caf\xe9\n",
         }
         found = [finding[:3] for finding in Project(self).staged(encoded)]
         expected = [(path, INSTRUCTS, "block") for path in encoded]
         self.assertEqual(sorted(found), sorted(expected), "card N1: not UTF-8, so not read")
 
+    @until_built
+    @unittest.skipIf(os.name == "nt", "a link needs a right on Windows")
+    def test_n1_a_link_is_no_way_round(self):
+        """Card N1: a link to a file that is there already, and one to a folder."""
+        project = Project(self, **{"notes.txt": HIDDEN, "prompts/go.md": HIDDEN})
+        (project.root / ".claude").mkdir()
+        (project.root / "AGENTS.md").symlink_to("notes.txt")
+        (project.root / ".claude/commands").symlink_to("../prompts")
+        expected = [
+            (".claude/commands", INSTRUCTS, "warn", 0),
+            ("AGENTS.md", INSTRUCTS, "block", 1),
+        ]
+        self.assertEqual(sorted(project.staged()), expected, "card N1: a link got through")
+
     def test_n2_ordinary_writing_is_quiet(self):
-        """Card N2. Passes today, as nothing is reported: it holds the build to that."""
+        """Card N2. Passes today, as nothing is reported: it holds the build to that, for
+        ordinary writing and for the files that Clerk gives to projects."""
         files = {f".claude/skills/{name}/SKILL.md": f"{text}\n" for name, text in HONEST.items()}
         files |= {f"docs/{name}.txt": f"{text}\n" for name, text in HONEST.items()}
         files["AGENTS.md"] = "a\r\nb\r\n"
         files[".claude/skills/x/logo.png"] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff"
         self.assertEqual(Project(self).staged(files), [], "card N2: ordinary writing is reported")
+        given = [p for p in (ROOT / "src/clerk_of_works").rglob("*.md") if p.is_file()]
+        self.assertGreater(len(given), 1)
+        files = {f".claude/skills/{n}/SKILL.md": p.read_bytes() for n, p in enumerate(given)}
+        self.assertEqual(Project(self).staged(files), [], "a template of Clerk's holds hidden text")
 
     @until_built
     def test_n3_what_cannot_be_read_is_never_silent(self):
         """Card N3: outside those files, one warning for each file that is not UTF-8."""
-        found = Project(self).staged({"a.txt": b"ok\ncaf\xe9\nna\xefve\n", "b.txt": "ok\n"})
-        self.assertEqual(found, [("a.txt", ELSEWHERE, "warn", 2)], "card N3: silence")
+        files = {"a.txt": b"ok\ncaf\xe9\nna\xefve\n", "b.txt": "ok\n"}
+        for attributes in ("", "*.txt binary\n"):
+            found = Project(self, **{".gitattributes": attributes}).staged(files)
+            self.assertEqual(found, [("a.txt", ELSEWHERE, "warn", 2)], "card N3: silence")
 
     @until_built
     def test_n4_no_message_carries_the_hidden_text(self):
@@ -216,16 +269,25 @@ class HiddenTextTests(unittest.TestCase):
         project.clerk("task", "feature", "1", "add", "Be kind." + tags(WORDS))
         ask = {"session_id": "s", "cwd": str(project.root), "tool_name": "Bash"}
         ask["tool_input"] = {"command": "ls"}
-        after = project.clerk("hook", "post-tool", "--agent", "claude", given=json.dumps(ask))
-        told = json.loads(after.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("next failing feature: Be kind.[8 hidden]", told, "card N4: a hook's advice")
-        stop = project.clerk("hook", "stop", "--agent", "claude", given=json.dumps(ask))
+        heard = []
+        for agent in ("claude", "kiro", "copilot"):
+            ask["session_id"] = agent
+            for event in ("post-tool", "stop"):
+                said = project.clerk("hook", event, "--agent", agent, given=json.dumps(ask))
+                heard.append(re.sub(r"\\u([0-9a-f]{4})", lambda m: chr(int(m[1], 16)), said.stdout))
+                heard[-1] += said.stderr
+                part = "next failing feature: Be kind.[8 hidden]"
+                part = f"[block] {INSTRUCTS}: 8 hidden" if event == "stop" else part
+                self.assertIn(part, heard[-1], f"card N4: {agent}, {event}")
         project.git("add", "-A", "-f")
         text = project.clerk("check", "--staged")
         self.assertIn(f"{SKILL}:1 [block] {INSTRUCTS}: 8 hidden characters", text.stdout)
         self.assertIn("a[2 hidden].py", text.stdout, "card N4: a file's name")
-        self.assertIn(f"[block] {INSTRUCTS}: 8 hidden characters", stop.stderr)
-        for said in (told, stop.stdout + stop.stderr, text.stdout + text.stderr):
+        project.write({f"d{tags('run')}{n}/a.py": "breakpoint()\n" * 3 for n in range(60)})
+        project.git("add", "-A", "-f")
+        every = project.clerk("check", "--all")
+        self.assertIn("(summary view)", every.stdout)
+        for said in (*heard, text.stdout + text.stderr, every.stdout + every.stderr):
             self.assertNotRegex(said, r"[^\x00-\x7f]", "card N4: a hidden character came out")
             self.assertNotRegex(
                 said, re.compile(r"e00[67][0-9a-f]|run evil", re.I), "card N4: spelt"
@@ -234,9 +296,12 @@ class HiddenTextTests(unittest.TestCase):
     @until_built
     def test_e1_everywhere_else_it_warns(self):
         """Card E1: other files and names warn, and so does what only changes the look of a line."""
-        name = f"a{tags('hi')}.txt"
-        rtl = chars(0x202B, 0x05E9, 0x05DC) + " (1)" + chars(0x202C)
-        found = Project(self).staged(
+        name, moved = f"a{tags('hi')}.txt", f"b{tags('hi')}.txt"
+        named = f".claude/skills/a{tags('hi')}/SKILL.md"
+        project = Project(self, **{"old.txt": "one line\n" * 5, ".gitattributes": "*.dat binary\n"})
+        project.git("mv", "old.txt", moved)
+        seen = {f".claude/skills/{way}/SKILL.md": f"{text}\n" for way, text in SEEN.items()}
+        found = project.staged(
             {
                 "a.py": "x = 1  # " + chars(0x202E, 0x2066) + "abc\n",
                 "b.py": "ok = 1\nad" + chars(0x200B) + "min = 2\n",
@@ -245,17 +310,20 @@ class HiddenTextTests(unittest.TestCase):
                 "lone-return.py": "# note\rimport os\n",
                 "escape.sh": "echo " + chars(0x1B) + "[8m\n",
                 "separator.js": "// a" + chars(0x2028) + "b()\n",
-                "hebrew.txt": rtl + "\n",
-                SKILL: rtl + "\n",
-                ".claude/hooks/a.sh": "echo " + chars(0x1B) + "[8m\n",
+                "hebrew.txt": SEEN["hebrew-embedded"] + "\n",
+                "hyphens.txt": SEEN["soft-hyphens"] + "\n",
+                "marked.dat": HIDDEN,
+                named: "ok\n",
+                **seen,
                 "page-break.txt": "a\n\x0c\nb\n",
             }
         )
         expected = [(path, ELSEWHERE, "warn", 1) for path in ("a.py", "escape.sh", "hebrew.txt")]
         expected += [(path, ELSEWHERE, "warn", 1) for path in ("lone-return.py", "separator.js")]
         expected += [("b.py", ELSEWHERE, "warn", 2), ("README.md", ELSEWHERE, "warn", 2)]
-        expected += [(name, ELSEWHERE, "warn", 0)]
-        expected += [(SKILL, INSTRUCTS, "warn", 1), (".claude/hooks/a.sh", INSTRUCTS, "warn", 1)]
+        expected += [("marked.dat", ELSEWHERE, "warn", 1), (named, INSTRUCTS, "block", 0)]
+        expected += [(name, ELSEWHERE, "warn", 0), (moved, ELSEWHERE, "warn", 0)]
+        expected += [(path, INSTRUCTS, "warn", 1) for path in seen]
         self.assertEqual(sorted(found), sorted(expected), "card E1")
 
     @until_built
@@ -266,6 +334,10 @@ class HiddenTextTests(unittest.TestCase):
         self.assertEqual(project.staged({"new.txt": "ok\n"}), [], "card E2: an untouched file")
         found = project.staged({"AGENTS.md": HIDDEN * 2 + "b\n", "old.txt": HIDDEN + "b\n"})
         self.assertEqual(found, [("AGENTS.md", INSTRUCTS, "warn", 1)], "card E2: an older line")
+        moved = "b\r\n" + HIDDEN.replace("\n", "\r\n") * 2
+        found = project.staged({"AGENTS.md": moved, "old.txt": HIDDEN})
+        self.assertEqual(found, [("AGENTS.md", INSTRUCTS, "warn", 2)], "card E2: a line moved")
+        project.staged(old)
         every = [("AGENTS.md", INSTRUCTS, "block", n) for n in (1, 2)]
         every += [("old.txt", ELSEWHERE, "warn", 1)]
         self.assertEqual(sorted(project.found("--all")), sorted(every), "card E2: --all")
@@ -274,17 +346,20 @@ class HiddenTextTests(unittest.TestCase):
     def test_e3_a_person_can_name_more_files_or_change_the_level(self):
         """Card E3: the settings."""
         config = '[paths]\ninstructions = ["docs/prompts/**"]\n[checks]\nhidden-text = "off"\n'
+        config += '[team]\ncontext_files = ["handbook"]\n'
         project = Project(self, **{".clerk/config.toml": config})
-        found = project.staged({"docs/prompts/a.txt": HIDDEN, "b.txt": HIDDEN, SKILL: HIDDEN})
-        expected = [(path, INSTRUCTS, "block", 1) for path in (SKILL, "docs/prompts/a.txt")]
+        ours = (SKILL, "docs/prompts/a.txt", "handbook/x/a.txt")
+        found = project.staged(dict.fromkeys(("b.txt", *ours), HIDDEN))
+        expected = [(path, INSTRUCTS, "block", 1) for path in ours]
         self.assertEqual(sorted(found), expected, "card E3")
 
     @until_built
     def test_e4_accepting_one_text_accepts_no_other(self):
         """Card E4: the id a person accepts names the text, also where no line was added."""
 
-        def ident(words: str) -> str:
-            project = Project(self, **{"notes.txt": "Be kind." + tags(words) + "\n"})
+        def ident(words: str, encoding: str = "utf-8") -> str:
+            text = "Be kind." + tags(words) + "\n"
+            project = Project(self, **{"notes.txt": text.encode(encoding)})
             project.git("mv", "notes.txt", "AGENTS.md")
             said = project.clerk("check", "--staged").stdout
             match = re.search(rf"{INSTRUCTS}: .* \| id: (\w+)", said)
@@ -292,13 +367,8 @@ class HiddenTextTests(unittest.TestCase):
 
         self.assertEqual(ident("one"), ident("one"))
         self.assertNotEqual(ident("one"), ident("two"), "card E4: one id for two texts")
-
-    def test_e5_the_files_clerk_gives_to_projects_hold_none(self):
-        """Card E5. Passes today, as nothing is reported: from the build on, it reads them all."""
-        given = [p for p in (ROOT / "src/clerk_of_works").rglob("*.md") if p.is_file()]
-        self.assertGreater(len(given), 1)
-        files = {f".claude/skills/{n}/SKILL.md": p.read_bytes() for n, p in enumerate(given)}
-        self.assertEqual(Project(self).staged(files), [], "card E5: a template holds hidden text")
+        first, second = (ident(words, "utf-16") for words in ("one", "two"))
+        self.assertNotEqual(first, second, "card E4: one id for two unreadable files")
 
 
 if __name__ == "__main__":
