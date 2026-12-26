@@ -56,7 +56,8 @@ _DIRECTION = re.compile(r"[\u202a-\u202c\u2066-\u2069]")
 _RUN = re.compile(rf"[{HIDDEN}]+")
 _JOINERS = re.compile(r"[\u034f\u061c\u180b-\u180f\u200b-\u200f\u2060]{1,4}")
 _ALONE = re.compile(r"[\u061c\u200b-\u200f\u2060\u202a-\u202c\u2066-\u2069]")
-_CONTROL = re.compile(r"[\x00-\x08\n\x0b\x0e-\x1f\x7f-\x9f\u2028\u2029]|\r(?!\Z)")
+# Not NUL, of which `binary-text` and _unreadable speak.
+_CONTROL = re.compile(r"[\x01-\x08\n\x0b\x0e-\x1f\x7f-\x9f\u2028\u2029]|\r(?!\Z)")
 _ANY = re.compile(rf"[{HIDDEN}]|{_CONTROL.pattern}")
 # Hidden characters this close together in a binary are no chance.
 _CLOSE = re.compile(rf"[{HIDDEN}](?:[^{HIDDEN}]{{0,50}}[{HIDDEN}]){{4}}")
@@ -72,7 +73,7 @@ _BINARY_NAME = re.compile(
 _SUBMODULE, _LINK = "160000", "120000"
 
 _RETYPE = "retype the text, or remove the characters in an editor that shows them"
-_SAVE = "save it as UTF-8 text without NUL bytes"
+_SAVE = "save it under a plain name as UTF-8 text without NUL bytes"
 
 
 def _judge(line: str, first: bool = False, instructs: bool = True) -> tuple[int, int]:
@@ -152,9 +153,12 @@ def _patterns(config: Config) -> list[str]:
     return [*config.section("paths")["instructions"], *folders, *inside]
 
 
-def _instructs(path: str, patterns: list[str]) -> bool:
+def _instructs(path: str, patterns: list[str], link: bool = False) -> bool:
     # A pattern's `**` does not cross a line break, which a folder's name can hold.
-    return matches_any(path.replace("\n", " "), patterns, ignore_case=True)
+    path = path.replace("\n", " ")
+    # A link can be the folder itself, such as `.agents`, and supply all that is in it.
+    names = (path, f"{path}/x.md") if link else (path,)
+    return any(matches_any(name, patterns, ignore_case=True) for name in names)
 
 
 def _stored(change: FileChange, root: Path) -> bytes | None:
@@ -176,6 +180,14 @@ def _content(change: FileChange, root: Path) -> bytes | None:
         except OSError:
             return None
     return data
+
+
+def _lost(change: FileChange, root: Path) -> bool:
+    """Whether a file that only the disk holds is there and cannot be read. One whose name
+    is not UTF-8 cannot be found again; an audit also lists submodules and deleted files."""
+    if change.entry is not None and change.entry.tracked:
+        return True
+    return os.path.isfile(root / change.path) or "\ufffd" in change.path
 
 
 def _is_link(change: FileChange, root: Path) -> bool:
@@ -204,7 +216,7 @@ def _binary_orders(data: bytes) -> bool:
 
 
 def _unreadable(path: str, data: bytes, report: _Report) -> None:
-    message = "not UTF-8 text, or it holds a NUL byte, so hidden text in it cannot be ruled out"
+    message = "cannot be read as UTF-8 text without NUL bytes, so hidden text cannot be ruled out"
     name = path.lower()
     real = b"\0" in data and formats.known(path, data) and not name.endswith(_TEXT_NAMES)
     if not real or _binary_orders(data):
@@ -242,8 +254,8 @@ def _instruction_file(change: FileChange, patterns: list[str], root: Path, repor
         message = "a link to a folder, or to no file in the project, so what it leads to is unread"
         report.warn(0, message, "", "put the file itself here")
         return
-    if data is None and not (entry and entry.tracked) and not (root / change.path).is_file():
-        return  # an audit meets submodules, and files deleted from the working folder
+    if data is None and not _lost(change, root):
+        return
     try:
         text = "\0" if data is None else data.decode("utf-8")
     except UnicodeDecodeError:
@@ -259,12 +271,16 @@ def _other_file(change: FileChange, root: Path, report: _Report) -> None:
     """New lines only. Where a NUL byte makes git call the file binary, another rule or the
     project's own mark speaks for it, so only what is hidden with no reason is reported."""
     lines, nul = change.added, bool(change.nul or change.raw or change.unknown)
+    stored = change.entry is not None and change.entry.tracked
     if change.binary:
         data = b"" if change.unknown else _content(change, root) or b""
         if formats.known(change.path, data):
             return
         lines, nul = change.raw, bool(change.unknown) or b"\0" in data
-    nul = nul or any("\0" in line for _, line in lines)
+    elif not stored and not lines and _content(change, root) is None and _lost(change, root):
+        report.warn(0, "cannot be read, so hidden text in it cannot be ruled out", "", _SAVE)
+    elif not stored:  # valid UTF-8 from disk keeps its NUL bytes, and git looks at the start
+        nul = nul or "\0" in "\n".join(line for _, line in lines[:8000])[:8000]
     seen = set()
     for number, line in lines:
         hidden, warned = _judge(line.removesuffix("\r"), number == 1, instructs=False)
@@ -280,7 +296,8 @@ def _other_file(change: FileChange, root: Path, report: _Report) -> None:
 def _check(rule: str, changes: Iterable[FileChange], config: Config) -> list[Finding]:
     patterns, found = _patterns(config), []
     for change in changes:
-        instructs = _instructs(change.path, patterns)
+        link = not change.deleted and _is_link(change, config.root)
+        instructs = _instructs(change.path, patterns, link)
         if change.deleted or instructs != (rule == INSTRUCTIONS):
             continue
         report, entry = _Report(config, rule, change.path), change.entry
