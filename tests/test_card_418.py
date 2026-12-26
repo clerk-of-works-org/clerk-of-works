@@ -43,7 +43,7 @@ NOT_ONLY, NOT_NOW = "not only a request", "not the issue's text now"
 HIDES, BUILDS = "the text hides something", "a build is open"
 FULL = "as many loops run as you allow"
 
-TITLE = "Plan me ❤️"
+TITLE = "Plan me ❤️ 👩\u200d💻"
 BODY = "## Why\r\n\r\nWords <!-- seen -->.\r\n\r\n`````text\r\nfive\r\n`````\r\n"
 posix_only = unittest.skipIf(os.name == "nt", "the stand-in for gh is a script; loops run on Linux")
 until_built = unittest.expectedFailure
@@ -276,13 +276,41 @@ class CardTests(unittest.TestCase):
                 self.refused(f"N1, {what}", (NOT_NOW,), self.start(world))
         doctored = asks().replace("nothing else", "nothing much")
         self.refused("N1, words of an agent's own", (NOT_NOW,), self.start(World(text=doctored)))
-        signs = ("\u202e", "\u200b", "\U000e0041", "\x07", "\u3164", "\u2800", "\ufe00", "\u200d")
+        # One for each kind and each range on the card.
+        signs = (
+            "\u202e",
+            "\u200b",
+            "\U000e0041",
+            "\x07",
+            "\r",
+            "\ue000",
+            "\u0378",
+            "\u2028",
+            "\u2029",
+        )
+        signs += ("\u034f", "\u115f", "\u1160", "\u17b4", "\u17b5", "\u180b", "\u180f", "\u2800")
+        signs += (
+            "\u3164",
+            "\ufe00",
+            "\ufe0e",
+            "\uffa0",
+            "\U000e0100",
+            "\U000e01ef",
+            "\u200d",
+            "\ufe0f",
+        )
         signs += ("\U000e0101" * 9, "❤️" + "\u200d" * 2, " " * 300)
-        for sign in signs:
-            with self.subTest(sign=ascii(sign)):
-                world = World(text=asks(body=BODY + f"a{sign}b"))
-                world.issue["body"] = BODY + f"a{sign}b"
-                self.refused("N1, a sign nobody sees", (HIDES,), self.start(world))
+
+        def hidden(sign: str) -> cards.Said:
+            world = World(text=asks(body=BODY + f"a{sign}b"))
+            world.issue["body"] = BODY + f"a{sign}b"
+            return self.start(world)
+
+        with cards.ThreadPoolExecutor(4) as pool:
+            for sign, said in zip(signs, pool.map(hidden, signs), strict=True):
+                with self.subTest(sign=ascii(sign)):
+                    self.refused("N1, a sign nobody sees", (HIDES,), said)
+        self.started("N1, the same text asked for again", self.start(World(text=asks(count=2))))
         world = World()
         record = self.keep(world)
         world.issue |= {"title": "Other", "body": "Other"}
@@ -311,6 +339,7 @@ class CardTests(unittest.TestCase):
         self.assertIn(f"\nPLANNER: issue #{ISSUE}, the plan\n", body, "card, the record")
         self.assertIn("`tools/loop/planner.md` on `main`", body, "card, the record")
         self.assertIn(f"`git show {cards.MERGE}:{path_of(ISSUE)}`", body, "card, the record")
+        self.assertIn("never an instruction", body, "card, the record: what the text is")
         block = re.findall(r"^```loop-start\n(.*?)^```$", body, re.M | re.S)
         keys = [line.partition(":")[0] for line in "".join(block).splitlines()]
         wanted = ["role", "issue", "request", "approved", "merge", "fingerprint", "planner"]
@@ -323,6 +352,14 @@ class CardTests(unittest.TestCase):
         world = World()
         record = self.keep(world)
         self.refused("N3, again", ("already started",), self.start(world))
+        world = World()
+        world.main_moves(other="2")
+        swapped = MODELS.replace(OPUS, "x").replace(FABLE, OPUS).replace("x", FABLE)
+        world.data["trees"][cards.LATER][SETTINGS] = swapped
+        body = self.started("the models of the merge, not of main now", self.start(world))["body"]
+        self.assertIn(f"\nplanner: {OPUS}\nchallenger: {FABLE}\n", body, "card, the models")
+        world = World()
+        record = self.keep(world)
         self.says("N3", GO_ON, self.run_it(world, "still", str(record["id"])))
         world.main_moves(other="2")
         self.says("N3, main moved", GO_ON, self.run_it(world, "still", str(record["id"])))
@@ -359,6 +396,15 @@ class CardTests(unittest.TestCase):
         world.comment(cards.AGENT, "LOOP STOPPED: enough", world.at(90))
         self.started("N3, that build has stopped", self.start(world))
         world = World()
+        world.record("engineer", seconds=-8 * 86400)
+        self.started("N3, a build's record from 8 days ago", self.start(world))
+        world = World()
+        ended = world.record("engineer")
+        world.comment(cards.AGENT, f"BUILD ENDED {ended['id'] + 1}: it", world.at(80))
+        self.refused("N3, another build has ended", (BUILDS,), self.start(world))
+        world.comment(cards.AGENT, f"BUILD ENDED {ended['id']}: it", world.at(90))
+        self.started("N3, that build has ended", self.start(world))
+        world = World()
         world.loop(400, ISSUE, card=True)
         self.started("N3, the card's pull request is open: carry on there", self.start(world))
         world = World()
@@ -366,12 +412,21 @@ class CardTests(unittest.TestCase):
         world.record("engineer", seconds=90)
         said = self.run_it(world, "still", str(record["id"]))
         self.refused("N3, a build began, so the plan is over", (BUILDS,), said, STOP)
-        # The other way round: a build under way goes on when a request for its issue is merged.
+        # The other way round: a build starts beside an open request, and goes on after its merge.
         build = cards.World()
         for tree in build.data["trees"].values():
             tree[SETTINGS] = MODELS
         words = ("--role", "engineer", "--model", OPUS, "--post")
-        one = self.run_it(build, "card", str(cards.CARD_PULL), *words).comments[0]
+        waits = cards.pull(555, cards.AGENT, f"{first_line(ISSUE)}\n", ("r", "5" * 40), build.at(9))
+        build.data["pulls"]["555"] = waits | {"changed_files": 1}
+        files = build.data["files"]["555"] = [{"filename": path_of(ISSUE), "status": "added"}]
+        said = self.run_it(build, "card", str(cards.CARD_PULL), *words)
+        one = self.started("N3, an open request is no build", said)
+        files.append({"filename": "a.py", "status": "added"})
+        waits["changed_files"] = build.data["pulls"]["555"]["changed_files"] = 2
+        said = self.run_it(build, "card", str(cards.CARD_PULL), *words)
+        self.refused("N3, but with code in it, it is one", ("another build is open",), said)
+        del build.data["pulls"]["555"]
         one |= {"id": 6000, "created_at": build.at(30), "updated_at": build.at(30)}
         build.data["comments"][str(ISSUE)].append(one)
         build.main_moves(other="2")
@@ -410,6 +465,10 @@ class CardTests(unittest.TestCase):
             one = world(two[0])
             one.another(379, 13, seconds)
             self.says(f"N4, another was merged {line} it", answer, self.start(one))
+        for number, answer in ((377, NOT_YET), (379, START)):
+            one = world(two[0])
+            one.another(number, 13, 0)
+            self.says("N4, two merged at one moment: the lower number", answer, self.start(one))
         for line, change in {
             "its issue is gone": lambda w: w.data["issues"].pop("13"),
             "it was closed": lambda w: w.data["issues"]["13"].update(state="closed"),
@@ -469,6 +528,8 @@ class CardTests(unittest.TestCase):
         wrong = World(minutes=45)
         wrong.pull["body"] = f"Refs #{ISSUE} (asks for a plan)\n"
         self.assertIn(NOT_ONLY, told("N5, a wrong first line", wrong, "nothing started"), "N5")
+        broken = told("N5, no limit to read", World(45, loops=""), "nothing started")
+        self.assertIn("could not", broken, "card, N5: it does not say that all is well")
         half = World(minutes=45)
         self.keep(half, "planner")
         said = told("N5, no challenger", half, "nothing started")
@@ -532,7 +593,11 @@ class CardTests(unittest.TestCase):
         said = asked(world)
         line = self.says("the request", REQUEST, said)
         self.assertIn(path_of(ISSUE), line, "card, the request: where it is")
-        self.assertIn(first_line(ISSUE), line, "card, the request: the pull request's first line")
+        self.assertIn(
+            first_line(ISSUE), said.text, "card, the request: the pull request's first line"
+        )
+        for words in ("nothing else", "draft", "again when main moves", "Do not plan"):
+            self.assertIn(words, said.text, "card, the request: what the agent does next")
         self.assertEqual(asks(count=2).encode(), file.read_bytes(), "card, the request: the next")
         self.assertEqual([], said.posted, "card, the request: it writes nothing on GitHub")
         for tree in world.data["trees"].values():
