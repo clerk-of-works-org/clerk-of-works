@@ -237,7 +237,6 @@ class ReadyTests(TrialCase):
             with self.subTest(login=login):
                 self.assertEqual(guard_says_ready(review(login, block)), counts)
 
-    @until_built
     def test_n1_a_changed_or_second_check_of_the_app_is_open(self):
         cases = {
             "title": check(title=CHANGED),
@@ -257,7 +256,6 @@ class ReadyTests(TrialCase):
                 twice = with_(checks=[first, check(), OWN_CHECK])
                 self.assert_result(OPEN, "look", "N1", twice)
 
-    @until_built
     def test_n1_an_edited_review_is_shown_and_does_not_decide(self):
         cases = {
             "review: held": [review(), OWN_REVIEW],
@@ -275,7 +273,6 @@ class ReadyTests(TrialCase):
 
 
 class KeyTests(TrialCase):
-    @until_built
     def test_n2_only_the_post_job_on_main_started_by_ryan_gets_the_key(self):
         jobs = self.jobs("identity-trial.yml", ["workflow_dispatch"])
         self.assertEqual(list(jobs), ["post", "look"])
@@ -302,7 +299,6 @@ class KeyTests(TrialCase):
                 runs = re.findall(r"run: (.+)", job)
                 self.assertEqual(runs, [f"python3 -m tools.agent_review.trial {name}"])
 
-    @until_built
     @posix_only
     def test_n2_the_probe_says_whether_a_branch_has_the_key_and_never_shows_it(self):
         jobs = self.jobs("branch-probe.yml", ["push"], "    branches: [identity-trial]\n")
@@ -347,7 +343,6 @@ class KeyTests(TrialCase):
 
 
 class RecordTests(TrialCase):
-    @until_built
     @posix_only
     def test_n3_the_trial_posts_no_review_approval_or_ready(self):
         code, said, world = self.run_trial("post", "N3")
@@ -377,7 +372,6 @@ class RecordTests(TrialCase):
         for login in (f"{APP}[bot]", "ryxn-agent"):
             self.assertFalse(guard_says_ready(review(login, posted["body"])))
 
-    @until_built
     @posix_only
     def test_n3_nothing_is_posted_but_on_the_open_pull_request_of_the_trial(self):
         base = World().pull
@@ -402,7 +396,6 @@ class RecordTests(TrialCase):
 
 
 class NotShownTests(TrialCase):
-    @until_built
     def test_n4_what_was_not_shown_is_never_held(self):
         made = check(BRANCHS, title=NAME)
         cases = {
@@ -423,7 +416,6 @@ class NotShownTests(TrialCase):
                 code, said, _ = self.run_trial("look", "N4", world)
                 self.assertEqual((code, "held" in said), (FAILED, False), said)
 
-    @until_built
     @posix_only
     def test_n4_the_app_is_apart_only_if_it_lacks_the_right_and_is_refused(self):
         cases = {
@@ -450,7 +442,6 @@ class NotShownTests(TrialCase):
                 given_back = [one[1] for one in world.asked if one[0] == "DELETE"]
                 self.assertEqual(given_back, ["/installation/token"])
 
-    @until_built
     def test_n4_a_branchs_own_record_shows_that_the_apps_was_tried_first(self):
         mine = ["/check-runs/502", "/pulls/12/reviews/602"]
         theirs = ["/check-runs/501", "/pulls/12/reviews/601"]

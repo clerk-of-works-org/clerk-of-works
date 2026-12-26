@@ -1,0 +1,62 @@
+# Draft, does nothing here. A person must copy to `.github/workflows/identity-trial.yml` to turn it on.
+# Follow tools/agent_review/TRIAL.md, in its order. Its last step takes this away again.
+# It shows whether a branch can act as the reviewer's app. It reviews nothing and closes nothing.
+name: identity-trial
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: The number of the pull request titled Identity trial
+        required: true
+        type: string
+      step:
+        description: post once, and look at the end
+        required: true
+        type: choice
+        options: [post, look]
+# Nothing by default. Each job asks for what it needs.
+permissions: {}
+# One run at a time.
+concurrency:
+  group: identity-trial
+  cancel-in-progress: false
+jobs:
+  # The only job with the app's key.
+  post:
+    if: inputs.step == 'post' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.triggering_actor == 'RyxnThompson'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: agent-review-post
+    permissions:
+      contents: read # this code, and the merge base
+      pull-requests: read # its title, state and head
+    steps:
+      # main's copy. The pull request is never checked out.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Post as the app, and try what it must not be able to do
+        env:
+          PR_NUMBER: ${{ inputs.pull_request }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REVIEWER_APP_KEY: ${{ secrets.REVIEWER_APP_KEY }}
+          REVIEWER_APP_CLIENT_ID: ${{ vars.REVIEWER_APP_CLIENT_ID }}
+        run: python3 -m tools.agent_review.trial post
+
+  look:
+    if: inputs.step == 'look' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read # the app's check, and the branch's
+      contents: read # this code, and the merge base
+      pull-requests: read # the head, and the reviews
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look whether the app's records are as it posted them
+        env:
+          PR_NUMBER: ${{ inputs.pull_request }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -m tools.agent_review.trial look
