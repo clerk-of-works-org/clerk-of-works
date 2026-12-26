@@ -40,7 +40,8 @@ _UNKNOWN = (
 _GONE = f"{LAUNCHER_PATH} is gone. {_AGENTS} Run `clerk init` to write it again."
 _FIX = (
     "remove any link or folder in its place and run `clerk init` to write it again; if a newer"
-    " clerk wrote it, upgrade the clerk that runs this check; if the clerk is being removed, a person accepts this"
+    " clerk wrote it, upgrade the clerk that runs this check; if the clerk is being"
+    " removed, a person accepts this"
 )
 
 
