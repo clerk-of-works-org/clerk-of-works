@@ -96,7 +96,7 @@ fi
 HOOK_RUNS = {
     "pre-commit": "export CLERK_GIT_HOOK=pre-commit CLERK_NO_UPDATE_CHECK=1\n"
     f'run check --staged\necho "{adapters.NOT_CHECKED}"',
-    "pre-push": "run pre-push",
+    "pre-push": "run pre-push\ncat >/dev/null",  # read the refs, or git's side of the pipe fails
     "prepare-commit-msg": 'run trailers "$1" "$2"',
     "commit-msg": 'run trailers "$1" commit-msg',
 }
@@ -476,9 +476,9 @@ def _cannot_add(path: Path, rel: str, name: str, text: str) -> str:
     return ""
 
 
-def _git_hook(root: Path, name: str = "pre-commit") -> Action:
+def _git_hook(root: Path, name: str = "pre-commit", husky: bool | None = None) -> Action:
     purpose = GIT_HOOKS[name][1]
-    husky = (root / ".husky").is_dir()
+    husky = (root / ".husky").is_dir() if husky is None else husky
     path = root / ".husky" / name if husky else _hook_path(root, name)
     rel = f".husky/{name}" if husky else os.path.relpath(path, root)
     current = _read_hook(path)
@@ -497,13 +497,27 @@ def _git_hook(root: Path, name: str = "pre-commit") -> Action:
     return Action(rel, "append", f"your hook kept; clerk runs first ({purpose})", text, exact=True)
 
 
+def _runs_launcher(action: Action, root: Path) -> bool:
+    """Whether a hook that `clerk init` would change still runs the launcher."""
+    current = "" if action.kind in ("create", "skip") else _read_hook(root / action.path) or ""
+    return any(adapters.LAUNCHER_PATH in command for command in _commands(current))
+
+
+def _beside_husky(root: Path) -> list[Action]:
+    """Git's own hooks that still run the launcher though there is a `.husky` folder. Git runs
+    them, not Husky's, until Husky is installed in this clone."""
+    if not (root / ".husky").is_dir():
+        return []
+    found = [_git_hook(root, name, husky=False) for name in GIT_HOOKS]
+    ours = {_file_key(root / ".husky" / name) for name in GIT_HOOKS}
+    return [a for a in found if _runs_launcher(a, root) and _file_key(root / a.path) not in ours]
+
+
 def old_git_hook(root: Path) -> str:
     """What a commit says when `clerk init` would replace a hook that still runs the launcher."""
     if (root / ".pre-commit-config.yaml").exists():
         return ""
-    action = _git_hook(root)
-    current = "" if action.kind in ("create", "skip") else _read_hook(root / action.path) or ""
-    if not any(PRE_COMMIT_LINE in command for command in _commands(current)):
+    if not any(_runs_launcher(a, root) for a in (_git_hook(root), *_beside_husky(root))):
         return ""
     return (
         "this clone's git hooks are from an older clerk: they stop checking, in silence, if"
@@ -519,7 +533,7 @@ def _git_hooks(root: Path) -> list[Action]:
             f" then {PRE_COMMIT_INSTALL_HINT}:\n{block}"
         )
         return [Action(".pre-commit-config.yaml", "skip", instructions)]
-    return [_git_hook(root, name) for name in GIT_HOOKS]
+    return [_git_hook(root, name) for name in GIT_HOOKS] + _beside_husky(root)
 
 
 def _agent_actions(root: Path, agents: list[str]) -> list[Action]:
@@ -883,7 +897,7 @@ def _git_hook_status(root: Path, setup_hint: str) -> list[str]:
         ]
     if reason := _hooks_outside(root):
         return [_status(False, "checks run before each commit", "fix", reason)]
-    ours = _reaches_clerk(root, "pre-commit")
+    ours = _reaches_clerk(root, "pre-commit") and not old_git_hook(root)
     extra = [n for n in ("pre-push", "prepare-commit-msg") if _reaches_clerk(root, n)]
     return [
         _status(ours, "checks run before each commit", "fix", setup_hint),
@@ -1046,6 +1060,8 @@ def _task_state_status(root: Path) -> list[str]:
 def _launcher_status(root: Path, setup_hint: str) -> str:
     """Ok only when `clerk init` would leave the launcher as it is."""
     kind = _owned(root, adapters.LAUNCHER_PATH, adapters.LAUNCHER).kind
+    if (root / adapters.LAUNCHER_PATH).is_symlink():
+        kind, setup_hint = "link", f"a link is in its place; remove it, then {setup_hint}"
     if kind == "update":
         setup_hint = f"not the one this clerk writes (from an older clerk, or edited); {setup_hint}"
     return _status(kind == "skip", "hook launcher", "fix", setup_hint)

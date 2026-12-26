@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from clerk_of_works import adapters, cli, setup
-from tests.helpers import FAKE_AWS_KEY, TempRepo
+from tests.helpers import FAKE_AWS_KEY, TempRepo, sh_without_clerk
 
 LAUNCHER = adapters.LAUNCHER_PATH
 SKILL = "skills/engineering-workflow"
@@ -373,6 +373,49 @@ class ExistingHookTests(_Case):
                         left = hook.read_text() if hook.exists() else "#!/bin/sh\n"
                         self.assertEqual(left, f"#!/bin/sh\n{mine}")
 
+    def test_an_old_hook_that_git_runs_beside_an_unused_husky_folder_is_named_and_replaced(self):
+        for call in ("sh .clerk/bin/hook", "./.clerk/bin/hook"):
+            with self.subTest(call):
+                (self.root / ".husky").mkdir(exist_ok=True)
+                self.init()  # Husky's own hook is new, and git does not run it
+                old = setup.hook_script("pre-commit", old=True)
+                old = old.replace("sh .clerk/bin/hook", call)
+                hook = _hook(self.root, "pre-commit", old)
+                self.assertIn("older clerk", setup.old_git_hook(self.root))
+                self.assertEqual(self.doctor_line(), "fix")
+                self.init()
+                self.assertEqual(setup.old_git_hook(self.root), "")
+                self.assertEqual(self.doctor_line(), "ok")
+                (self.root / LAUNCHER).write_text("")
+                self.assertNotEqual(self.commit_secret(), 0)
+                hook.unlink()
+        self.assertFalse(hook.exists())
+        self.init()
+        self.assertFalse(hook.exists(), "a hook is made only in Husky's folder")
+
+    def test_doctor_does_not_call_a_link_in_the_launchers_place_whole(self):
+        self.init()
+        path = self.root / LAUNCHER
+        path.rename(self.root / "copy")
+        self.link(LAUNCHER, "../../copy")
+        lines = [line for line in setup.doctor(self.root) if "hook launcher" in line]
+        self.assertEqual([line[:3] for line in lines], ["fix"])
+        self.assertIn("remove", lines[0])
+
+    def test_labelling_hooks_pass_the_message_file_and_its_source(self):
+        self.init()
+        folder = self.folder()
+        (folder / "clerk").write_text('#!/bin/sh\necho "$@" >>clerk-args\n')
+        (folder / "clerk").chmod(0o755)
+        env = {**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
+        command = ["git", "commit", "-q", "--allow-empty", "-m", "x"]
+        subprocess.run(command, cwd=self.root, env=env, check=True)
+        self.assertEqual(
+            (self.root / "clerk-args").read_text().splitlines(),
+            ["check --staged", "trailers .git/COMMIT_EDITMSG message",
+             "trailers .git/COMMIT_EDITMSG commit-msg"],
+        )  # fmt: skip
+
     def test_uninstall_names_a_block_that_someone_has_edited(self):
         self.init()
         hook = self.root / ".git/hooks/pre-commit"
@@ -485,7 +528,8 @@ class PushHookTests(_Case):
     def push(self, code: int = 0) -> int:
         """Push with a stand-in for the clerk that records its input and exits ``code``."""
         folder = self.folder()
-        (folder / "clerk").write_bytes(f"#!/bin/sh\ncat >clerk-saw\nexit {code}\n".encode())
+        stand_in = f'#!/bin/sh\necho "$@" >clerk-args\ncat >clerk-saw\nexit {code}\n'
+        (folder / "clerk").write_bytes(stand_in.encode())
         (folder / "clerk").chmod(0o755)
         env = {**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
         command = ["git", "push", "-q", "origin", "HEAD:refs/heads/x", "HEAD:refs/heads/y"]
@@ -502,10 +546,23 @@ class PushHookTests(_Case):
         refs = "".join(f"HEAD {sha} refs/heads/{n} {'0' * 40}\n" for n in "xy")
         self.assertEqual([self.read("clerk-saw"), self.read("mine")], [refs, refs])
         self.assertEqual(self.read("args"), f"origin|{self.origin}|")
+        self.assertEqual(self.read("clerk-args"), "pre-push\n")
         hook.write_bytes(hook.read_bytes().replace(b"exit 3", b"exit 0"))
         self.assertEqual(self.push(), 0)
         self.assertEqual(self.push(), 0)  # nothing left to push: git sends no refs
         self.assertEqual([self.read("clerk-saw"), self.read("mine")], ["", ""])
+
+    @unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "needs bash")
+    def test_many_refs_without_clerk_do_not_refuse_a_push_under_pipefail(self):
+        _, env = sh_without_clerk()
+        for tool in ("cat", "bash"):
+            if not (link := Path(env["PATH"]) / tool).exists():
+                link.symlink_to(shutil.which(tool))
+        hook = _hook(self.root, "pre-push", setup.hook_script("pre-push"))
+        refs = "refs/tags/a 0 refs/tags/a 0\n" * 20_000  # more than a pipe holds
+        command = [shutil.which("bash"), "-o", "pipefail", str(hook)]
+        done = subprocess.run(command, cwd=self.root, env=env, input=refs, text=True)
+        self.assertEqual(done.returncode, 0)
 
     def test_clerk_refusing_stops_the_push_before_the_persons_hook(self):
         _hook(self.root, "pre-push", self.MINE.replace("exit 3", "exit 0"))

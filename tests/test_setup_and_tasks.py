@@ -3,7 +3,7 @@ import json
 import os
 import subprocess
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -305,6 +305,18 @@ class KnownLauncherTests(unittest.TestCase):
             with patch.object(setup, "old_git_hook", side_effect=RuntimeError("boom")):
                 code, out = _cli(repo, "check", "--staged")
             self.assertEqual((code, "1 file" in out), (0, True), out)
+
+    def test_only_a_commit_speaks_of_the_hooks_and_on_stderr(self):
+        with TempRepo() as repo:
+            repo.write("a.txt", "a\n")
+            repo.git("add", "a.txt")
+            repo.write(adapters.LAUNCHER_PATH, "")
+            for mode, told in (("--staged", True), ("--worktree", False)):
+                errors = io.StringIO()
+                with redirect_stderr(errors):
+                    _, out = _cli(repo, "check", mode, "--format", "json")
+                self.assertTrue(json.loads(out))
+                self.assertEqual("not one that this clerk knows" in errors.getvalue(), told)
 
     def _on_a_branch(self, before: str, after: str | None, moved: str = "") -> list:
         with TempRepo() as repo:
