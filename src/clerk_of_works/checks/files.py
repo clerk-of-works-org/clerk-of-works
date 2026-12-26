@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 from clerk_of_works.config import Config
 from clerk_of_works.findings import Finding
 from clerk_of_works.git import FileChange
-from clerk_of_works.paths import matches_any, normalise
+from clerk_of_works.paths import matches_any
 
 
 def is_forbidden(path: str, config: Config) -> bool:
@@ -24,21 +23,6 @@ def is_protected(path: str, config: Config) -> bool:
     return matches_any(path, config.section("paths")["protected"], ignore_case=True)
 
 
-def covers_protected(path: str, config: Config) -> bool:
-    """True when deleting or moving everything under ``path`` would touch a protected file.
-
-    So `rm -rf .clerk` counts as editing `.clerk/config.toml`.
-    """
-    path = normalise(path).rstrip("/").lower()
-    if path in ("", "."):
-        return True
-    for pattern in config.section("paths")["protected"]:
-        fixed = re.split(r"[*?\[]", pattern, maxsplit=1)[0].rstrip("/").lower()
-        if fixed and (fixed == path or fixed.startswith(path + "/")):
-            return True
-    return False
-
-
 def forbidden_finding(path: str) -> Finding:
     return Finding(
         rule="forbidden-files",
@@ -49,28 +33,13 @@ def forbidden_finding(path: str) -> Finding:
     )
 
 
-_CONTROL_FLOW = frozenset(("for", "while", "if", "case", "until", "do", "done", "then", "else"))
-
-
-def protected_finding(path: str, *, reading_hint: str = "") -> Finding:
-    fix = "ask a human to make this change through review"
-    if reading_hint and reading_hint in _CONTROL_FLOW:
-        fix = (
-            "loops that mention protected files are blocked;"
-            " to read one, run `cat <file>` on its own or use the Read tool"
-        )
-    elif reading_hint:
-        fix = (
-            f"the command `{reading_hint}` is not recognised as read-only"
-            f" and mentions a protected file; use the Read tool, `cat`, `grep`"
-            f" or `git show` instead, or ask a human to make this change"
-        )
+def protected_finding(path: str) -> Finding:
     return Finding(
         rule="protected-paths",
         severity="block",
         message="agents may not edit clerk rules, hooks, CI or AGENTS.md",
         path=path,
-        fix=fix,
+        fix="ask a human to make this change through review",
     )
 
 
