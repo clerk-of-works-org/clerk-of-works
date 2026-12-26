@@ -60,6 +60,7 @@ class SessionState:
     changes_held: dict[str, str] = field(default_factory=dict)
     clerk_hooks: dict[str, str] = field(default_factory=dict)  # git hooks clerk installed since
     holds: int = 0  # stops held in a row
+    worktrees: list[str] = field(default_factory=list)  # others of the project worked in
 
     def is_duplicate(self, key: str, agent: str, window: float = DUPLICATE_WINDOW_SECONDS) -> bool:
         """The same event delivered again through another agent's hook config.
@@ -77,7 +78,10 @@ class SessionState:
     @classmethod
     def load(cls, root: Path, session_id: str) -> SessionState:
         safe = _SAFE_ID.sub("_", session_id or "default")[:80]
-        path = root / SESSIONS_DIR / f"{safe}.json"
+        return cls.read(root / SESSIONS_DIR / f"{safe}.json")
+
+    @classmethod
+    def read(cls, path: Path) -> SessionState:
         state = cls(path=path)
         try:
             data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -112,6 +116,15 @@ class SessionState:
             pass
         with contextlib.suppress(OSError):
             os.unlink(tmp)
+        return False
+
+
+def saved(state: SessionState) -> bool:
+    """Whether the state could be written. A block that cannot be noted would come again for
+    ever, so then it only advises."""
+    try:
+        return state.save()
+    except OSError:
         return False
 
 

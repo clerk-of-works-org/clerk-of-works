@@ -57,7 +57,7 @@ Kiro calls `clerk hook` directly, because it runs hooks with `cmd.exe` on Window
 | Git hooks   | Each commit and push                                              | `clerk check --staged`, then conflicts and shared-core warnings before each push                                                                                    | The launcher says the clerk is not installed and lets the commit through |
 | CI          | Each pull request or merge request                                | `clerk check --base` and `clerk scan`, from the templates `clerk init --ci` writes                                                                                  | Nothing gets past this layer: it is the guaranteed backstop              |
 
-Red lines block at every layer, and their exceptions are always visible in the change: a `clerk:allow-secret` comment or an allow list in the protected config. For other rules, a person can let one wrong finding through one commit with `clerk accept`, recorded in the commit so CI and reviewers see it.
+Red lines block at every layer, except that a change to a protected file is reported after a shell command made it, and named at commit and in CI. Their exceptions are always visible in the change: a `clerk:allow-secret` comment or an allow list in the protected config. For other rules, a person can let one wrong finding through one commit with `clerk accept`, recorded in the commit so CI and reviewers see it.
 
 ## How the parts divide the work
 

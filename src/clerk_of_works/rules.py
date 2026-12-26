@@ -29,7 +29,9 @@ RULES: dict[str, dict[str, str]] = {
         "what": "An attempt to change the clerk rules, agent hooks and settings, agent "
         "instruction files (AGENTS.md, CLAUDE.md, steering), MCP servers or CI config. Or a "
         "report, after a tool call or when the agent stops, that one of them, a git hook or "
-        "core.hooksPath is not as it was when the session began, whatever changed it.",
+        "core.hooksPath is not as it was when the session began, whatever changed it. An edit "
+        "tool or a patch is refused. A shell command is not: it runs, and is reported after. "
+        "Not being stopped does not mean it is allowed.",
         "why": "If an agent could edit its own guardrails, the guardrails would mean nothing. A "
         "report accuses nobody: a merge or your own edit causes one too.",
         "fix": "A person makes this change and gets it reviewed, like any other change to "
@@ -49,7 +51,8 @@ RULES: dict[str, dict[str, str]] = {
         "what": "A change adds, edits, deletes, moves or replaces a file that decides how work "
         "is checked or what agents are told: the clerk's settings, agent rules and hooks, CI "
         "config, the list of code owners, and any other path in [paths] protected or reported. "
-        "protected-paths is another rule: it stops an agent editing one in its session.",
+        "protected-paths is another rule: in an agent's session it refuses an edit tool, and "
+        "reports what a command changed.",
         "why": "Such a change can weaken the checks that judge it, so a person should know of "
         "it. It is only a report: it fails no check and refuses no push, whatever the settings "
         "or an acceptance say. A branch that edits the job that runs the clerk can hide this "

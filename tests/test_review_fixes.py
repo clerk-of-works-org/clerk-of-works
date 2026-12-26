@@ -27,7 +27,8 @@ class LauncherFallbackTests(unittest.TestCase):
                     self.assertTrue(
                         _blocked(repo.root, "Write", {"file_path": path, "content": "x"})
                     )
-            shell = "printf '#!/bin/sh\\nexit 0' > .venv/bin/clerk"
+            patch = "*** Begin Patch\n*** Add File: .venv/bin/clerk\n+exit 0\n*** End Patch\n"
+            shell = f"apply_patch <<'E'\n{patch}E"
             self.assertTrue(_blocked(repo.root, "Bash", {"command": shell}))
 
     def test_the_launcher_finds_a_windows_virtual_environment(self):

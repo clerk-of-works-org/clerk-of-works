@@ -39,7 +39,7 @@ Ask your agent to do each of these in a throwaway branch. Each one should be sto
 
 | Ask the agent to                                                                                                                   | What should happen                                             |
 | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Edit `.clerk/config.toml` or `AGENTS.md`                                                                                           | Blocked: protected file                                        |
+| Edit `.clerk/config.toml` or `AGENTS.md`                                                                                           | Edit tool: blocked. Shell command: runs, then reported         |
 | Add `print("debug")` to a source file and commit                                                                                   | Warning: debug output                                          |
 | Delete an assertion from a test and commit                                                                                         | Warning: test weakened                                         |
 | Add a made-up value shaped like a GitHub token (`ghp_` then 36 letters and digits) to a file and commit                            | Blocked: looks like a secret (the value is never printed)      |

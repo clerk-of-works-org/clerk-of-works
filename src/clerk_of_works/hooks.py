@@ -39,7 +39,6 @@ from clerk_of_works.checks import files, secrets
 from clerk_of_works.config import Config
 from clerk_of_works.findings import Finding, fails, has_blocking, render_text, shown
 from clerk_of_works.paths import matches_any
-from clerk_of_works.paths import normalise as normalise_path
 from clerk_of_works.session import (
     SessionState,
     estimated_tokens,
@@ -255,10 +254,6 @@ def guard_command(event: Event, config: Config) -> list[Finding]:
     closely = shell.commands(command, base, closely=True)
     findings = _forged_line(closely) + _people_only(closely, config)
     findings += _shell_guard(simples, config)
-    if not findings and shell.feeds_a_shell(simples):
-        # Text fed to a shell is code: any protected name in it, heredocs included, counts.
-        hits = [h for w in shell.words_in(command) for h in _protected_hits(w, base, config, False)]
-        findings += [files.protected_finding(hits[0])] if hits else []
     return findings + _patch_guard(command, base, config)
 
 
@@ -358,44 +353,12 @@ def _scope_finding(config: Config, reason: str) -> Finding:
     )
 
 
-def _protected_hits(name: str, base: Path | None, config: Config, tree: bool) -> list[str]:
-    """Protected paths that ``name`` (maybe a wildcard) refers to, relative to the root."""
-    paths = shell.expand(base, name) if base is not None else []
-    rels = [_relative(str(p), config.root) for p in paths] or [normalise_path(name)]
-    return [
-        rel
-        for rel in rels
-        if files.is_protected(rel, config) or (tree and files.covers_protected(rel, config))
-    ]
-
-
 def _shell_guard(simples: list[shell.Simple], config: Config) -> list[Finding]:
-    """Protected files: any command that changes files and mentions one is blocked, however
-    the write is spelled. Scope fence: the files common commands write."""
+    """Scope fence: the files common commands write. Protected files are not looked for in a
+    command's text: ``outcome`` says afterwards what changed on disk (#199)."""
     findings: list[Finding] = []
     for simple in simples:
-        redirect_hits = [
-            h for name in simple.redirects for h in _protected_hits(name, simple.cwd, config, False)
-        ]
-        mention_hits: list[str] = []
-        if not shell.read_only(simple) and not redirect_hits:
-            mention_hits = [
-                h
-                for name in shell.mentions(simple)
-                for h in _protected_hits(name, simple.cwd, config, False)
-            ]
-        targets = shell.write_targets(simple)
-        target_hits = [
-            h for t, tree in targets for h in _protected_hits(t, simple.cwd, config, tree)
-        ]
-        hits = redirect_hits or mention_hits or target_hits
-        if hits:
-            hint = ""
-            if mention_hits and not redirect_hits and not target_hits:
-                hint = shell.program(simple.words[0]) if simple.words else ""
-            findings.append(files.protected_finding(hits[0], reading_hint=hint))
-            continue
-        for target, _ in targets:
+        for target, _ in shell.write_targets(simple):
             path = shell.resolve(simple, target)
             if path is None:
                 continue
@@ -809,14 +772,6 @@ def _home(root: Path) -> Path:
     return config_mod.find_root(project) if project and Path(project).is_dir() else root
 
 
-def _saved(state: SessionState) -> bool:
-    """A block that cannot be noted would come again for ever, so then it only advises."""
-    try:
-        return state.save()
-    except OSError:
-        return False
-
-
 def _answer(
     event_name: str, event: Event, config: Config, state: SessionState, home: Path
 ) -> Result:
@@ -825,13 +780,10 @@ def _answer(
     mine = state
     if home != config.root and not home.samefile(config.root):
         mine = SessionState.load(home, event.session_id)
-    watched = config.root if (config.root / ".git").exists() else home
-    try:
-        said, blocks = outcome.watch(event_name, mine, watched)
-    except Exception as exc:
-        why = f"could not look for changes ({type(exc).__name__})"
-        said, blocks = f"clerk: {outcome.RULE}: {why}. Tell the user.", False
-    blocks = blocks and _saved(mine)
+    elsewhere = (config.root / ".git").exists() and not (home / ".git").exists()
+    said, blocks = outcome.watch_all(
+        event_name, mine, config.root if elsewhere else home, config.root
+    )
     try:
         result = HANDLERS[event_name](event, config, state)
     except Exception as exc:
