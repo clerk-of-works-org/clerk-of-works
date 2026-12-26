@@ -1,5 +1,5 @@
 # Card for #277: text that nobody sees no longer gets past Clerk
-**Outcome.** Today a skill or `AGENTS.md` can hold orders that an agent reads and no person sees. After, that commit is blocked; other files get warnings. **Some commits that pass today will be blocked, in every project.**
+**Outcome.** Today a skill or `AGENTS.md` can hold orders that an agent reads and no person sees. After, that commit is blocked; other files warn. **Some commits that pass today will be blocked, in every project.**
 
 Start: when merged
 Merge: Ryan
@@ -19,15 +19,15 @@ Merge: Ryan
 | 1,507 files for agents, nearly all English | none blocked, 2 warned |
 | 206,000 other files | about 3 in 1,000 would warn |
 ## Decisions for Ryan
-1. **Where does it block?** (a) In files for agents; elsewhere it warns, which stops a pull request only where warnings do. **Advice: a.** (b) Warn everywhere: hidden orders can be merged. (c) Block everywhere: 6 more files in 10,000 stop.
-2. **Hidden text that was there before the upgrade?** (a) Quiet until that file changes, then a warning; changing that very line blocks. `--all` shows it at once. **Advice: a.** (b) Block at any change: safer, but stops people for old text.
-3. **Soft hyphens and direction marks in files for agents?** Honest text uses them; a hidden code can too. (a) Warn. **Advice: a.** (b) Block: safer, but stops some honest writers.
+1. **Where does it block?** (a) In files for agents; elsewhere it warns, which stops a pull request only where warnings do. **Advice: a.** (b) Warn everywhere: hidden orders can merge. (c) Block everywhere: 6 more files in 10,000 stop.
+2. **Hidden text that was there before the upgrade?** (a) Quiet until that file changes, then a warning; changing that very line blocks. `--all` shows it at once. **Advice: a.** (b) Block at any change: stops people for old text.
+3. **Soft hyphens and direction marks in files for agents?** Honest text uses them; so can hidden codes. (a) Warn. **Advice: a.** (b) Block: stops some honest writers.
 
 **Merging takes the advice.**
 ## What this cannot do
-- **A sender who shares a code with the agent** can still hide letters in normal joiners, name forms and emoji. Control characters only warn.
+- **A sender who shares a code with the agent** can still hide letters in normal joiners, second forms and emoji. Control characters only warn.
 - **Only warned about:** files that `AGENTS.md` names, or in a linked folder. **Also this loop's role files and cards,** until listed.
-- **Not covered:** GitHub comments, briefs too; commit messages; look-alike letters; blank spaces; HTML comments; files marked binary; `clerk task`.
+- **Not covered:** GitHub comments, briefs too; commit messages; look-alike letters; blank spaces; HTML comments; other files marked binary; characters spread thinly in a binary; `clerk task`.
 
 ## For the engineer
 ```loop-build
@@ -53,7 +53,7 @@ Size counts source and documents, never tests or evals. My trial was about 325 l
 - **A new or moved file's name,** and every name with `--all`, is read the same way, at line 0, with ` in the file's name` before `(text withheld)`; there, all that is found counts as hidden.
 - **Files that instruct are read whole,** from the new object git names, or from disk if there is none: one more call to git for each, as `git.py` stays as it is. All lines are new if the file came from a path that does not instruct, or is `binary` to git. A line that the change also takes out, the same but for its line end, is an older one, as many times as it was taken out, unless the file came from such a path. Hidden characters (not what warns) on older lines: one warning for the file, at the first. Skip submodules.
 - **A link at such a path** (mode 120000) is read as the file it leads to, from disk (CI has the committed one), all lines new. If that is a folder, missing or outside the project: one warning at line 0.
-- **Such a file that is not UTF-8, or holds a NUL,** is one finding at the rule's level, at line 0. Say that hidden text cannot be ruled out, and to save it as UTF-8. But if `formats.known` knows it: nothing if its name ends in `.png .jpg .jpeg .gif .webp .ico .bmp .pdf .zip .gz .bz2 .xz .7z .tar .tgz .jar .woff .woff2 .ttf .otf .mp3 .mp4 .wav .ogg .webm .sqlite .sqlite3 .db .exe .dll .so .dylib .wasm`, and a warning under any other name, as for a program a plug-in ships. Never less than the rule's level for `.md .mdc .markdown .txt .json .yaml .yml .toml`: a `SKILL.md` that starts like a PDF is text.
+- **Such a file that is not UTF-8, or holds a NUL,** is one finding at the rule's level, at line 0. Say that hidden text cannot be ruled out, and to save it as UTF-8. Only a real binary gets less: `formats.known` knows it, it holds a NUL, and its name does not end in `.md .mdc .markdown .txt .json .yaml .yml .toml`. It gives nothing if its name ends in `.png .jpg .jpeg .gif .webp .ico .bmp .pdf .zip .gz .bz2 .xz .7z .tar .tgz .jar .woff .woff2 .ttf .otf .mp3 .mp4 .wav .ogg .webm .sqlite .sqlite3 .db .exe .dll .so .dylib .wasm`, else a warning, as for a program a plug-in ships. **But a binary can carry orders too:** decode it with `errors="replace"`, leave out the lines where steps 1 to 4 find nothing hidden, and if 5 hidden characters then stand with at most 50 others between each two, it gets the full level after all. Fewer are chance: of 7,675 real binaries 1,114 hold a hidden character, 18 hold 5 so close, and none lacks a NUL.
 - **Other files:** one warning a file, at the first new line with U+FFFD, which git's reader puts for what is not UTF-8 (a real one counts too: say so). Of a file marked `binary`, read `raw`, unless `formats.known`. If a file has a NUL, `binary-text`, `unknown-binary` or the project's own mark speaks for it: report only its hidden characters, or tests of those rules break. So `--all` stays silent on UTF-16 there, as today; the page says it.
 - **The id** (`fingerprint`) is made from the rule, the path and the text: the line, all older lines, or an unreadable file's content. Else a person who accepts one text accepts the next.
 ### What Clerk prints

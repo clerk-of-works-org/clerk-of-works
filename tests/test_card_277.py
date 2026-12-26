@@ -219,16 +219,21 @@ class HiddenTextTests(unittest.TestCase):
         self.assertEqual(found, [(SKILL, INSTRUCTS, "block", 1)], "card N1: marked binary")
         surrogates = tags(WORDS).encode("utf-16-be")
         units = [int.from_bytes(surrogates[i : i + 2], "big") for i in range(0, len(surrogates), 2)]
+        spread = "".join(c + "a" * 40 + "\n" for c in tags(WORDS)[:5]).encode()
         encoded = {
             ".claude/skills/a/SKILL.md": HIDDEN.encode("utf-16"),
             ".claude/skills/b/SKILL.md": HIDDEN.encode("utf-16-be"),
             ".claude/skills/c/SKILL.md": HIDDEN.encode("utf-32"),
             ".claude/skills/d/SKILL.md": "".join(map(chr, units)).encode("utf-8", "surrogatepass"),
-            ".claude/skills/e/SKILL.md": b"%PDF-\n" + b"caf\xe9\n",
+            ".claude/skills/e/SKILL.md": b"%PDF-\n\0caf\xe9\n",
+            ".kiro/steering/a.rst": b"%PDF-\ncaf\xe9\n",  # no NUL: a binary in its first line only
+            ".kiro/steering/b.txt": b"%PDF-\n\0caf\xe9\n",
+            ".claude/bin/run": b"\x7fELF\0\xff\n" + spread,
+            ".claude/x/notes.db": b"SQLite format 3\0\xff" + spread,
             "AGENTS.md": b"caf\xe9\n",
         }
         expected = [(path, INSTRUCTS, "block") for path in encoded]
-        odd = {".kiro/steering/a.rst": b"%PDF-\ncaf\xe9\n", ".claude/bin/go": b"\x7fELF\0\xff"}
+        odd = {".kiro/steering/c.rst": b"%PDF-\n\0caf\xe9\n", ".claude/bin/go": b"\x7fELF\0\xff"}
         expected += [(path, INSTRUCTS, "warn") for path in odd]
         found = [finding[:3] for finding in Project(self).staged({**encoded, **odd})]
         self.assertEqual(sorted(found), sorted(expected), "card N1: not UTF-8, so not read")
@@ -255,7 +260,10 @@ class HiddenTextTests(unittest.TestCase):
         files = {f".claude/skills/{name}/SKILL.md": f"{text}\n" for name, text in HONEST.items()}
         files |= {f"docs/{name}.txt": f"{text}\n" for name, text in HONEST.items()}
         files["AGENTS.md"] = "a\r\nb\r\n"
-        files[".claude/x/notes.sqlite"] = b"SQLite format 3\0\xff\xfe"
+        # What a real program or picture holds by chance, and Persian in a database.
+        stray = (chars(0x034F, 0xE0072) + "a" * 60).encode() * 4
+        files[".claude/x/notes.sqlite"] = b"SQLite format 3\0\xff\xfe" + stray
+        files[".claude/x/fa.db"] = b"SQLite format 3\0\xff\n" + (HONEST["persian"] * 9).encode()
         files[".claude/skills/x/logo.png"] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff"
         self.assertEqual(Project(self).staged(files), [], "card N2: ordinary writing is reported")
         given = [p for p in (ROOT / "src/clerk_of_works").rglob("*.md") if p.is_file()]
