@@ -41,12 +41,27 @@ def sign(message: bytes, key: str) -> bytes:
 
 def sign_in(repository: str, env: Mapping[str, str], signer: Signer) -> GitHub:
     """A client that can write checks and pull requests in this repository, and nothing else."""
+    narrow = {"permissions": {"checks": "write", "pull_requests": "write"}}
+    return _sign_in(repository, env, signer, narrow)[0]
+
+
+def sign_in_whole(
+    repository: str, env: Mapping[str, str], signer: Signer
+) -> tuple[GitHub, Mapping[str, str]]:
+    """A client with every right the app has in this repository, and those rights by name."""
+    return _sign_in(repository, env, signer, {})
+
+
+def _sign_in(
+    repository: str, env: Mapping[str, str], signer: Signer, narrow: Mapping[str, object]
+) -> tuple[GitHub, Mapping[str, str]]:
     as_app = GitHub(repository, _app_token(env, signer))
-    installation = int(as_app.get("installation")["id"])
-    permissions = {"checks": "write", "pull_requests": "write"}
-    scope = {"repositories": [repository.partition("/")[2]], "permissions": permissions}
-    answer = as_app.call("POST", f"app/installations/{installation}/access_tokens", scope)
-    return GitHub(repository, token({"the app's token": answer["token"]}, "the app's token"))
+    installed = as_app.get("installation")
+    scope = {"repositories": [repository.partition("/")[2]], **narrow}
+    path = f"app/installations/{int(installed['id'])}/access_tokens"
+    answer = as_app.call("POST", path, scope)
+    key = token({"the app's token": answer["token"]}, "the app's token")
+    return GitHub(repository, key), installed.get("permissions") or {}
 
 
 def sign_out(github: GitHub) -> str:
