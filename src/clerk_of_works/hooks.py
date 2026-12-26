@@ -37,7 +37,7 @@ from clerk_of_works import (
 from clerk_of_works import config as config_mod
 from clerk_of_works.checks import files, secrets
 from clerk_of_works.config import Config
-from clerk_of_works.findings import Finding, fails, has_blocking, render_text, shown
+from clerk_of_works.findings import Finding, fails, has_blocking, render_text, shown, unhidden
 from clerk_of_works.paths import matches_any
 from clerk_of_works.session import (
     SessionState,
@@ -738,6 +738,8 @@ EMITTERS = {"claude": _claude, "copilot": _copilot}
 
 
 def emit(agent: str, event_name: str, result: Result) -> int:
+    """Every word a hook says to an agent goes out here."""
+    result = Result(unhidden(result.block_reason), unhidden(result.advice))
     return EMITTERS.get(agent, _plain)(event_name, result)
 
 

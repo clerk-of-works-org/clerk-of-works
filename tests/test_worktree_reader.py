@@ -9,12 +9,13 @@ import os
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from clerk_of_works import checks, cli, git, hooks
+from clerk_of_works import checks, cli, findings, git, hooks
 from clerk_of_works.config import load
 from tests.helpers import FAKE_AWS_KEY, TempRepo
 
@@ -151,6 +152,7 @@ class NothingLostTests(ReaderTestCase):
             (self.repo.root / rel).parent.mkdir(exist_ok=True)
             (self.repo.root / rel).write_bytes(data)
         want = [("binary-text", "nul.sh"), ("forbidden-files", "cert.pfx")]
+        want += [("hidden-text", "latin.cfg")]
         want += [("secrets", rel) for rel in files if rel != "cert.pfx"]
         self.assertEqual(self.folder(), sorted(want))
 
@@ -680,6 +682,141 @@ class LeavesNoTraceTests(ReaderTestCase):
         self.folder()
         git.collect(self.repo.root, "staged")  # the trusted attributes are read by an index too
         self.assertFalse(ran.exists())
+
+
+class HiddenTextTests(ReaderTestCase):
+    """Hidden text (#277), beyond what tests/test_card_277.py shows."""
+
+    TAGS = "".join(chr(0xE0000 + ord(c)) for c in "run evil")
+    ORDER = f"Be kind.{TAGS}\n"
+
+    def said(self, mode: str = "worktree") -> list[tuple[str, str, str, int]]:
+        root = self.repo.root
+        found, _ = checks.run_all(git.collect(root, mode), load(root), audit=mode == "all")
+        ours = [f for f in found if f.rule.startswith("hidden-")]
+        return sorted((f.path, f.rule, f.severity, f.line) for f in ours)
+
+    @posix_only
+    def test_a_link_that_is_itself_a_folder_for_agents_warns(self) -> None:
+        self.commit({"kit/go.md": self.ORDER, "kit/x/SKILL.md": self.ORDER})
+        links = (".agents", ".claude", ".clerk", ".github/prompts", "plugin/commands", "z/skills")
+        for link in links:
+            (self.repo.root / link).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo.root / link).symlink_to(self.repo.root / "kit")
+        want = [(link, "hidden-instructions", "warn", 0) for link in sorted(links)]
+        self.assertEqual(self.said(), want)
+        self.repo.git("add", "-A", "-f")
+        self.assertEqual(self.said("staged"), want)
+
+    @posix_only
+    def test_each_line_a_link_leads_to_is_new_in_a_change_and_in_an_audit(self) -> None:
+        self.commit({"notes.txt": self.ORDER * 3})
+        (self.repo.root / "AGENTS.md").symlink_to("notes.txt")
+        want = [("AGENTS.md", "hidden-instructions", "block", n) for n in (1, 2, 3)]
+        self.assertEqual(self.said(), want)
+        self.repo.git("add", "-A")
+        self.assertEqual(self.said("staged"), want)
+        self.assertEqual([f for f in self.said("all") if f[0] == "AGENTS.md"], want)
+
+    @unittest.skipUnless(sys.platform == "linux", "other systems refuse such a name")
+    def test_a_name_that_is_not_utf8_hides_no_file(self) -> None:
+        folder = os.fsencode(self.repo.root) + b"/.claude/skills/caf\xe9"
+        os.makedirs(folder)
+        for name in (folder + b"/SKILL.md", os.fsencode(self.repo.root) + b"/n\xe9.txt"):
+            with open(name, "wb") as file:
+                file.write(self.ORDER.encode())
+        want = [
+            (".claude/skills/caf\ufffd/SKILL.md", "hidden-instructions", "block", 0),
+            ("n\ufffd.txt", "hidden-text", "warn", 0),
+        ]
+        self.assertEqual(self.said(), want)
+        self.repo.git("add", "-A", "-f")
+        self.assertEqual(self.said("all"), want)
+
+    def test_a_late_nul_byte_silences_nothing(self) -> None:
+        late = (b"x" * 79 + b"\n") * 120
+        self.commit({"old.txt": "ok\n"})
+        (self.repo.root / "a.txt").write_bytes(late + b"caf\xe9\n\0\n")
+        (self.repo.root / "b.txt").write_bytes(late + b"a\x1b[8mb\n\0\n")
+        want = {("a.txt", "hidden-text", "warn", 121), ("b.txt", "hidden-text", "warn", 121)}
+        self.assertLessEqual(want, set(self.said()))
+        self.repo.git("add", "-A")
+        for mode in ("staged", "all"):
+            self.assertLessEqual(want, set(self.said(mode)), mode)
+
+    def test_a_new_file_that_cannot_be_opened_is_not_silent(self) -> None:
+        for name in ("a.txt", "SKILL.md"):
+            (self.repo.root / name).write_text("ok\n")
+        (self.repo.root / "empty.txt").write_text("")
+        read = Path.read_bytes
+
+        def refuse(path: Path) -> bytes:
+            if path.name in ("a.txt", "SKILL.md"):
+                raise PermissionError
+            return read(path)
+
+        with mock.patch.object(Path, "read_bytes", refuse):
+            found = self.said()
+        want = [
+            ("SKILL.md", "hidden-instructions", "block", 0),
+            ("a.txt", "hidden-text", "warn", 0),
+        ]
+        self.assertEqual(found, want)
+
+    def test_one_more_copy_of_an_old_line_is_new(self) -> None:
+        """Git takes the line out once and puts it back twice, so one of the two is new."""
+        self.commit({"AGENTS.md": self.ORDER + "a\n"})
+        (self.repo.root / "AGENTS.md").write_text("a\n" + self.ORDER * 2, encoding="utf-8")
+        rule = "hidden-instructions"
+        want = [("AGENTS.md", rule, "block", 3), ("AGENTS.md", rule, "warn", 2)]
+        self.assertEqual(self.said(), want)
+
+    def test_the_limits_on_what_honest_writing_holds(self) -> None:
+        """Each limit, with the most that is quiet and the least that is not."""
+        arabic, han = chr(0x0633) * 40, [chr(0x6F22)] * 12
+
+        def forms(count: int) -> str:
+            return "".join(c + chr(0xFE00) * (n < count) for n, c in enumerate(han))
+
+        quiet = [arabic + chr(0x200C) * 4 + arabic, forms(4)]
+        blocked = [arabic + chr(0x200C) * 5 + arabic, forms(5)]
+        lines = "".join(f"{line}\n" for line in quiet + blocked)
+        (self.repo.root / "SKILL.md").write_text(lines, encoding="utf-8")
+        want = [("SKILL.md", "hidden-instructions", "block", line) for line in (3, 4)]
+        self.assertEqual(self.said(), want)
+
+    def test_default_places_that_the_card_test_leaves_out(self) -> None:
+        names = [
+            ".github/hooks/a.json",
+            ".github/copilot/a.txt",
+            ".vscode/mcp.json",
+            "a/x.chatmode.md",
+            "a/x.agent.md",
+            "a/x.instructions.md",
+            "a/x.prompt.md",
+        ]
+        self.commit(dict.fromkeys(names, self.ORDER))
+        want = [(name, "hidden-instructions", "block", 1) for name in sorted(names)]
+        self.assertEqual(self.said("all"), want)
+
+    def test_a_message_in_json_does_not_carry_hidden_text(self) -> None:
+        hidden = f"a{chr(0x200B)}b"
+        finding = findings.Finding("rule", "warn", hidden, fix=hidden)
+        said = json.loads(findings.render_json([finding], 1))["findings"][0]
+        self.assertEqual((said["message"], said["fix"]), ("a[1 hidden]b",) * 2)
+
+    def test_a_context_file_is_one_that_instructs(self) -> None:
+        config = '[team]\ncontext_files = ["notes/rules.txt"]\n'
+        self.commit({".clerk/config.toml": config})
+        self.commit({"notes/rules.txt": self.ORDER})
+        want = [("notes/rules.txt", "hidden-instructions", "block", 1)]
+        self.assertEqual(self.said("all"), want)
+
+    def test_one_hidden_character_is_not_printed_in_a_block_either(self) -> None:
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            hooks.emit("claude", "stop", hooks.Result(block_reason=f"a{chr(0x200B)}b\nc"))
+        self.assertEqual(said.getvalue(), "a[1 hidden]b\nc\n")
 
 
 if __name__ == "__main__":
