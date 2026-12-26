@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from clerk_of_works import checks, cli, git, hooks
+from clerk_of_works import checks, cli, findings, git, hooks
 from clerk_of_works.config import load
 from tests.helpers import FAKE_AWS_KEY, TempRepo
 
@@ -764,10 +764,46 @@ class HiddenTextTests(ReaderTestCase):
         self.assertEqual(found, want)
 
     def test_one_more_copy_of_an_old_line_is_new(self) -> None:
+        """Git takes the line out once and puts it back twice, so one of the two is new."""
         self.commit({"AGENTS.md": self.ORDER + "a\n"})
-        (self.repo.root / "AGENTS.md").write_text("b\n" + self.ORDER * 2, encoding="utf-8")
-        found = {severity for _, _, severity, _ in self.said()}
-        self.assertIn("block", found)
+        (self.repo.root / "AGENTS.md").write_text("a\n" + self.ORDER * 2, encoding="utf-8")
+        rule = "hidden-instructions"
+        want = [("AGENTS.md", rule, "block", 3), ("AGENTS.md", rule, "warn", 2)]
+        self.assertEqual(self.said(), want)
+
+    def test_the_limits_on_what_honest_writing_holds(self) -> None:
+        """Each limit, with the most that is quiet and the least that is not."""
+        arabic, han = chr(0x0633) * 40, [chr(0x6F22)] * 12
+
+        def forms(count: int) -> str:
+            return "".join(c + chr(0xFE00) * (n < count) for n, c in enumerate(han))
+
+        quiet = [arabic + chr(0x200C) * 4 + arabic, forms(4)]
+        blocked = [arabic + chr(0x200C) * 5 + arabic, forms(5)]
+        lines = "".join(f"{line}\n" for line in quiet + blocked)
+        (self.repo.root / "SKILL.md").write_text(lines, encoding="utf-8")
+        want = [("SKILL.md", "hidden-instructions", "block", line) for line in (3, 4)]
+        self.assertEqual(self.said(), want)
+
+    def test_default_places_that_the_card_test_leaves_out(self) -> None:
+        names = [
+            ".github/hooks/a.json",
+            ".github/copilot/a.txt",
+            ".vscode/mcp.json",
+            "a/x.chatmode.md",
+            "a/x.agent.md",
+            "a/x.instructions.md",
+            "a/x.prompt.md",
+        ]
+        self.commit(dict.fromkeys(names, self.ORDER))
+        want = [(name, "hidden-instructions", "block", 1) for name in sorted(names)]
+        self.assertEqual(self.said("all"), want)
+
+    def test_a_message_in_json_does_not_carry_hidden_text(self) -> None:
+        hidden = f"a{chr(0x200B)}b"
+        finding = findings.Finding("rule", "warn", hidden, fix=hidden)
+        said = json.loads(findings.render_json([finding], 1))["findings"][0]
+        self.assertEqual((said["message"], said["fix"]), ("a[1 hidden]b",) * 2)
 
     def test_a_context_file_is_one_that_instructs(self) -> None:
         config = '[team]\ncontext_files = ["notes/rules.txt"]\n'
