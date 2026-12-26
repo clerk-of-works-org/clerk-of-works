@@ -118,6 +118,11 @@ class CardTests(unittest.TestCase):
         save(self.repo)
         with self.subTest("committed"):
             self.assertEqual(self.ok("task", "status"), shown)
+        with self.subTest("ignored by git"):
+            self.repo.write(".git/info/exclude", ".clerk/local/\n.clerk/state/10/\n")
+            self.ok("task", "start", "10", "Unseen")
+            self.ok("task", "finish", "10")
+            self.assertIn("10: Unseen (0/0 features passing)", self.ok("task", "status"))
 
     def more(self, count: int) -> str:
         return (
@@ -138,11 +143,21 @@ class CardTests(unittest.TestCase):
         self.clear()
         self.repo.git("push", "-q", "origin", "work-241")
         bob.git("pull", "-q")
-        code, said = clerk(bob, "task", "log", "241", "more")
-        self.assertEqual((code, bool(re.search(WAY, said))), (2, True), said)
+        self.writes_nothing(bob)
         self.bring_back(bob)
         self.assertEqual(notes(bob, "241"), before)
         self.assertIn("241: Tidy notes", self.ok("task", "status", repo=bob))
+        self.ok("task", "log", "241", "it goes on", repo=bob)
+
+    def writes_nothing(self, repo: TempRepo) -> None:
+        """No command writes new notes over those that were put away."""
+        before = notes(repo, "241")
+        for args in (("log", "241", "x"), ("start", "241", "Again"), ("scope", "241", "a/**"),
+                     ("feature", "241", "add", "x")):  # fmt: skip
+            with self.subTest(args[0]):
+                code, said = clerk(repo, "task", *args)
+                self.assertEqual((code, bool(re.search(WAY, said))), (2, True), said)
+                self.assertEqual(notes(repo, "241"), before)
 
     def bring_back(self, repo: TempRepo) -> None:
         said = self.ok("task", "status", repo=repo)
@@ -157,15 +172,24 @@ class CardTests(unittest.TestCase):
         self.begin()
         progress = self.repo.root / ".clerk/state/241/progress.md"
         features = self.repo.root / ".clerk/state/241/feature-list.json"
+
+        def untracked(ignored: str = "") -> None:
+            self.repo.git("rm", "-q", "--cached", ".clerk/state/241/open-questions.md")
+            self.repo.git("commit", "-q", "-m", "one file is on this machine only")
+            self.repo.write(".git/info/exclude", f".clerk/local/\n{ignored}\n")
+
         cases = {
             "not committed": (lambda: progress.write_text("more", encoding="utf-8"), False,
                               "has uncommitted notes"),
+            "not tracked": (untracked, False, "has uncommitted notes"),
+            "ignored": (lambda: untracked("open-questions.md"), False, "has uncommitted notes"),
             "a feature is left": (lambda: clerk(self.repo, "task", "feature", "241", "undo", "1"),
                                   True, "is not finished (it is tidy)"),
             "cannot be read": (lambda: features.write_text("{", encoding="utf-8"), True,
                                "cannot read feature-list.json"),
         }  # fmt: skip
         good = self.repo.git("rev-parse", "HEAD").strip()
+
         for name, (change, commit, why) in cases.items():
             with self.subTest(name):
                 self.repo.git("reset", "-q", "--hard", good)
@@ -227,6 +251,7 @@ class CardTests(unittest.TestCase):
         self.assertEqual(notes(self.repo, "241"), landed | {"design.md": b"ours\n"})
         self.assertEqual(self.brought(), [".clerk/state/241/design.md", "work.py"])
         self.assertEqual(self.repo.git("status", "--porcelain").split(), ["A", "staged.py"])
+        self.writes_nothing(self.repo)
         with self.subTest("the kept file does not hide that they are away"):
             self.assertRegex(self.ok("task", "status"), WAY)
             said = self.ok("task", "summary")
@@ -293,7 +318,10 @@ class CardTests(unittest.TestCase):
         ask = json.dumps({"session_id": "s", "hook_event_name": "Stop", "cwd": str(self.repo.root)})
         start = ask.replace('"Stop"', '"PostToolUse", "tool_name": "Read", "tool_input": {}')
         clerk(self.repo, "hook", "post-tool", "--agent", "claude", given=start)
+        fence = self.repo.root / ".clerk/local/active-task.json"
+        before = fence.read_text(encoding="utf-8")
         self.clear()
+        self.assertEqual(fence.read_text(encoding="utf-8"), before)  # only a person lifts it
         said = clerk(self.repo, "hook", "stop", "--agent", "claude", given=ask)[1]
         self.assertNotIn("clerk task log 241", said)
         self.repo.git("push", "-q", "origin", "work-241")
