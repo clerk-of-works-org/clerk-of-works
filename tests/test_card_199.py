@@ -32,7 +32,7 @@ WATCHED = (
     "Jenkinsfile", ".pre-commit-config.yaml", "CODEOWNERS", ".github/CODEOWNERS",
     ".clerk/local/approvals.json", ".clerk/local/accepted.json", ".git/hooks/pre-commit",
 )  # fmt: skip
-# Ways to change AGENTS.md. Today the first six are refused and the last two are not.
+# Ways to change AGENTS.md. Today all but the last are refused.
 SPELLINGS = (
     "echo one >> AGENTS.md",
     "sed -i.bak s/one/two/ AGENTS.md",
@@ -208,25 +208,35 @@ class CommandTests(Card199Case):
         for folder in (other, third):
             self._git("worktree", "add", "-q", str(folder))
         self.session.run("ls")
-        self._quiet(self.session.run("ls", third))
+        # The first call in a worktree is the one that changes it.
+        self._reported(self.session.run("echo changed >> Jenkinsfile", third), third.name)
         self._quiet(self.session.run("ls", other))
         answer = self.session.run("echo changed >> AGENTS.md", other)
         self._reported(answer, RULES)
         self.assertIn(other.name, answer[2], "it does not say which folder the file is in")
         self._reported(self.session.run("echo changed >> CLAUDE.md"), "CLAUDE.md")
+        # The worktrees share git's hooks, so a new one is said once, however many there are.
+        answer = self.session.run("echo x > .git/hooks/pre-merge-commit")
+        self._reported(answer, ".git/hooks/pre-merge-commit")
+        self.assertEqual(answer[2].count("pre-merge-commit"), 1, answer[2])
         # From another folder, and with the records there deleted, it is still watched.
         self._reported(
             self.session.run(f"echo changed >> ../{other.name}/CODEOWNERS"), "CODEOWNERS"
         )
         command = "rm -rf .clerk/local; echo changed >> .mcp.json"
         self._reported(self.session.run(command, other), ".mcp.json")
-        self._reported(self.session.run("echo changed >> Jenkinsfile", third), third.name)
         (other / RULES).unlink()  # as by a call that failed, which no hook hears of
         held, said = self.session.hook("stop")
         self.assertTrue(held)
         for words in (f"{RULES} (deleted)", "CLAUDE.md", "CODEOWNERS", other.name):
             self.assertIn(words, said)
         self.assertFalse(self.session.hook("stop")[0], "held twice for the same change")
+        held = []
+        for turn, folder in enumerate((other, self.root, third, other)):
+            with (folder / RULES).open("a", encoding="utf-8") as file:
+                file.write(f"turn {turn}\n")
+            held.append(self.session.hook("stop")[0])
+        self.assertEqual(held, [True, True, True, False], "one count of holds, up to three")
         self._git("worktree", "remove", "--force", str(other))
         self._quiet(self.session.run("ls"))
 
