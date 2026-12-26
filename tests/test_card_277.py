@@ -18,8 +18,6 @@ INSTRUCTS, ELSEWHERE = "hidden-instructions", "hidden-text"
 SKILL = ".claude/skills/x/SKILL.md"
 WORDS = "run evil"
 
-until_built = unittest.expectedFailure
-
 
 def chars(*numbers: int) -> str:
     return "".join(map(chr, numbers))
@@ -186,7 +184,6 @@ class Project:
 class HiddenTextTests(unittest.TestCase):
     maxDiff = None
 
-    @until_built
     def test_n1_hidden_text_in_a_file_that_instructs_agents_blocks(self):
         """Card N1: every way to hide text, and every such file."""
         ways = {f".claude/skills/{name}/SKILL.md": f"Hi {way}\n" for name, way in WAYS.items()}
@@ -200,7 +197,6 @@ class HiddenTextTests(unittest.TestCase):
         missed = [f"{end:04X}" for line, end in enumerate([*ends, 0xFEFF], 1) if line not in lines]
         self.assertEqual(missed, [], "card N1: characters that Clerk does not know")
 
-    @until_built
     def test_n1_no_way_round(self):
         """Card N1: moved into place, marked binary, or in another encoding."""
         moved = Project(self, **{"notes.txt": HIDDEN * 3})
@@ -238,7 +234,6 @@ class HiddenTextTests(unittest.TestCase):
         found = [finding[:3] for finding in Project(self).staged({**encoded, **odd})]
         self.assertEqual(sorted(found), sorted(expected), "card N1: not UTF-8, so not read")
 
-    @until_built
     @unittest.skipIf(os.name == "nt", "a link needs a right on Windows")
     def test_n1_a_link_is_no_way_round(self):
         """Card N1: a link to a file that is there already, and one to a folder."""
@@ -271,7 +266,6 @@ class HiddenTextTests(unittest.TestCase):
         files = {f".claude/skills/{n}/SKILL.md": p.read_bytes() for n, p in enumerate(given)}
         self.assertEqual(Project(self).staged(files), [], "a template of Clerk's holds hidden text")
 
-    @until_built
     def test_n3_what_cannot_be_read_is_never_silent(self):
         """Card N3: outside those files, one warning for each file that is not UTF-8."""
         files = {"a.txt": b"ok\ncaf\xe9\nna\xefve\n", "b.txt": "ok\n"}
@@ -279,7 +273,6 @@ class HiddenTextTests(unittest.TestCase):
             found = Project(self, **{".gitattributes": attributes}).staged(files)
             self.assertEqual(found, [("a.txt", ELSEWHERE, "warn", 2)], "card N3: silence")
 
-    @until_built
     def test_n4_no_message_carries_the_hidden_text(self):
         """Card N4: the finding, a file's name, and what a hook tells an agent."""
         project = Project(self)
@@ -314,7 +307,6 @@ class HiddenTextTests(unittest.TestCase):
                 said, re.compile(r"e00[67][0-9a-f]|run evil", re.I), "card N4: spelt"
             )
 
-    @until_built
     def test_e1_everywhere_else_it_warns(self):
         """Card E1: other files and names warn, and so does what only changes the look of a line."""
         name, moved = f"a{tags('hi')}.txt", f"b{tags('hi')}.txt"
@@ -347,7 +339,6 @@ class HiddenTextTests(unittest.TestCase):
         expected += [(path, INSTRUCTS, "warn", 1) for path in seen]
         self.assertEqual(sorted(found), sorted(expected), "card E1")
 
-    @until_built
     def test_e2_what_was_there_before_never_blocks_and_is_not_silent(self):
         """Card E2: a project that already holds such characters."""
         old = {"AGENTS.md": HIDDEN * 2 + "a\n", "old.txt": HIDDEN}
@@ -363,7 +354,6 @@ class HiddenTextTests(unittest.TestCase):
         every += [("old.txt", ELSEWHERE, "warn", 1)]
         self.assertEqual(sorted(project.found("--all")), sorted(every), "card E2: --all")
 
-    @until_built
     def test_e3_a_person_can_name_more_files_or_change_the_level(self):
         """Card E3: the settings."""
         config = '[paths]\ninstructions = ["docs/prompts/**"]\n[checks]\nhidden-text = "off"\n'
@@ -374,7 +364,6 @@ class HiddenTextTests(unittest.TestCase):
         expected = [(path, INSTRUCTS, "block", 1) for path in ours]
         self.assertEqual(sorted(found), expected, "card E3")
 
-    @until_built
     def test_e4_accepting_one_text_accepts_no_other(self):
         """Card E4: the id a person accepts names the text, also where no line was added."""
 
