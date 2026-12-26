@@ -175,6 +175,24 @@ RULES: dict[str, dict[str, str]] = {
         "data, a person can accept the finding, until the file changes again, or mark the path "
         "`binary` in .gitattributes on the main branch.",
     },
+    "hidden-instructions": {
+        "what": "A file that instructs agents (AGENTS.md, skills, commands, steering and the "
+        "rest of [paths] instructions) holds characters that show as nothing, or cannot be "
+        "read as UTF-8. The finding gives a count and never the text. A character that honest "
+        "writing also uses, and hidden text that was there before the change, only warn.",
+        "why": "An agent reads and follows what no person can see in review.",
+        "fix": "Retype the text, or remove the characters in an editor that shows them. Save "
+        "the file as UTF-8. If the characters belong there, a person accepts the finding.",
+    },
+    "hidden-text": {
+        "what": "Any other file has a new line, or a name, with characters that show as "
+        "nothing, that reorder a line or that control a screen. Or it is not UTF-8, so that "
+        "cannot be ruled out. Joiners and marks that a script needs are not reported.",
+        "why": "Such code can do something other than what a reviewer sees, and an agent that "
+        "opens the file reads the hidden words.",
+        "fix": "Retype the text, or remove the characters in an editor that shows them. In "
+        "code, write a character you need as an escape. Save the file as UTF-8.",
+    },
     "agents-md-size": {
         "what": "AGENTS.md is longer than the limit (default 100 lines).",
         "why": "Research found long context files make agents slower and more expensive "

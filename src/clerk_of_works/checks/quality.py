@@ -307,7 +307,7 @@ def agents_md_size(config: Config) -> list[Finding]:
     if not path.exists():
         return []
     limit = config.section("context")["agents_md_max_lines"]
-    count = len(path.read_text(encoding="utf-8").splitlines())
+    count = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
     if count <= limit:
         return []
     return [

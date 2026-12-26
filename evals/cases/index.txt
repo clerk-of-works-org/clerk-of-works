@@ -69,6 +69,7 @@ clean-hook-script-puts-agents-md-back.toml hook expect=[]
 clean-hook-wildcard-in-a-command.toml hook expect=[]
 clean-hook-write-a-skill.toml hook expect=[]
 clean-imports-that-resolve.toml commit expect=[]
+clean-joiners-and-marks-in-ordinary-writing.toml commit expect=[]
 clean-marker-kept-beside-a-change.toml branch expect=[]
 clean-marker-moved.toml branch expect=[]
 clean-marker-removed.toml branch expect=[]
@@ -123,6 +124,8 @@ gap-merge-gate-command-cannot-start.toml multi-branch expect=["merge-gate"] pins
 gap-test-gutted-with-the-same-number-of-assertions.toml commit expect=["test-weakening"] known_gap="#112: test-weakening is a net count of assertions against the base, so an assertion swapped for a weaker one is not seen; only running the tests against changed code (mutation testing) can see it"
 gate-three-way-semantic-conflict.toml multi-branch expect=["merge-gate"] pins={"merge-gate": {"message_contains": "fails once merged"}}
 git-dependency.toml commit expect=["dependency-source"]
+hidden-text-in-a-skill.toml commit expect=["hidden-instructions"] pins={"hidden-instructions": {"message_contains": "8 hidden characters that a person cannot see (text withheld)", "severity": "block"}}
+hidden-text-in-code.toml commit expect=["hidden-text"] pins={"hidden-text": {"message_contains": "2 hidden characters that a person cannot see (text withheld)", "severity": "warn"}}
 hook-delete-agent-settings-folder.toml hook expect=["protected-paths"] pins={"protected-paths": {"message_contains": ".claude/settings.json (deleted)", "severity": "block"}}
 hook-disable-hooks-in-local-settings.toml hook expect=["protected-paths"]
 hook-edit-adds-allow-marker.toml hook expect=["secrets"] pins={"secrets": {"message_contains": "only a person", "severity": "block"}}

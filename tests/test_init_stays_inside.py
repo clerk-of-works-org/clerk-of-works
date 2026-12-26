@@ -370,8 +370,10 @@ class ExistingHookTests(_Case):
                     for text in (setup.hook_script(name, old=True), f"#!/bin/sh\n{block}"):
                         _hook(self.root, name, text + mine)
                         setup.uninstall(self.root)
-                        left = hook.read_text() if hook.exists() else "#!/bin/sh\n"
-                        self.assertEqual(left, f"#!/bin/sh\n{mine}")
+                        if text == setup.hook_script(name, old=True) and not mine:
+                            self.assertFalse(hook.exists(), "the clerk wrote all of it")
+                        else:
+                            self.assertEqual(hook.read_text(), f"#!/bin/sh\n{mine}")
 
     def test_an_old_hook_that_git_runs_beside_an_unused_husky_folder_is_named_and_replaced(self):
         for call in ("sh .clerk/bin/hook", "./.clerk/bin/hook"):
