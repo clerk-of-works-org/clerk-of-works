@@ -8,7 +8,7 @@ Each check takes `"block"`, `"warn"` or `"off"` under `[checks]` in `.clerk/conf
 
 ## Red lines
 
-These always block, in every layer, and ignore config: `secrets`, `forbidden-files`, `protected-paths` and `hook-bypass`. Their exceptions are visible in the change itself; see [Handle a wrong finding](../how-to/handle-a-wrong-finding.md).
+These always block, in every layer, and ignore config: `secrets`, `forbidden-files`, `protected-paths` and `hook-bypass`. One case comes late: a shell command that changes a protected file runs, and `protected-paths` reports it as a block afterwards. Their exceptions are visible in the change itself; see [Handle a wrong finding](../how-to/handle-a-wrong-finding.md).
 
 `secrets` reads a value with no quotes in YAML, `.properties`, `.ini`, `.cfg`, `.conf`, `.cnf`, `.env`, `.envrc`, `.npmrc` and `.pypirc` files, Dockerfiles and shell scripts, and in samples of these (`app.yml.example`). **Commits that passed before this was added can be blocked.** In any file it also blocks a password in a URL with `test` or `example` beside it, and a PGP or PuTTY private key.
 
@@ -150,7 +150,7 @@ These run in the agent hooks only. [Runtime guards](../explanation/runtime-guard
 | Event               | Guardrail                                                                                          | Behaviour                                                      |
 | ------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Before a tool runs  | Protected paths, forbidden files, secrets or the secret-allow marker in written content            | Block (exit 2, reason on stderr)                               |
-| Before a tool runs  | Hook bypass (people-only commands, a typed `Clerk-Accepted` line), shell writes to protected files | Block                                                          |
+| Before a tool runs  | Hook bypass (people-only commands, a typed `Clerk-Accepted` line), a patch to a protected file     | Block                                                          |
 | Before a tool runs  | Shared-core file without a person's approval, hand-edited lockfile, agent running `clerk approve`  | Block                                                          |
 | Before a tool runs  | Setting a task's scope, or starting a task while one is fenced                                     | Block                                                          |
 | Before a tool runs  | Package install or download of a name that does not exist or is days old                           | Block                                                          |

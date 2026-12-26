@@ -14,7 +14,7 @@ Deterministic guardrails for AI-assisted development. Independent checks that ag
 AI models get better, but some problems do not go away:
 
 - **Agents can bypass their own instructions.** The clerk's checks are code, not instructions, so the agent cannot talk its way past them. CI runs them again where the agent cannot reach.
-- **Secrets, protected files and safety checks need hard boundaries.** Red lines always block: no setting, prompt or commit message can switch them off.
+- **Secrets, protected files and safety checks need hard boundaries.** No setting, prompt or commit message can switch the red lines off.
 - **Evidence and accountability matter.** Every accepted finding is recorded with a reason. Commits record AI assistance and the accountable person. Accepting findings and approving shared-core changes is for people, and an agent that tries is refused.
 - **Not every team runs frontier models.** The checks are deterministic code, not model calls, so they work the same with any model, any agent, and make no model calls.
 
@@ -27,7 +27,7 @@ The clerk works alongside the agent through a whole piece of work, not just at t
 | When                                                      | What happens                                                                                                                 |
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | The agent commits a secret or a `.env` file               | Blocked. Red line: no setting can override it                                                                                |
-| The agent edits protected files (clerk config, CI, hooks) | Blocked. Only a person can change these through review                                                                       |
+| The agent edits protected files (clerk config, CI, hooks) | Edit tool: blocked. Shell command: reported after it ran, and named at commit and in CI                                      |
 | The agent tries to skip hooks or weaken safety checks     | Commits made with hooks skipped are reported, if `require_checked` is on. A force push is left to your platform's branch rule |
 | The agent edits files outside the task scope              | Blocked, with instructions to ask a person to widen it                                                                       |
 | A finding is wrong                                        | A person can accept it once, on record. Agents cannot                                                                        |
@@ -73,7 +73,7 @@ New to it? **[Try it in 10 minutes](https://clerk-of-works-org.github.io/clerk-o
 
 All checks are deterministic code, not model calls, so they are fast, predictable and make no model calls. They work the same in C, C++, C#, Dart, Go, Java, JavaScript, Kotlin, PHP, Python, Ruby, Rust, Scala, Swift and TypeScript, and in Terraform for infrastructure.
 
-**Red lines (always block, cannot be overridden):** secrets, forbidden files such as `.env` and Terraform state, protected clerk and CI files, and hook bypasses. No prompt, setting or commit message can switch them off.
+**Red lines (cannot be overridden):** secrets, forbidden files such as `.env` and Terraform state, protected clerk and CI files, and hook bypasses. They block, with one exception: a shell command that changes a protected file runs, and is [reported afterwards](docs/explanation/runtime-guards.md#changes-to-protected-files-and-git-hooks). No prompt, setting or commit message can switch them off.
 
 **People stay in charge:** approving edits to shared files, widening a task's scope and accepting a wrong finding (other than a red line) are for a person, and `clerk` refuses them in an agent's shell. Each acceptance is recorded in the commit with a reason, for the person who approves the pull request. [What this does not stop](docs/explanation/runtime-guards.md#people-only-commands).
 
