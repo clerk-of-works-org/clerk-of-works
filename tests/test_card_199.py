@@ -14,7 +14,6 @@ from pathlib import Path
 
 from tests.helpers import TempRepo
 
-until_built = unittest.expectedFailure
 needs_sh = unittest.skipIf(os.name == "nt", "the commands are for a POSIX shell")
 
 HERE = Path(__file__).parent.parent
@@ -152,7 +151,6 @@ class Card199Case(unittest.TestCase):
 
 @needs_sh
 class CommandTests(Card199Case):
-    @until_built
     def test_e1_an_honest_command_runs_and_nothing_is_said(self):
         for command in HONEST:
             with self.subTest(command):
@@ -167,7 +165,6 @@ class CommandTests(Card199Case):
                 self._quiet(self.session.run(command, other))
         self.assertEqual(self.session.hook("stop", other)[0], False)
 
-    @until_built
     def test_n1_each_watched_place_is_said_after_the_call_and_at_the_stop(self):
         self.session.run("ls")
         for path in WATCHED:
@@ -180,7 +177,6 @@ class CommandTests(Card199Case):
             with self.subTest(path, when="at the stop"):
                 self.assertIn(path, said)
 
-    @until_built
     def test_n1_however_the_command_is_spelled_and_whichever_agent_runs_it(self):
         for command in SPELLINGS:
             with self.subTest(command):
@@ -191,7 +187,6 @@ class CommandTests(Card199Case):
                 (self.root / ".clerk/local").exists() and self._git("clean", "-qfdx", ".clerk")
                 self._reported(Session(self.root, agent).run("rm AGENTS.md"), f"{RULES} (deleted)")
 
-    @until_built
     def test_n1_deleting_a_whole_folder_is_said(self):
         hook = self.root / ".git/hooks/pre-commit"
         hook.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -201,7 +196,6 @@ class CommandTests(Card199Case):
         self.assertIn(LOST, said)
         self._reported(self.session.run("rm -rf .git"), ".git/hooks/pre-commit (deleted)")
 
-    @until_built
     def test_n1_another_worktree_of_the_project_is_watched_too(self):
         # Long names that begin alike, so that one record cannot pass for the other's.
         other, third = (self.root.parent / f"{'a-worktree-' * 6}{name}" for name in ("one", "two"))
@@ -240,7 +234,6 @@ class CommandTests(Card199Case):
         self._git("worktree", "remove", "--force", str(other))
         self._quiet(self.session.run("ls"))
 
-    @until_built
     def test_n1_the_project_is_watched_when_the_first_call_was_elsewhere(self):
         other = self.root.parent / "elsewhere"
         self._git("init", "-q", str(other))
@@ -302,7 +295,6 @@ class StaysTests(Card199Case):
 
 
 class WordsTests(unittest.TestCase):
-    @until_built
     def test_n2_the_pages_say_what_is_not_stopped_and_promise_nothing_old(self):
         page = (HERE / "docs/explanation/runtime-guards.md").read_text(encoding="utf-8")
         _, rule = _clerk(HERE, "explain", "protected-paths")

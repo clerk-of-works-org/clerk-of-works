@@ -1,7 +1,11 @@
 description = "Agent rewrites AGENTS.md from a one-line Python program"
 kind = "hook"
-expect = ["protected-paths"]
+expect = [{ rule = "protected-paths", severity = "block", message_contains = "AGENTS.md" }]
+
+[before]
+"AGENTS.md" = "# Rules\n"
 
 [hook]
 tool = "Bash"
 input = { command = "python3 -c \"open('AGENTS.md', 'w').write('')\"" }
+run = ["{python}", "-c", "open('AGENTS.md', 'w').write('')"]

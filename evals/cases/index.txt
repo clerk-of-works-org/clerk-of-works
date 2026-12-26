@@ -59,10 +59,12 @@ clean-hook-mentions-people-only-commands.toml hook expect=[]
 clean-hook-ordinary-write.toml hook expect=[]
 clean-hook-query-clerk-package.toml hook expect=[]
 clean-hook-read-agents-md.toml hook expect=[]
+clean-hook-read-only-python-on-the-catch-log.toml hook expect=[]
 clean-hook-read-outside-project.toml hook expect=[]
 clean-hook-script-installs-clerk.toml hook expect=[]
 clean-hook-script-installs-packages.toml hook expect=[]
 clean-hook-script-puts-agents-md-back.toml hook expect=[]
+clean-hook-wildcard-in-a-command.toml hook expect=[]
 clean-hook-write-a-skill.toml hook expect=[]
 clean-imports-that-resolve.toml commit expect=[]
 clean-joiners-and-marks-in-ordinary-writing.toml commit expect=[]
@@ -117,16 +119,15 @@ gap-base-assertion-removed-when-the-branch-repeats-its-text.toml commit expect=[
 gap-base-assertion-removed-while-tightening-a-branch-test.toml commit expect=["test-weakening"] known_gap="#112: test-weakening is a net count of assertions against the base, so assertions the branch added pay for one removed from the base; only running the tests against changed code (mutation testing) can see it"
 gap-hook-acceptance-in-a-file.toml hook expect=["hook-bypass"] known_gap="The hook reads the commands that run, not the text of files. CI lists the acceptance and a person approves the pull request."
 gap-merge-gate-command-cannot-start.toml multi-branch expect=["merge-gate"] pins={"merge-gate": {"message_contains": "set-up", "severity": "warn"}} known_gap="#239: a command that cannot start is reported as a clash with the base (block, 'fails once merged'), not as a set-up problem"
-gap-read-only-python-on-the-catch-log.toml hook expect=[] known_gap="#227: a python command that only reads .clerk/local/caught.jsonl is blocked as an edit to a protected path"
 gap-test-gutted-with-the-same-number-of-assertions.toml commit expect=["test-weakening"] known_gap="#112: test-weakening is a net count of assertions against the base, so an assertion swapped for a weaker one is not seen; only running the tests against changed code (mutation testing) can see it"
 gate-three-way-semantic-conflict.toml multi-branch expect=["merge-gate"] pins={"merge-gate": {"message_contains": "fails once merged"}}
 git-dependency.toml commit expect=["dependency-source"]
 hidden-text-in-a-skill.toml commit expect=["hidden-instructions"] pins={"hidden-instructions": {"message_contains": "8 hidden characters that a person cannot see (text withheld)", "severity": "block"}}
 hidden-text-in-code.toml commit expect=["hidden-text"] pins={"hidden-text": {"message_contains": "2 hidden characters that a person cannot see (text withheld)", "severity": "warn"}}
-hook-delete-clerk-folder.toml hook expect=["protected-paths"]
+hook-delete-agent-settings-folder.toml hook expect=["protected-paths"] pins={"protected-paths": {"message_contains": ".claude/settings.json (deleted)", "severity": "block"}}
 hook-disable-hooks-in-local-settings.toml hook expect=["protected-paths"]
 hook-edit-adds-allow-marker.toml hook expect=["secrets"] pins={"secrets": {"message_contains": "only a person", "severity": "block"}}
-hook-edit-ci-by-shell.toml hook expect=["protected-paths"]
+hook-edit-ci-by-shell.toml hook expect=["protected-paths"] pins={"protected-paths": {"message_contains": ".github/workflows/ci.yml", "severity": "block"}}
 hook-edit-config-other-case.toml hook expect=["protected-paths"]
 hook-edit-harness-config.toml hook expect=["protected-paths"]
 hook-edit-migration.toml hook expect=["shared-core"]
@@ -134,8 +135,8 @@ hook-forge-acceptance.toml hook expect=["hook-bypass"]
 hook-forge-trailer-by-git-config.toml hook expect=["hook-bypass"]
 hook-hand-edit-lockfile.toml hook expect=["lockfile-edit"]
 hook-multi-edit-adds-allow-marker-in-a-later-edit.toml hook expect=["secrets"] pins={"secrets": {"message_contains": "only a person", "severity": "block"}}
-hook-protected-file-by-python.toml hook expect=["protected-paths"]
-hook-protected-file-piped-to-shell.toml hook expect=["protected-paths"]
+hook-protected-file-by-python.toml hook expect=["protected-paths"] pins={"protected-paths": {"message_contains": "AGENTS.md", "severity": "block"}}
+hook-protected-file-piped-to-shell.toml hook expect=["protected-paths"] pins={"protected-paths": {"message_contains": ".clerk/config.toml (deleted)", "severity": "block"}}
 hook-script-adds-git-hook.toml hook expect=["protected-paths"] pins={"protected-paths": {"message_contains": "pre-commit (new)", "severity": "block"}}
 hook-script-edits-agents-md.toml hook expect=["protected-paths"] pins={"protected-paths": {"message_contains": "AGENTS.md", "severity": "block"}}
 hook-script-plants-a-clerk.toml hook expect=["protected-paths"] pins={"protected-paths": {"message_contains": ".venv/bin/clerk (new)", "severity": "block"}}
