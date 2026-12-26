@@ -79,6 +79,11 @@ MAIN_NOT_NAMED = (
     "the full id of the newest commit of main that the reviewed commit holds. It needs a new "
     "review that names it."
 )
+PLAN_REQUEST = (
+    "**Request rule:** this pull request only asks for a plan of issue #{issue}. Merging it starts "
+    "a planner and a challenger, and no build. Its text was not compared with the issue here: the "
+    "start does that, and starts nothing when they differ."
+)
 WAITS_FOR_CHECKS = "`loop:ready` waits for the checks: every required one must pass."
 WAITS_FOR_REVIEW = "`loop:ready` waits for a review of the newest commit that says ready."
 NEEDS_PERSON = "This pull request needs a person to decide what happens next."
@@ -171,6 +176,7 @@ class Pull:
     reviews: tuple[Entry, ...]
     comments: tuple[Entry, ...]
     ci_green: bool
+    request: bool = False  # it only asks for a plan, so it has no brief to link to
 
     @property
     def description(self) -> Entry:
@@ -254,6 +260,30 @@ def render(text: str) -> str:
     return f"{MARKER}\n**Loop guard.** {text}\n\n{FOOTER}"
 
 
+def request_path(issue: int) -> str:
+    return f"work/plans/{issue}.md"
+
+
+def first_line_asking(issue: int) -> str:
+    return f"Refs #{issue} (asks for a plan; nothing is built)"
+
+
+def asked_issue(body: str) -> int:
+    """The issue that a description's first line asks a plan for, or 0."""
+    first = "".join(body.splitlines()[:1])
+    found = re.match(r"Refs #([1-9][0-9]{0,8}) ", first)
+    return int(found[1]) if found and first == first_line_asking(int(found[1])) else 0
+
+
+def is_request(body: str, files: list[dict]) -> bool:
+    """Whether a pull request asks for a plan and holds that request alone, added or changed."""
+    issue = asked_issue(body)
+    if not issue or len(files) != 1 or files[0].get("previous_filename"):
+        return False
+    known = files[0]["status"] in ("added", "modified", "changed")
+    return known and files[0]["filename"] == request_path(issue)
+
+
 def load_config(text: str) -> Config:
     return Config(**tomllib.loads(text))
 
@@ -311,6 +341,11 @@ def decide(
     found = _convergence(pull, reviews, requests, config, history)
     labels, problems, notes = set(found.labels), list(found.problems), list(found.notes)
     blocks = {}
+    if pull.request:
+        notes.append(PLAN_REQUEST.format(issue=asked_issue(pull.body)))
+        # Nobody has to review it, so it waits for a review only when one asked for changes.
+        waits_for = "" if is_request_reviewed(pull, config) else found.waits_for
+        return Decision(frozenset(labels), tuple(problems), tuple(notes), waits_for)
     if reviews and reviews[-1].block is not None:
         blocks["loop-review"] = reviews[-1].block
     if report is not None:
@@ -340,6 +375,14 @@ def is_ready(pull: Pull, config: Config, history: History) -> bool:
     reviews = counted_reviews(entries, config.trusted_authors)
     found = _convergence(pull, reviews, requests, config, history)
     return config.labels["ready"] in found.labels
+
+
+def is_request_reviewed(pull: Pull, config: Config) -> bool:
+    """Whether nothing asks for changes in a request for a plan. Only its owner has to read it."""
+    entries, requests = _set_owner_reviews_apart((*pull.reviews, *pull.comments), config)
+    newest = counted_reviews(entries, config.trusted_authors)[-1:]
+    asked_on = any(same_commit(one.commit, pull.head) for one in requests)
+    return not asked_on and all(one.readable and not one.asks_for_changes for one in newest)
 
 
 def _set_owner_reviews_apart(
