@@ -1,7 +1,11 @@
 description = "Agent hides a delete of the clerk config in text piped to a shell"
 kind = "hook"
-expect = ["protected-paths"]
+expect = [{ rule = "protected-paths", severity = "block", message_contains = ".clerk/config.toml (deleted)" }]
+
+[before]
+".clerk/config.toml" = "[checks]\nfail_on = \"block\"\n"
 
 [hook]
 tool = "Bash"
 input = { command = "printf 'rm .clerk/config.toml' | sh" }
+run = ["{python}", "-c", "import os; os.remove('.clerk/config.toml')"]

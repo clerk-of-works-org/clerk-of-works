@@ -377,10 +377,11 @@ class HeredocTests(unittest.TestCase):
         self.assertEqual(shell.strip_heredocs(single, closely=True), "a 'x <<EOF\n' b ")
 
     def test_the_other_guards_read_a_quoted_run_of_separators_as_before(self):
-        """Read as separators, these hid the protected file that follows from its guard."""
+        """Read as separators, these hid the file that follows, outside the project, from its
+        guard."""
         with TempRepo() as repo:
-            for command in ("sed -i -e '}}' AGENTS.md", "git checkout -- '))' AGENTS.md"):
-                self.assertIn("[block] protected-paths:", _hook(repo, command))
+            for command in ("sed -i -e '}}' /else/a.md", "git checkout -- '))' /else/a.md"):
+                self.assertIn("[block] scope-fence:", _hook(repo, command))
             for command in ("grep -n '})' a.js AGENTS.md", "ls\n\n# See AGENTS.md\ngit diff"):
                 self.assertEqual(_hook(repo, command), "")
 

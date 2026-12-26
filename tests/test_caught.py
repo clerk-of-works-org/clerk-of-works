@@ -207,7 +207,7 @@ class LogTests(unittest.TestCase):
         with TempRepo() as repo:
             code = _pre_tool(repo, {"file_path": ".clerk/local/caught.jsonl", "content": "{}"})
             self.assertEqual(code, hooks.BLOCK)
-            code = _pre_tool(repo, {"command": "rm .clerk/local/caught.jsonl"}, tool="Bash")
+            code = _pre_tool(repo, {"file_path": ".clerk/local/caught.jsonl"}, tool="delete_file")
             self.assertEqual(code, hooks.BLOCK)
             code = _pre_tool(repo, {"file_path": str(caught.COUNTED), "content": "9e9"})
             self.assertEqual(code, hooks.BLOCK)

@@ -88,12 +88,18 @@ class UnreadableInputTests(unittest.TestCase):
 
     def test_text_that_is_a_command_is_still_guarded(self):
         with TempRepo() as repo:
-            for value in ("rm AGENTS.md", '"rm AGENTS.md"', '{"command": "rm AGENTS.md"}'):
+            for value in (
+                "clerk approve db/x.sql",
+                '"clerk approve db/x.sql"',
+                '{"command": "clerk approve db/x.sql"}',
+            ):
                 call = json.dumps({"tool_name": "Bash", "toolArgs": value}).encode()
                 self.assertEqual(_hook(repo, "pre-tool", "claude", call)[0], 2, value)
 
     def test_a_byte_that_is_not_utf8_or_a_byte_order_mark_does_not_hide_the_call(self):
-        call = b'{"tool_name": "Bash", "tool_input": {"command": "echo \xff; rm AGENTS.md"}}'
+        call = (
+            b'{"tool_name": "Bash", "tool_input": {"command": "echo \xff; clerk approve db/x.sql"}}'
+        )
         with TempRepo() as repo:
             self.assertEqual(_hook(repo, "pre-tool", "claude", call)[0], 2)
             marked = b"\xef\xbb\xbf" + call.replace(b"\xff", b"a")

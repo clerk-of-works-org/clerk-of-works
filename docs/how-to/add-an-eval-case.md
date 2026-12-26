@@ -48,4 +48,3 @@ A new rule needs a case that catches it: the unit tests fail without one. [Eval 
 
 - `gap-merge-gate-command-cannot-start`: a gate command that cannot start is reported as a clash (#239).
 - `gap-tightening-after-the-branch-changed-a-base-assertion`: once a branch changes an assertion on main, tightening a test it added is reported as `test-weakening` (#251).
-- `gap-read-only-python-on-the-catch-log`: a python command that only reads the catch log is blocked (#227).

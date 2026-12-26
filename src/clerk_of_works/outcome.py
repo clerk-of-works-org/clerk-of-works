@@ -23,7 +23,7 @@ from clerk_of_works import git, paths, setup
 from clerk_of_works.checks import files
 from clerk_of_works.config import load as load_config
 from clerk_of_works.findings import Finding, shown
-from clerk_of_works.session import SessionState
+from clerk_of_works.session import SessionState, saved
 
 RULE = "protected-paths"
 SETTING = "core.hooksPath"
@@ -243,10 +243,11 @@ def _git_answers(root: Path, known: bool) -> tuple[str, list[Path]]:
     return setting, [root / names[0] / "hooks", root / names[1]]
 
 
-def look(root: Path, patterns: list[str], folders: list[str]) -> Look:
+def look(root: Path, patterns: list[str], folders: list[str], hooks: bool) -> Look:
     """What is there now. ``folders`` are hook folders seen before, so that pointing git at
-    another one does not look like deleting the hooks in the first."""
-    setting, found = _git_answers(root, bool(folders))
+    another one does not look like deleting the hooks in the first. Without ``hooks``, git's
+    hooks and their setting are left out."""
+    setting, found = _git_answers(root, bool(folders)) if hooks else ("", [])
     seen = dict(_walk(root, patterns))
     seen |= {rel: fingerprint(root / rel) for rel in _written_out(patterns)}
     names = list(dict.fromkeys([*folders, *(_name(root, path) for path in found)]))
@@ -305,8 +306,8 @@ def _keep(path: Path, first: Look) -> None:
             os.unlink(tmp)
 
 
-def _start(state: SessionState, root: Path) -> Look:
-    first = look(root, list(load_config(root).section("paths")["protected"]), [])
+def _start(state: SessionState, root: Path, hooks: bool) -> Look:
+    first = look(root, list(load_config(root).section("paths")["protected"]), [], hooks)
     _keep(_record(state), first)
     state.changes_said, state.changes_held, state.clerk_hooks = {}, {}, {}
     state.record_lost = state.record_lost or state.watching
@@ -488,12 +489,12 @@ LOST = (
 )
 
 
-def watch(event_name: str, state: SessionState, root: Path) -> tuple[str, bool]:
-    """What to say about changes at this event, and whether to say it as a block. ``root`` is
-    the repository to watch when the session has not looked at one yet."""
+def watch(event_name: str, state: SessionState, root: Path, hooks: bool = True) -> tuple[str, bool]:
+    """What to say about changes in one folder at this event, and whether to say it as a
+    block. ``root`` is the one to watch when ``state`` has no look at one yet."""
     if event_name == "pre-tool":
         if not _record(state).exists():
-            _start(state, root)
+            _start(state, root, hooks)
         return "", False
     first = _load(_record(state))
     if first is None:
@@ -501,9 +502,9 @@ def watch(event_name: str, state: SessionState, root: Path) -> tuple[str, bool]:
             _record(state).unlink()
         # Before any call there was nothing to record; after one, there should have been.
         state.watching = state.watching or event_name == "post-tool"
-        first = now = _start(state, root)
+        first = now = _start(state, root, hooks)
     else:
-        now = look(Path(first.root), first.patterns, first.folders)
+        now = look(Path(first.root), first.patterns, first.folders, hooks)
     found = _differences(first, now, state)
     stopping = event_name == "stop"
     told = state.changes_held if stopping else state.changes_said
@@ -511,10 +512,81 @@ def watch(event_name: str, state: SessionState, root: Path) -> tuple[str, bool]:
     state.changes_said.update(named)  # what there was no room for is named after a later call
     if state.record_lost:
         said, state.record_lost = "\n".join(filter(None, (LOST, said))), False
-    if not stopping or not said:
+    if not stopping:
         return said, blocks
     state.changes_held.update(found)
-    if state.holds >= MAX_HOLDS:  # someone keeps changing it: the agent must be able to stop
-        return said, False
-    state.holds += 1
-    return said, True
+    return said, bool(said)
+
+
+def _watched(
+    event_name: str, state: SessionState, root: Path, hooks: bool = True
+) -> tuple[str, bool]:
+    """``watch``, where a fault is said and hides nothing from another folder."""
+    try:
+        said, blocks = watch(event_name, state, root, hooks)
+    except Exception as exc:
+        why = f"could not look for changes ({type(exc).__name__})"
+        said, blocks = f"clerk: {RULE}: {why}. Tell the user.", False
+    return said, blocks
+
+
+# --- the project's other worktrees ---------------------------------------------
+
+
+def _beside(state: SessionState, folder: str) -> SessionState:
+    """What is kept of another worktree. It lies beside the project's own state, so that
+    nothing done in the worktree removes it."""
+    short = hashlib.sha256(os.fsencode(folder)).hexdigest()[:12]
+    return SessionState.read(state.path.with_name(f"{short}-{state.path.name}"))
+
+
+def _shared(root: Path) -> Path | None:
+    """The git folder that all worktrees of a repository share."""
+    try:
+        code, name = git.run_with_code(root, "rev-parse", "--git-common-dir", timeout=_GIT_SECONDS)
+    except OSError:  # no git to run
+        return None
+    return (root / name.removesuffix("\n")).resolve() if code == 0 else None
+
+
+def _worktrees(state: SessionState) -> list[str]:
+    """The noted ones, and those with a record: of two calls at once, one can overwrite the
+    other's note, but not its record."""
+    found = []
+    for record in state.path.parent.glob(f"*-{_record(state).name}"):
+        first = _load(record)
+        if first and _record(_beside(state, first.root)) == record:  # not another session's
+            found.append(first.root)
+    return list(dict.fromkeys([*state.worktrees, *sorted(found)]))
+
+
+def _note(state: SessionState, here: str) -> None:
+    """Remember ``here`` when it is another worktree of the project."""
+    first = _load(_record(state))
+    if first is None or here in (first.root, *state.worktrees):
+        return
+    if (shared := _shared(Path(here))) and shared == _shared(Path(first.root)):
+        state.worktrees.append(here)
+
+
+def watch_all(event_name: str, state: SessionState, root: Path, here: Path) -> tuple[str, bool]:
+    """``watch`` for the project, whose own ``state`` this is, and for each other worktree of it
+    that the session has worked in, in one answer. ``here`` is where the event is from."""
+    said, blocks = _watched(event_name, state, root)
+    parts, known = [said], _worktrees(state)
+    state.worktrees = list(known)
+    if event_name == "pre-tool":  # a first look after a call would take its changes as given
+        _note(state, str(here))
+    for folder in state.worktrees:
+        if not fingerprint(Path(folder)):  # removed, which is no alarm
+            continue
+        its = _beside(state, folder)
+        its.watching = its.watching or folder in known  # so that a deleted record is said
+        said, block = _watched(event_name, its, Path(folder), hooks=False)
+        parts += [f"clerk: in {shown(folder)}:", said] if said else []
+        blocks = (saved(its) and block) or blocks
+    if event_name == "stop" and blocks:
+        # Someone may keep changing it, and the agent must be able to stop.
+        blocks = state.holds < MAX_HOLDS
+        state.holds = min(state.holds + 1, MAX_HOLDS)
+    return "\n".join(filter(None, parts)), blocks and saved(state)
