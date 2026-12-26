@@ -2,7 +2,7 @@
 that card's list. A card is an approved plan, and its list names the files its build may change.
 
 The settings say where a card is, never this file. Without their table `cards`, nothing here runs.
-The rule is work/398/card.md's.
+The rule is work/398/card.md's, and work/438/card.md's for a card with a second list.
 """
 
 import re
@@ -19,6 +19,11 @@ _NAMED = re.compile(rf"(?<![^\W_])(?<![/&])#({_NUMBER})(?![0-9])")
 # What can hide a block from a reader, or show one that is not read here: after any quote and list
 # marks, a tag, a fence of tildes, or a fence that does not start its line.
 _HIDES = re.compile(r"(?:\s|>|[-*+]|[0-9]+[.)])*(?:<|~~~|(?!^)```)")
+# A line that a reader takes for the list, whatever block it is in, as GitHub shows no block's name.
+# A mark is no letter and no digit, or the number of a list, or a ticked box.
+_MARKS = r"(?:[\W_]|[0-9]+[.)]|\[[xX]\])*"
+_LIST = re.compile(rf"{_MARKS}(?i:files){_MARKS}:")
+_LETTER = re.compile(r"[^\W\d_]")  # or a sign such as a half, which `\w` holds and is no letter
 
 
 class Compared(NamedTuple):
@@ -53,7 +58,7 @@ def _planning(cards: Cards, change: Change, files: list[File]) -> Compared | Non
     words = f"only the card of #{issue}"
     entries = listed(text or "", cards.block)
     if not entries:
-        return Compared(f"{words}, whose list cannot be used")
+        return Compared(f"{words}, whose list cannot be used", _each_list(f"#{issue}", text or ""))
     old = entries if before is None else listed(before, cards.block) or []
     new = [entry for entry in dict.fromkeys(entries) if entry not in old]
     if new:
@@ -71,8 +76,10 @@ def _build(cards: Cards, change: Change, files: list[File], first: str) -> Compa
     if text is None:
         return _none(f"{name} has none")
     entries = listed(text, cards.block)
+    if entries is None:
+        return _none(f"{name}'s list cannot be used", _each_list(name, text))
     if not entries:
-        return _none(f"{name}'s list cannot be used" if entries is None else f"{name} has no list")
+        return _none(f"{name} has no list")
     heading = next(line for line in text.replace("\r\n", "\n").split("\n") if line.strip())
     lines = [f"Compared with card {name}, as main has it: {quoted(heading)}"]
     outside, by_folder = [], Counter()
@@ -91,9 +98,26 @@ def _build(cards: Cards, change: Change, files: list[File], first: str) -> Compa
     return Compared(words, tuple(lines), bool(outside), name)
 
 
-def _none(why: str) -> Compared:
+def _none(why: str, lists: tuple[str, ...] = ()) -> Compared:
     line = f"No list of files to hold this change to: {why}."
-    return Compared(f"no card to compare with ({why})", (line,), True, NO_CARD)
+    return Compared(f"no card to compare with ({why})", (line, *lists), True, NO_CARD)
+
+
+def _each_list(name: str, text: str) -> tuple[str, ...]:
+    """Where each list of a card is, when it has more than one."""
+    found = _lists(text)
+    each = (f"- a list of card {name}, at line {at}: {quoted(line)}" for at, line in found)
+    return tuple(each) if len(found) > 1 else ()
+
+
+def _lists(text: str) -> list[tuple[int, str]]:
+    """Every list line of a card, with its number."""
+    lines = enumerate(text.replace("\r\n", "\n").split("\n"), 1)
+    return [(at, line) for at, line in lines if _LIST.match(_LETTER.sub(_or_mark, line))]
+
+
+def _or_mark(found: re.Match) -> str:
+    return found[0] if found[0].isalpha() else "_"
 
 
 def _files(count: int) -> str:
@@ -125,7 +149,7 @@ def listed(text: str, block: str) -> list[str] | None:
     if not blocks:
         return None if stray else []
     found = [line for line in blocks[0] if line.startswith("files:")]
-    if len(blocks) > 1 or (fence and ours) or len(found) != 1:
+    if len(blocks) > 1 or len(_lists(text)) > 1 or (fence and ours) or len(found) != 1:
         return None
     entries = [entry.strip() for entry in found[0].removeprefix("files:").split(",")]
     return entries if all(map(_fair, entries)) else None
