@@ -173,15 +173,28 @@ class OtherWorktreeTests(unittest.TestCase):
         self._edit_other()
         real = SessionState.save
 
-        def save(state):
-            return state.path.name == "s1.json" and real(state)
+        def refused(state):
+            raise OSError("read-only")
 
-        with patch.object(SessionState, "save", save):
+        for fault in (lambda state: False, refused):
+
+            def save(state, fault=fault):
+                return (real if state.path.name == "s1.json" else fault)(state)
+
+            with self.subTest(fault), patch.object(SessionState, "save", save):
+                state = SessionState.load(self.repo.root, "s1")
+                said, blocks = outcome.watch_all("stop", state, self.repo.root, self.repo.root)
+                self.assertIn("changed since this session began: AGENTS.md", said)
+                self.assertFalse(blocks)
+                self.assertEqual(state.holds, 0)
+
+    def test_a_fault_alone_is_advice(self):
+        self._hook("pre-tool", self.other)
+        with patch.object(outcome, "look", side_effect=ValueError):
             state = SessionState.load(self.repo.root, "s1")
             said, blocks = outcome.watch_all("stop", state, self.repo.root, self.repo.root)
-        self.assertIn("changed since this session began: AGENTS.md", said)
+        self.assertEqual(said.count("could not look for changes (ValueError)"), 2)
         self.assertFalse(blocks)
-        self.assertEqual(state.holds, 0)
 
     def test_a_project_folder_that_is_no_repository(self):
         """The first repository seen is watched then, and the other worktrees of that one."""

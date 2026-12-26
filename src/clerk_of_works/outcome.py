@@ -243,7 +243,7 @@ def _git_answers(root: Path, known: bool) -> tuple[str, list[Path]]:
     return setting, [root / names[0] / "hooks", root / names[1]]
 
 
-def look(root: Path, patterns: list[str], folders: list[str], hooks: bool = True) -> Look:
+def look(root: Path, patterns: list[str], folders: list[str], hooks: bool) -> Look:
     """What is there now. ``folders`` are hook folders seen before, so that pointing git at
     another one does not look like deleting the hooks in the first. Without ``hooks``, git's
     hooks and their setting are left out."""
