@@ -1,10 +1,10 @@
 # Card for #446: Clerk's checks at a commit no longer hang on one file
-**Outcome.** Emptying `.clerk/bin/hook`, **the launcher** that starts Clerk, switches off its checks at commit, unseen. After this the commit is still checked, and says what became of that file.
+**Outcome.** Emptying `.clerk/bin/hook`, **the launcher** that starts Clerk, switches off its commit checks, unseen. After this the commit is still checked, and says what became of that file.
 
 Start: when merged
 Merge: Ryan
 ## Now and after
-A commit with a made-up password, with Clerk installed. "After" needs `clerk init` once in each clone.
+A commit with a made-up password, Clerk installed. "After" needs `clerk init` once in each clone.
 
 | What was changed | Now | After |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ A commit with a made-up password, with Clerk installed. "After" needs `clerk ini
 | That file, or all of `.clerk`, deleted | Refused by the shell, even without Clerk | Refused, and says so |
 | `.git/hooks/pre-commit` emptied, or `core.hooksPath` moved | **Goes through, silent** | The same |
 
-An honest commit then goes through in every row. So does any by somebody without Clerk, who is told that nothing was checked.
+An honest commit then goes through in every row. Without Clerk every commit does, and in the first three it says that nothing was checked.
 ## Must never happen
 - **N1.** With that file changed, a commit goes through unchecked and in silence, but for decision 3.
 - **N2.** Somebody with an older launcher, or without Clerk, cannot commit.
@@ -21,14 +21,14 @@ An honest commit then goes through in every row. So does any by somebody without
 - **N4.** A changed launcher is run to find out if it was changed.
 ## Decisions for Ryan
 1. **What does a commit do when the file is not one Clerk wrote?**
-   - (a) **It is checked, warns and goes through. Advice.** Worse for a project that edited the file to find Clerk in an unusual place: its commits may say "not installed" and go unchecked.
+   - (a) **It is checked, warns and goes through. Advice.** Worse for a project that edited the file to find Clerk in an unusual place: its commits may say "not installed" and pass unchecked.
    - (b) It is refused. A colleague's newer Clerk then stops everybody else.
 2. **What does CI do with such a file in a branch?** Merged, it silences Claude Code and Copilot for the whole team.
    - (a) **A new warning, `hook-launcher`. Advice.** It fails CI where warnings do, which `clerk init` sets. Older launchers pass. **One newer than CI's own Clerk fails too,** until CI is upgraded or a person accepts it.
    - (b) Only today's note.
 3. **What stays open:**
    - Silent as today: the table's last row, the pre-commit tool, and hooks that are not shell scripts. Husky's hooks are in the repository, so one commit can empty them.
-   - A clone without that `clerk init` stays as "Now". Each commit asks for it, while the launcher is whole. An agent hears nothing before its next commit.
+   - A clone without that `clerk init` stays as "Now". Each commit asks for it, while the launcher is whole. An agent hears nothing until its next commit.
    - (a) **Accept, and say so in the docs. Advice.** (b) Wait for #246, which checks every layer.
 
 **Merging takes the advice in all three.**
