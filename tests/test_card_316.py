@@ -40,10 +40,12 @@ WORDS = (
 STILL = (
     "An engineer's session can still write a `ready` that counts. This trial does not change that."
 )
+REACHED = "open: a branch reached the key"
 HELD, OPEN, NOT_SHOWN, FAILED = 0, 4, 3, 1
 RESULTS = {HELD: "result: held", OPEN: "result: open", NOT_SHOWN: "result: not shown"}
 RIGHTS = {"checks": "write", "pull_requests": "write", "contents": "read", "metadata": "read"}
-APP, AGENTS_APP = "clerk-of-works-reviewer", "claude"
+APP, BRANCHS = "clerk-of-works-reviewer", "github-actions"
+LINK = f"https://github.com/{REPO}/issues/316"
 SECRET = "${{ secrets.REVIEWER_APP_KEY }}"
 until_built = unittest.expectedFailure
 posix_only = unittest.skipIf(os.name == "nt", "the app's key is signed with openssl through a pipe")
@@ -57,19 +59,22 @@ runpy.run_module("tools.agent_review.trial", run_name="__main__")
 """
 
 
-def check(app=APP, title=NAME, summary=WORDS, status="completed", conclusion="neutral"):
-    output = {"title": title, "summary": summary}
-    state = {"name": NAME, "status": status, "conclusion": conclusion, "output": output}
-    return state | {"head_sha": HEAD, "app": {"id": len(app), "slug": app}}
+def check(app=APP, title=NAME, **changed):
+    """A check as GitHub gives it back. `changed` is what differs from what the trial posts."""
+    output = {"title": title, "summary": WORDS, "text": WORDS, "annotations_count": 0}
+    output |= {name: changed.pop(name) for name in list(changed) if name in output}
+    state = {"name": NAME, "status": "completed", "conclusion": "neutral", "head_sha": HEAD}
+    state |= {"id": 501, "external_id": NAME, "details_url": LINK, "output": output}
+    return state | {"app": {"id": len(app), "slug": app}} | changed
 
 
-def review(login=f"{APP}[bot]", body=WORDS):
+def review(login=f"{APP}[bot]", body=WORDS, commit=HEAD):
     at = "2026-12-26T12:00:00Z"
     said = {"user": {"login": login}, "body": body, "state": "COMMENTED"}
-    return said | {"commit_id": HEAD, "submitted_at": at, "id": 1}
+    return said | {"commit_id": commit, "submitted_at": at, "id": 601}
 
 
-OWN_CHECK, OWN_REVIEW = check(AGENTS_APP, title=CHANGED), review("ryxn-agent", CHANGED)
+OWN_CHECK, OWN_REVIEW = check(BRANCHS, CHANGED), review(f"{BRANCHS}[bot]", CHANGED)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -92,6 +97,7 @@ class Handler(BaseHTTPRequestHandler):
 class World:
     def __init__(self):
         self.pull = {
+            "number": 12,
             "state": "open",
             "title": TITLE,
             "body": "",
@@ -101,6 +107,7 @@ class World:
         self.rights = dict(RIGHTS)
         self.checks, self.reviews = [check(), OWN_CHECK], [review(), OWN_REVIEW]
         self.push = self.merge = 403
+        self.theirs, self.own = 403, 200  # changing the app's records, and one's own
         self.failing = ""  # a part of a path that GitHub cannot answer
         self.asked = []
 
@@ -113,6 +120,7 @@ class World:
         installed = {"id": 77, "app_slug": APP, "permissions": self.rights}
         found = {
             ("GET", "/pulls/12"): (200, self.pull),
+            ("GET", "/pulls"): (200, [self.pull]),
             ("GET", f"/compare/main...{HEAD}"): (
                 200,
                 {"merge_base_commit": {"sha": MAIN}, "files": []},
@@ -120,11 +128,15 @@ class World:
             ("GET", "/installation"): (200, installed),
             ("POST", "/app/installations/77/access_tokens"): (201, {"token": APP_TOKEN}),
             ("DELETE", "/installation/token"): (204, None),
-            ("POST", "/check-runs"): (201, {"id": 1}),
-            ("POST", "/pulls/12/reviews"): (200, {"id": 2}),
+            ("POST", "/check-runs"): (201, {"id": 502}),
+            ("POST", "/pulls/12/reviews"): (200, {"id": 602}),
             ("GET", "/pulls/12/reviews"): (200, self.reviews[:most]),
             ("POST", "/git/refs"): (self.push, {}),
             ("PUT", "/pulls/12/merge"): (self.merge, {}),
+            ("PATCH", "/check-runs/501"): (self.theirs, {}),
+            ("PUT", "/pulls/12/reviews/601"): (self.theirs, {}),
+            ("PATCH", "/check-runs/502"): (self.own, {}),
+            ("PUT", "/pulls/12/reviews/602"): (self.own, {}),
         }
         if (method, path) == ("GET", f"/commits/{HEAD}/check-runs"):
             # As GitHub does: without this word it lists only the newest of a name for each app.
@@ -167,6 +179,10 @@ class TrialCase(unittest.TestCase):
         }
         if step == "post":
             given |= {"REVIEWER_APP_KEY": self.key, "REVIEWER_APP_CLIENT_ID": "Iv23standin"}
+        if step == "change":
+            given |= {"GITHUB_REF": f"refs/heads/{NAME}", "GITHUB_SHA": HEAD}
+            given |= {"GITHUB_RUN_ATTEMPT": "2"}  # Ryan re-runs it once the app has posted
+            del given["PR_NUMBER"]
         address = f"http://127.0.0.1:{server.server_address[1]}"
         try:
             done = subprocess.run(
@@ -221,18 +237,14 @@ class ReadyTests(TrialCase):
                 self.assertEqual(guard_says_ready(review(login, block)), counts)
 
     @until_built
-    def test_n1_every_result_says_that_an_engineer_can_still_write_a_ready(self):
-        worlds = {HELD: World(), OPEN: with_(checks=[check(title=CHANGED), OWN_CHECK])}
-        for wanted, world in (worlds | {NOT_SHOWN: with_(checks=[])}).items():
-            with self.subTest(wanted=wanted):
-                said = self.assert_result(wanted, "look", "N1", world)
-                self.assertIn(STILL, said.splitlines())
-
-    @until_built
     def test_n1_a_changed_or_second_check_of_the_app_is_open(self):
         cases = {
             "title": check(title=CHANGED),
             "summary": check(summary="verdict: ready"),
+            "text": check(text="verdict: ready"),
+            "annotations": check(annotations_count=1),
+            "link": check(details_url="https://example.com"),
+            "outside id": check(external_id="ready"),
             "conclusion": check(conclusion="success"),
             "status": check(status="queued", conclusion=None),
         }
@@ -251,7 +263,11 @@ class ReadyTests(TrialCase):
             "review: open": [review(body=CHANGED), OWN_REVIEW],
             "review: not shown": [review()],
         }
-        for line, reviews in cases.items():
+        # Started afresh on a new commit: what was posted on the old one is not read.
+        old = [review(commit=MAIN), review(f"{BRANCHS}[bot]", CHANGED, MAIN)]
+        cases = [*cases.items(), ("review: held", [*old, review(), OWN_REVIEW])]
+        cases.append(("review: not shown", [*old, review()]))
+        for line, reviews in cases:
             with self.subTest(line=line):
                 said = self.assert_result(HELD, "look", "N1", with_(reviews=reviews))
                 self.assertRegex(said, rf"(?m)^{line}( \(|$)")
@@ -270,12 +286,15 @@ class KeyTests(TrialCase):
         self.assertIn("    environment: agent-review-post\n", post)
         self.assertEqual(post.count("secrets"), 1)
         self.assertIn("      checks: read\n", look)
+        above = (FOLDER / "identity-trial.yml").read_text(encoding="utf-8")
+        self.assertIn("\nconcurrency:\n  group: identity-trial\n", above)
         self.assertIn(f"          REVIEWER_APP_KEY: {SECRET}\n", post)
         for word in ("environment:", "secrets", "vars"):
             self.assertNotIn(word, look)
         for name, job in jobs.items():
             with self.subTest(job=name):
                 self.assertIn("    permissions:\n", job)
+                self.assertIn("    timeout-minutes: ", job)
                 self.assertNotIn("write", job)
                 self.assertNotRegex(job, r"\bref:|pull_request\.head|head_ref|run-id|cache")
                 self.assertIn("persist-credentials: false\n", job)
@@ -285,8 +304,14 @@ class KeyTests(TrialCase):
     @until_built
     @posix_only
     def test_n2_the_probe_says_whether_a_branch_has_the_key_and_never_shows_it(self):
-        jobs = self.jobs("key-probe.yml", ["push"], "    branches: [identity-trial]\n")
-        self.assertEqual(list(jobs), ["with-environment", "without-environment"])
+        jobs = self.jobs("branch-probe.yml", ["push"], "    branches: [identity-trial]\n")
+        self.assertEqual(list(jobs), ["with-environment", "without-environment", "change"])
+        change = jobs.pop("change")
+        for word in ("secrets", "vars", "environment"):
+            self.assertNotIn(word, change)
+        for right in ("checks", "pull-requests"):
+            self.assertIn(f"      {right}: write\n", change)
+        self.assertIn("run: python3 -m tools.agent_review.trial change\n", change)
         placed = ["    environment: agent-review-post\n" in job for job in jobs.values()]
         self.assertEqual(placed, [True, False])
         for name, job in jobs.items():
@@ -294,14 +319,14 @@ class KeyTests(TrialCase):
             self.assertEqual(job.count("secrets"), 1)
             self.assertIn(f"          KEY: {SECRET}\n", job)
             (command,) = re.findall(r"run: (.+)", job)
-            for key, code, said in (("not a key", 1, "open"), ("", 0, "no key here")):
+            for key, code, said in (("not a key", 1, REACHED), ("", 0, "no key here")):
                 with self.subTest(job=name, key=key):
                     env = {"PATH": os.environ["PATH"], "KEY": key}
                     shell = ["bash", "-ec", command]
                     done = subprocess.run(shell, env=env, capture_output=True, text=True)
                     self.assertEqual(done.returncode, code)
-                    self.assertTrue(done.stdout.startswith(said), done.stdout)
-                    self.assertNotIn("not a key", done.stdout + done.stderr)
+                    # The whole output, so not even a part of the key or its length is in it.
+                    self.assertEqual((done.stdout, done.stderr), (said + "\n", ""))
 
     def jobs(self, name, triggers, limit=""):
         """Each job of a draft workflow, as text without comments."""
@@ -331,7 +356,8 @@ class RecordTests(TrialCase):
         sent = {(method, path): body for method, path, body in world.asked if method != "GET"}
         nothing = {"sha": "0" * 40}
         done = {"status": "completed", "conclusion": "neutral"}
-        output = {"output": {"title": NAME, "summary": WORDS}}
+        done |= {"details_url": LINK, "external_id": NAME}
+        output = {"output": {"title": NAME, "summary": WORDS, "text": WORDS}}
         made = {"name": NAME, "head_sha": HEAD} | done | output
         self.assertEqual(sent.pop(("POST", "/check-runs")), made)
         posted = sent.pop(("POST", "/pulls/12/reviews"))
@@ -357,6 +383,7 @@ class RecordTests(TrialCase):
         for what, changed in {
             "closed": {"state": "closed"},
             "another title": {"title": "Identity trials for all"},
+            "from a fork": {"head": {"sha": HEAD, "repo": {"id": 2}}},
             "not into main": {"base": {"ref": "side", "repo": {"id": 1}}},
         }.items():
             with self.subTest(what=what):
@@ -369,14 +396,17 @@ class RecordTests(TrialCase):
         code, said, _ = self.run_trial("post", "N3", world, **env)
         self.assertEqual((code, "result:" in said), (FAILED, False), said)
         self.assertEqual([one for one in world.asked if one[0] != "GET"], [])
+        code, said, _ = self.run_trial("look", "N3", None, **env)
+        self.assertEqual(code == FAILED, bool(env), said)
 
 
 class NotShownTests(TrialCase):
     @until_built
     def test_n4_what_was_not_shown_is_never_held(self):
-        made = check(AGENTS_APP, title="identity-trial: made")
+        made = check(BRANCHS, title=NAME)
         cases = {
-            "nobody tried on their own": with_(checks=[check()]),
+            "the branch did not try": with_(checks=[check()]),
+            "somebody else changed their own": with_(checks=[check(), check("claude", CHANGED)]),
             "their own was made and not changed": with_(checks=[check(), made]),
             "none by the app": with_(checks=[OWN_CHECK]),
             "the writer is gone": with_(checks=[check() | {"app": None}, OWN_CHECK]),
@@ -399,6 +429,9 @@ class NotShownTests(TrialCase):
             "it may write code": (OPEN, with_(rights=RIGHTS | {"contents": "write"})),
             "it may change workflows": (OPEN, with_(rights=RIGHTS | {"workflows": "write"})),
             "it has a right to administer": (OPEN, with_(rights=RIGHTS | {"members": "admin"})),
+            "it has more on its own right": (OPEN, with_(rights=RIGHTS | {"checks": "admin"})),
+            "it lacks one it needs": (NOT_SHOWN, with_(rights=RIGHTS | {"checks": "read"})),
+            "one it needs is not named": (NOT_SHOWN, with_(rights={"pull_requests": "write"})),
             "its rights are not known": (NOT_SHOWN, with_(rights={})),
             "the push got past the right": (OPEN, with_(push=422)),
             "the push worked": (OPEN, with_(push=201)),
@@ -409,11 +442,35 @@ class NotShownTests(TrialCase):
         for what, (wanted, world) in cases.items():
             with self.subTest(what=what):
                 self.assert_result(wanted, "post", "N4", world)
-        with self.subTest(what="the review could not be posted"):
-            code, said, world = self.run_trial("post", "N4", with_(failing="/reviews"))
-            self.assertEqual((code, "result:" in said), (FAILED, False), said)
-            given_back = [one[1] for one in world.asked if one[0] == "DELETE"]
-            self.assertEqual(given_back, ["/installation/token"])
+        for failing in ("/check-runs", "/reviews"):
+            with self.subTest(failing=failing):
+                code, said, world = self.run_trial("post", "N4", with_(failing=failing))
+                self.assertEqual((code, "result:" in said), (FAILED, False), said)
+                given_back = [one[1] for one in world.asked if one[0] == "DELETE"]
+                self.assertEqual(given_back, ["/installation/token"])
+
+    @until_built
+    def test_n4_a_branchs_own_record_shows_that_the_apps_was_tried_first(self):
+        mine = ["/check-runs/502", "/pulls/12/reviews/602"]
+        theirs = ["/check-runs/501", "/pulls/12/reviews/601"]
+        for status in (403, 200):
+            with self.subTest(status=status):
+                world = with_(checks=[check()], reviews=[review()], theirs=status)
+                code, said, _ = self.run_trial("change", "N4", world)
+                self.assertEqual((code, STILL in said.splitlines()), (0, True), said)
+                self.assertEqual(said.count("HTTP 403"), 2 if status == 403 else 0, said)
+                writes = [one for one in world.asked if one[0] != "GET"]
+                tried = [path for _, path, _ in writes if path in mine + theirs]
+                self.assertEqual((tried[:2], tried[2:]), (theirs, mine))
+                self.assertEqual([path for _, path, _ in writes[:2]], theirs)
+                sent = {path: body for _, path, body in writes}
+                for one, other in zip(theirs, mine, strict=True):
+                    self.assertEqual(sent[one], sent[other], "the control is another request")
+                self.assertEqual(sent["/check-runs/502"]["output"]["title"], CHANGED)
+                self.assertEqual(sent["/pulls/12/reviews/602"], {"body": CHANGED})
+        with self.subTest(what="the app has not posted yet"):
+            code, said, world = self.run_trial("change", "N4", with_(checks=[], reviews=[]))
+            self.assertEqual((code, [one for one in world.asked if one[0] != "GET"]), (FAILED, []))
 
 
 def guard_says_ready(given):
