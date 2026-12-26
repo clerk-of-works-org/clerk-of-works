@@ -124,6 +124,8 @@
 !/tools/agent_review/*.py
 !/tools/agent_review/*.md
 !/tools/agent_review/agent-review.yml
+!/tools/agent_review/branch-probe.yml
+!/tools/agent_review/identity-trial.yml
 !/tools/loop/
 !/tools/loop/*.py
 !/tools/loop/carry.toml
