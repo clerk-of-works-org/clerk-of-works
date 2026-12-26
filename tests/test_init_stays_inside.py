@@ -335,7 +335,7 @@ class ExistingHookTests(_Case):
         self.init()
         hook = self.root / ".git/hooks/pre-commit"
         text = hook.read_bytes()
-        self.assertEqual(text.count(line.encode()), 1)
+        self.assertEqual((text.count(line.encode()), text.count(b"check --staged")), (0, 1))
         self.assertTrue(text.endswith(b"exit 0\n"))
         self.assertNotEqual(self.commit_secret(), 0)
         self.init()
@@ -347,14 +347,38 @@ class ExistingHookTests(_Case):
         note = "# clerk-of-works: deterministic checks on staged changes"
         old = f"#!/bin/sh\n{note}\n{setup.PRE_COMMIT_LINE}\n"
         _hook(self.root, "pre-commit", old)
-        self.assertEqual(self.doctor_line(), "ok")
+        self.assertEqual(self.doctor_line(), "fix")  # it hangs on the launcher (#446)
         _hook(self.root, "pre-commit", old + "echo mine\n")
-        self.assertEqual(self.doctor_line(), "fix")  # its result would be ignored
+        self.assertEqual(self.doctor_line(), "fix")
         self.init()
         self.assertNotEqual(self.commit_secret(), 0)
         setup.uninstall(self.root)
         hook = self.root / ".git/hooks/pre-commit"
         self.assertEqual(hook.read_bytes(), b"#!/bin/sh\necho mine\n")
+
+    def test_every_hook_that_0_9_0_wrote_is_replaced_and_removed(self):
+        for name in setup.GIT_HOOKS:
+            block = setup._block(name, old=True)
+            for mine in ("", "echo mine\n"):
+                with self.subTest(name, mine=mine):
+                    _hook(self.root, name, setup.hook_script(name, old=True) + mine)
+                    self.init()
+                    hook = self.root / ".git/hooks" / name
+                    self.assertNotIn(LAUNCHER, hook.read_text())
+                    self.assertEqual(hook.read_text().count(setup.BLOCK_START), 1)
+                    self.assertEqual("echo mine" in hook.read_text(), bool(mine))
+                    for text in (setup.hook_script(name, old=True), f"#!/bin/sh\n{block}"):
+                        _hook(self.root, name, text + mine)
+                        setup.uninstall(self.root)
+                        left = hook.read_text() if hook.exists() else "#!/bin/sh\n"
+                        self.assertEqual(left, f"#!/bin/sh\n{mine}")
+
+    def test_uninstall_names_a_block_that_someone_has_edited(self):
+        self.init()
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.write_text(hook.read_text().replace("run check --staged", "true"))
+        report = "\n".join(setup.uninstall(self.root))
+        self.assertIn("left a line in .git/hooks/pre-commit that calls the clerk", report)
 
     def test_hook_that_only_mentions_the_clerk_is_kept(self):
         text = "#!/bin/sh\n# see clerk-of-works\necho mine\nexit 0\n"
@@ -442,7 +466,7 @@ class ExistingHookTests(_Case):
         self.assertEqual(self.doctor_line(), "fix")
         self.init()
         self.assertEqual(self.doctor_line(), "ok")
-        self.assertLess(hook.read_text().index(setup.PRE_COMMIT_LINE), hook.read_text().index(text))
+        self.assertLess(hook.read_text().index("check --staged"), hook.read_text().index(text))
         setup.uninstall(self.root)
         self.assertEqual(_snapshot(hook.parent), {"pre-commit": before})
 
@@ -460,10 +484,12 @@ class PushHookTests(_Case):
 
     def push(self, code: int = 0) -> int:
         """Push with a stand-in for the clerk that records its input and exits ``code``."""
-        stand_in = f"cat >clerk-saw\nexit {code}\n"
-        (self.root / LAUNCHER).write_bytes(stand_in.encode())
+        folder = self.folder()
+        (folder / "clerk").write_bytes(f"#!/bin/sh\ncat >clerk-saw\nexit {code}\n".encode())
+        (folder / "clerk").chmod(0o755)
+        env = {**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
         command = ["git", "push", "-q", "origin", "HEAD:refs/heads/x", "HEAD:refs/heads/y"]
-        return subprocess.run(command, cwd=self.root, capture_output=True).returncode
+        return subprocess.run(command, cwd=self.root, env=env, capture_output=True).returncode
 
     def read(self, name: str) -> str:
         return (self.root / name).read_bytes().decode()

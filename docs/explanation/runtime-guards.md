@@ -121,7 +121,7 @@ It does not see:
 - What `.venv/bin/clerk` runs in the end. The clerk looks at the file and at the Python it starts, not at what that Python then loads: Clerk's own code, or code added to `.venv`. It does not check that the program is a genuine Python either. So a script that sets up `.venv` and also changes one of these is not reported. Nor is a set-up over a fake file that was reported earlier in the session: the agent is not told of that fake again when it stops.
 - A Python swapped beside a `.venv/bin/clerk` that was there when the session began.
 - A change undone before the next look, such as within one call, or a file put back as the session found it. That can throw away an edit you made since, and nobody is told.
-- Clerk's hooks being switched off. Emptying `.clerk/bin/hook` silences the report, and the commit hook too, which starts the same file. Only CI then names it, in a note that fails nothing. Deleting that file can leave the agent stuck, because its every call is then refused. A setting that stops the agent running hooks is silent too.
+- Clerk's hooks being switched off. Emptying `.clerk/bin/hook` silences the report. The next commit says so: see [When Clerk's own hooks are switched off](#when-clerks-own-hooks-are-switched-off). Deleting that file can leave the agent stuck, because its every call is then refused. A setting that stops the agent running hooks is silent too.
 - Files outside the repository, and the network. If a protected folder is a link to one, only the files directly in it are compared. The session watches the project, or the first repository it looked at when the project folder is not one. It watches no other repository.
 - What a command sent from the project's folder does in a worktree that the agent has not worked in, such as `cd ../second && …`, however often. The commit there names the change, if git tracks the file.
 - A change in a worktree that the same call then moves or removes, such as with `git worktree move`.
@@ -135,3 +135,24 @@ It does not see:
 - A commit that differs from the file on disk ([#197](https://github.com/clerk-of-works-org/clerk-of-works/issues/197)). The commit hook and CI check commits.
 
 A file over 10 MB is compared by its size and times, so putting one back is still reported. An agent that sends no session id shares one record for the repository, so changes made between its sessions are reported too.
+
+<!-- rumdl-disable-next-line MD063 -->
+## When Clerk's own hooks are switched off
+
+Claude Code, and Copilot except on Windows, run their hooks through one file in the repository: the launcher, `.clerk/bin/hook`. Emptying it switches those hooks off, and the agent hears nothing. Kiro, and Copilot on Windows, call `clerk` themselves, so they do not depend on it.
+
+Git's hooks look for Clerk themselves, so a commit is still checked whatever became of that file. The commit also says when the launcher is gone, or is not one that this Clerk knows. That warning never stops a commit, because a colleague's newer Clerk may have written the file. In CI, [`hook-launcher`](../reference/checks.md) warns of a branch that brings in such a file or takes it away. The file is compared with every launcher Clerk has written, and never run to find out.
+
+**Local hooks can be got round.** A person or an agent that can write to the machine can switch them off. **CI and a required review are the boundary.** These stay silent on the machine:
+
+- **Git's own hook files.** Emptying `.git/hooks/pre-commit`, or pointing `core.hooksPath` at another folder, lets a commit through unchecked.
+- **The pre-commit tool.** An entry in `.pre-commit-config.yaml` still runs the launcher, so emptying the launcher switches it off.
+- **Hooks that are not shell scripts.** `clerk init` cannot add its search to one, so a line you added by hand still runs the launcher.
+- **Husky.** Its hooks are files in the repository, so one commit can empty them for everybody.
+- **A clone set up before this change.** Its git hooks run the launcher until someone runs `clerk init` there once. Each commit asks for it, but only while the launcher is whole.
+- **The agent, until its next commit.** The commit's message is how it hears that its hooks are off.
+
+Two limits to know:
+
+- An agent that runs `clerk init` to upgrade is told that a git hook changed, as at earlier upgrades.
+- A launcher with Windows line endings counts as known. On Linux it stops the agent, with an error.

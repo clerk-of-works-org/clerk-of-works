@@ -59,7 +59,8 @@ PRE_COMMIT_INSTALL_HINT = (
     " at the top level and run `pre-commit install`"
     " (requires pre-commit 3.2+)"
 )
-# Every git hook the clerk installs: the line it adds and why.
+# Every git hook the clerk installs: why, and the line that starts the launcher. A hook that is
+# not a shell script is told to use that line; up to 0.9.0 the clerk's own hooks held it.
 GIT_HOOKS = {
     "pre-commit": (PRE_COMMIT_LINE, "runs checks before each commit"),
     "pre-push": (
@@ -91,6 +92,14 @@ $clerk_refs
 CLERK_REFS
 fi
 """
+# What each hook runs. `run` searches for the clerk, and comes back only if there is none.
+HOOK_RUNS = {
+    "pre-commit": "export CLERK_GIT_HOOK=pre-commit CLERK_NO_UPDATE_CHECK=1\n"
+    f'run check --staged\necho "{adapters.NOT_CHECKED}"',
+    "pre-push": "run pre-push",
+    "prepare-commit-msg": 'run trailers "$1" "$2"',
+    "commit-msg": 'run trailers "$1" commit-msg',
+}
 # Lines that earlier versions wrote in a hook, beside the command itself.
 OLD_HOOK_LINES = (
     "# clerk-of-works: deterministic checks on staged changes",
@@ -101,16 +110,20 @@ OLD_HOOK_LINES = (
 )
 
 
-def _block(name: str) -> str:
-    command = f"{GIT_HOOKS[name][0]} || exit 1\n"
+def _block(name: str, old: bool = False) -> str:
+    """What the clerk puts in a hook, or what 0.9.0 did (``old``). The search replaces the shell it
+    runs in, and must not stop at an unset variable, so it has a shell and options of its own."""
+    command = f"(\nset +eu\n{adapters.SEARCH}{HOOK_RUNS[name]}\nexit 0\n) || exit 1\n"
+    if old:
+        command = f"{GIT_HOOKS[name][0]} || exit 1\n"
     if name == "pre-push":
         command = f"{READ_REFS}{command}{RESTORE_REFS}"
     return f"{BLOCK_START}\n{command}{BLOCK_END}\n"
 
 
-def hook_script(name: str) -> str:
+def hook_script(name: str, old: bool = False) -> str:
     """The whole hook, for a repository that has none."""
-    return f"#!/bin/sh\n# clerk-of-works: {GIT_HOOKS[name][1]}\n{_block(name)}"
+    return f"#!/bin/sh\n# clerk-of-works: {GIT_HOOKS[name][1]}\n{_block(name, old)}"
 
 
 def pre_commit_yaml_block() -> str:
@@ -413,8 +426,9 @@ def _write_exact(path: Path, text: str) -> None:
 
 def _without_clerk(name: str, text: str) -> str:
     """``text`` without the lines any version of the clerk wrote in it."""
-    block = r"\r?\n".join(re.escape(line) for line in _block(name).splitlines())
-    text = re.sub(rf"{block}\r?\n|\r?\n{block}\Z", "", text)
+    for written in (_block(name), _block(name, old=True)):
+        block = r"\r?\n".join(re.escape(line) for line in written.splitlines())
+        text = re.sub(rf"{block}\r?\n|\r?\n{block}\Z", "", text)
     command = GIT_HOOKS[name][0]
     old = {command, f"{command} || exit 1", *OLD_HOOK_LINES}
     return "".join(ln for ln in text.splitlines(keepends=True) if ln.rstrip("\r\n") not in old)
@@ -431,7 +445,7 @@ def _with_clerk(name: str, text: str) -> str:
 
 def _wrote_whole(name: str, text: str) -> bool:
     """Whether a version of the clerk wrote the whole hook, so no one's commands are in it."""
-    if text.split() == hook_script(name).split():
+    if text.split() in (hook_script(name).split(), hook_script(name, old=True).split()):
         return True
     left = _without_clerk(name, text)
     return left != text and BLOCK_START not in text and left.strip() in ("", "#!/bin/sh")
@@ -481,6 +495,20 @@ def _git_hook(root: Path, name: str = "pre-commit") -> Action:
     if text == current:
         return Action(rel, "skip", "already runs the clerk")
     return Action(rel, "append", f"your hook kept; clerk runs first ({purpose})", text, exact=True)
+
+
+def old_git_hook(root: Path) -> str:
+    """What a commit says when `clerk init` would replace a hook that still runs the launcher."""
+    if (root / ".pre-commit-config.yaml").exists():
+        return ""
+    action = _git_hook(root)
+    current = "" if action.kind in ("create", "skip") else _read_hook(root / action.path) or ""
+    if not any(PRE_COMMIT_LINE in command for command in _commands(current)):
+        return ""
+    return (
+        "this clone's git hooks are from an older clerk: they stop checking, in silence, if"
+        f" {adapters.LAUNCHER_PATH} is emptied. Run `clerk init` once in this clone."
+    )
 
 
 def _git_hooks(root: Path) -> list[Action]:
@@ -753,20 +781,23 @@ def _remove_git_hook(root: Path) -> list[str]:
     for name in GIT_HOOKS:
         for hook in (_hook_path(root, name), root / ".husky" / name):
             text = _read_hook(hook)
-            if text is None or adapters.LAUNCHER_PATH not in text:
+            if text is None:
+                continue
+            kept = _without_clerk(name, text)
+            if kept == text and adapters.LAUNCHER_PATH not in text and BLOCK_START not in text:
                 continue
             if not _inside(tops, hook):
                 report.append(_left(str(hook)))
                 continue
             shown = os.path.relpath(hook, root)
-            kept = _without_clerk(name, text)
             if _wrote_whole(name, text):
                 hook.unlink()
             elif kept != text:
                 _write_exact(hook, kept)
             if kept != text:
                 report.append(f"removed clerk from {shown}")
-            if any(adapters.LAUNCHER_PATH in command for command in _commands(kept)):
+            called = any(adapters.LAUNCHER_PATH in command for command in _commands(kept))
+            if called or BLOCK_START in kept:  # a block that someone has edited
                 report.append(f"left a line in {shown} that calls the clerk: remove it by hand")
     return report
 
@@ -802,19 +833,18 @@ def _commands(text: str) -> list[str]:
 
 
 def _reaches_clerk(root: Path, name: str) -> bool:
-    """Whether the clerk's command is the first thing a hook runs, and its result counts.
+    """Whether the clerk's block is the first thing a hook runs. One that runs the launcher does
+    not count: whoever empties that file switches the hook off.
 
     Reads the hook and never runs it: a person's own hook can have side effects.
     """
-    git_hook, line = _hook_path(root, name), GIT_HOOKS[name][0]
+    git_hook = _hook_path(root, name)
     for hook in (git_hook, root / ".husky" / name):
         text = _read_hook(hook)
         if text is None or _not_shell(text) or (hook == git_hook and _ignored_by_git(hook)):
             continue
         commands, block = _commands(text), _commands(_block(name))
-        if commands[: len(block)] == block or commands[:1] == [f"{line} || exit 1"]:
-            return True
-        if commands == [line]:  # an older hook; with more after it, its result would be lost
+        if commands[: len(block)] == block:
             return True
     return False
 

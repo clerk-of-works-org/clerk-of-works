@@ -60,6 +60,15 @@ RULES: dict[str, dict[str, str]] = {
         "fix": "A person reviews the change before it is merged. To enforce that, have the "
         "platform that hosts the repository require an approval from the owner of these files.",
     },
+    "hook-launcher": {
+        "what": "A branch changes the hook launcher, .clerk/bin/hook, into a text that no clerk "
+        "known to this one wrote, puts a link in its place, or takes it away. An older clerk's "
+        "launcher is ordinary and passes. Runs with --base only.",
+        "why": "Claude Code, and Copilot except on Windows, run their hooks through that file. "
+        "Emptied and merged, it switches those guardrails off for the whole team, in silence.",
+        "fix": "Run `clerk init` to write it again. If a newer clerk wrote it, upgrade the clerk "
+        "that runs this check. If the change is meant, a person accepts it.",
+    },
     "policy-change": {
         "what": "A branch changes the clerk config (.clerk/config.toml), adds git attributes "
         "(binary, -diff) that stop git showing a file's changed lines, or commits the local "
