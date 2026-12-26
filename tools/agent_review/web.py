@@ -15,11 +15,13 @@ class Trouble(Exception):
     """Something went wrong. The reason is ours, never a server's or Python's.
 
     `path` names a file in the change, so it is untrusted: post it as such, never log it.
+    `status` is the server's HTTP status, or 0 when it gave no answer that could be read.
     """
 
-    def __init__(self, reason: str, path: str = "") -> None:
+    def __init__(self, reason: str, path: str = "", status: int = 0) -> None:
         super().__init__(reason)
         self.path = path
+        self.status = status
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -44,7 +46,8 @@ def ask(
             yield response
     except urllib.error.HTTPError as error:
         error.close()  # it holds the response open
-        raise Trouble(f"{who} answered HTTP {int(error.code)}") from None
+        status = int(error.code)
+        raise Trouble(f"{who} answered HTTP {status}", status=status) from None
     except (OSError, http.client.HTTPException, ValueError):
         raise Trouble(f"{who} could not be reached, or its answer could not be read") from None
 

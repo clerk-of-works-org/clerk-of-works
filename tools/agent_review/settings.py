@@ -9,6 +9,7 @@ GITHUB = "https://api.github.com"
 
 BASE = "main"
 CHECK = "agent-review"
+REVIEWER_APP = "clerk-of-works-reviewer"  # the app whose key the workflows hold, by its slug
 
 ANSWER_SECONDS = 600  # for Claude's whole answer, by the clock
 CALL_SECONDS = 60  # for each read of any answer
