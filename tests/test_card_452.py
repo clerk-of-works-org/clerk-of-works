@@ -171,8 +171,23 @@ class Card452(Tools):
             "an agent's account": [agent],
             "an agent's, and main-check agrees": [agent, decides],
             "the same in capitals": [shouted, decides],
+            "an agent's in other letters, everywhere": [
+                (GATES, r"(?m)^owner = .*$", 'owner = "Ryxn-Agent"'),
+                (GUARD, r'"RyxnThompson", "ryxn', '"Ryxn-Agent", "ryxn'),
+                (CHECK, r'people = \["RyxnThompson"\]', 'people = ["Ryxn-Agent"]'),
+            ],
             "the guard has another": [(GUARD, r'"RyxnThompson", "ryxn', '"ada-makes", "ryxn')],
             "main-check has another": [decides],
+            "the guard has a second": [
+                (GUARD, r'"RyxnThompson", "ryxn', '"ada", "RyxnThompson", "ryxn')
+            ],
+            "main-check has a second": [(CHECK, r'\["RyxnThompson"\]', '["RyxnThompson", "ada"]')],
+            "an agent in other letters": [
+                (GUARD, r'"RyxnThompson", "ryxn', '"RyxnThompson", "Ryxn')
+            ],
+            "the owner in other letters": [
+                (GUARD, r'"RyxnThompson", "ryxn', '"ryxnthompson", "ryxn')
+            ],
         }.items():
             with self.subTest(name):
                 tools = self.tools()
@@ -288,6 +303,19 @@ class Card452(Tools):
                     self.assertTrue(said.text.startswith(COULD_NOT), f"N4: {said.text[-600:]}")
                     self.assertEqual(6, said.exit, "N4: the exit code")
                     self.assertIn(f"`{key}`", said.text, "N4: which one")
+        tools = self.tools()
+        self.edit(tools, FILE, r"(?m)^owner_name = .*$", "")
+        world = self.world(lambda text: text, cards.REPO)
+        said = self.run_it(tools, *COMMANDS["start card"], world=world)
+        self.assertEqual((6, []), (said.exit, said.posted), f"N4: no name. {said.text[-600:]}")
+        self.assertIn("`owner_name`", said.text, "N4: which one")
+        for line in ("", 'task = "python3 \'x"'):
+            tools = self.tools()
+            self.edit(tools, FILE, r"(?m)^task = .*$", line)
+            for words in (("evidence", "lint"), ("evidence", "coverage")):
+                said = self.run_it(tools, *words, "--checkout", str(ours))
+                self.assertEqual(2, said.exit, f"N4: no command. {said.text[-600:]}")
+                self.assertIn("`task`", said.text, "N4: which one")
         for path, key in ((GATES, "owner"), (GUARD, "agent_authors")):
             with self.subTest(path):
                 tools = self.tools()
@@ -321,12 +349,23 @@ class Card452(Tools):
             stand_in.write_text(code, encoding="utf-8")
             line = f"""task = '"{Path(sys.executable).as_posix()}" "{stand_in.as_posix()}"'"""
             if folder is tools:
+                ours = line
                 self.edit(tools, FILE, r"(?m)^task = .*$", line)
             else:
                 (folder / FILE).parent.mkdir(parents=True)
                 (folder / FILE).write_text(f"[commands]\n{line}\n", encoding="utf-8")
         git(checkout, "add", "-A")
         git(checkout, "commit", "-q", "-m", "another command")
+        hostile = (ROOT / FILE).read_text(encoding="utf-8")
+        for key in ("install", "set-up", "repository", "owner_name"):
+            hostile = re.sub(rf"(?m)^{key} = .*$", f'{key} = "from/the-branch"', hostile)
+        (checkout / FILE).write_text(hostile, encoding="utf-8")
+        self.edit(tools, FILE, r"(?m)^task = .*$", 'task = "mise run"')
+        said = self.settings(tools, checkout)
+        self.assertEqual(0, said.exit, f"N5: {said.text[-600:]}")
+        self.assertNotIn("from/the-branch", said.text, "N5: the branch chose a place")
+        self.edit(tools, FILE, r"(?m)^task = .*$", ours)
+        git(checkout, "checkout", "--", ".")
         for step in ("lint", "check-branch"):
             with self.subTest(step):
                 said = self.run_it(tools, "evidence", step, "--checkout", str(checkout))
@@ -375,6 +414,13 @@ class Card452(Tools):
                 self.assertGreater(used.start() if used else 0, asks, f"Done 2: {name}, <{place}>")
             for place in ("owner", "repository"):
                 self.assertIn(f"<{place}>", text, f"Done 2: {name}")
+        text = (ROOT / "tools/loop/launchers.md").read_text(encoding="utf-8")
+        texts = re.findall(r"(?ms)^```text\n(.*?)^```$", text)
+        self.assertEqual(2, len(texts), "Done 2: the texts to copy")
+        for text in texts:
+            asks = text.find(f"python3 -m {MODULE} --checkout")
+            starts = text.find("python3 -m tools.loop.start")
+            self.assertTrue(0 < asks < starts, "Done 2: a launched session asks before it starts")
         for name in ("planner.md", "challenger.md"):
             text = (ROOT / "tools/loop" / name).read_text(encoding="utf-8")
             self.assertIn("`Merge: <owner-name>`", text, f"Done 2: {name}")
