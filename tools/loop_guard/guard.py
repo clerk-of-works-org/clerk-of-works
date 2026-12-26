@@ -171,6 +171,9 @@ def run(github: GitHub, number: int, config: rules.Config, dry_run: bool, shown:
     pull = rules.pull_from_api(data, reviews, comments, green)
     history = History(github.get, data["base"]["ref"], lambda: github.clashes(number))
     find = cache(github.find_comment)
+    request = pull.author in config.agent_authors and rules.asked_issue(pull.body) > 0
+    request = request and rules.is_request(pull.body, github.get_all(f"pulls/{number}/files"))
+    pull = replace(pull, request=request)
     decision = rules.decide(pull, config, github.repository, find, history)
     more = model_notes(decision.blocks, config, find)
     decision = replace(decision, notes=(*decision.notes, *more))
@@ -263,10 +266,13 @@ class Look:
         # Judged by the main that it holds, so that a review is not called missing because main
         # moved: that is told apart below.
         before = History(self.github.get, newest=held)
-        reviewed = any(
-            rules.is_ready(replace(self.pull, ci_green=True, reviews=some), self.config, before)
+        versions = [
+            replace(self.pull, ci_green=True, reviews=some)
             for some in (self.pull.reviews, self._without_closed_requests())
-        )
+        ]
+        reviewed = any(rules.is_ready(one, self.config, before) for one in versions)
+        if self.pull.request:
+            reviewed = any(rules.is_request_reviewed(one, self.config) for one in versions)
         if self.history.failed or before.failed:
             raise Unreadable("a read failed")
         answers = self._answers()

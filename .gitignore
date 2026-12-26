@@ -159,6 +159,7 @@
 !/work/
 !/work/*/
 !/work/*/card.md
+!/work/plans/*.md
 
 # endregion
 
