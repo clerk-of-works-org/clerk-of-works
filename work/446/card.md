@@ -21,7 +21,7 @@ An honest commit then goes through in every row. Without Clerk every commit does
 - **N4.** A changed launcher is run to find out if it was changed.
 ## Decisions for Ryan
 1. **What does a commit do when the file is not one Clerk wrote?**
-   - (a) **It is checked, warns and goes through. Advice.** Worse for a project that edited the file to find Clerk in an unusual place: its commits may say "not installed" and pass unchecked.
+   - (a) **It is checked, warns and goes through. Advice.** Worse for a project that edited the file to find Clerk elsewhere: its commits may say "not installed" and pass unchecked.
    - (b) It is refused. A colleague's newer Clerk then stops everybody else.
 2. **What does CI do with such a file in a branch?** Merged, it silences Claude Code and Copilot for the whole team.
    - (a) **A new warning, `hook-launcher`. Advice.** It fails CI where warnings do, which `clerk init` sets. Older launchers pass. **One newer than CI's own Clerk fails too,** until CI is upgraded or a person accepts it.
