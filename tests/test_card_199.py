@@ -65,6 +65,9 @@ GONE = {
         "Naming a protected file is enough to block",
     ),
     "docs/explanation/product-principles.md": ("default-deny in shell commands",),
+    "README.md": ("Blocked. Only a person can change these through review",),
+    "SECURITY.md": ("they cannot refuse a file written by a script",),
+    "docs/explanation/how-it-works.md": ("Protected paths are refused while an agent works",),
     "docs/reference/checks.md": ("shell writes to protected files",),
 }
 
@@ -200,19 +203,32 @@ class CommandTests(Card199Case):
 
     @until_built
     def test_n1_another_worktree_of_the_project_is_watched_too(self):
-        other = self.root.parent / "second"
-        self._git("worktree", "add", "-q", str(other))
+        # Long names that begin alike, so that one record cannot pass for the other's.
+        other, third = (self.root.parent / f"{'a-worktree-' * 6}{name}" for name in ("one", "two"))
+        for folder in (other, third):
+            self._git("worktree", "add", "-q", str(folder))
         self.session.run("ls")
+        self._quiet(self.session.run("ls", third))
         self._quiet(self.session.run("ls", other))
         answer = self.session.run("echo changed >> AGENTS.md", other)
         self._reported(answer, RULES)
         self.assertIn(other.name, answer[2], "it does not say which folder the file is in")
         self._reported(self.session.run("echo changed >> CLAUDE.md"), "CLAUDE.md")
-        held, said = self.session.hook("stop", other)
+        # From another folder, and with the records there deleted, it is still watched.
+        self._reported(
+            self.session.run(f"echo changed >> ../{other.name}/CODEOWNERS"), "CODEOWNERS"
+        )
+        command = "rm -rf .clerk/local; echo changed >> .mcp.json"
+        self._reported(self.session.run(command, other), ".mcp.json")
+        self._reported(self.session.run("echo changed >> Jenkinsfile", third), third.name)
+        (other / RULES).unlink()  # as by a call that failed, which no hook hears of
+        held, said = self.session.hook("stop")
         self.assertTrue(held)
-        self.assertIn(RULES, said)
-        self.assertIn("CLAUDE.md", said)
-        self.assertFalse(self.session.hook("stop", other)[0], "held twice for the same change")
+        for words in (f"{RULES} (deleted)", "CLAUDE.md", "CODEOWNERS", other.name):
+            self.assertIn(words, said)
+        self.assertFalse(self.session.hook("stop")[0], "held twice for the same change")
+        self._git("worktree", "remove", "--force", str(other))
+        self._quiet(self.session.run("ls"))
 
     @until_built
     def test_n1_the_project_is_watched_when_the_first_call_was_elsewhere(self):
