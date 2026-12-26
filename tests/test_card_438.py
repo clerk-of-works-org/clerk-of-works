@@ -51,7 +51,6 @@ class CardTests(unittest.TestCase):
 
     # --- must never happen ---------------------------------------------------------------------
 
-    @until_built
     def test_n1_a_second_block_with_a_list_is_refused_whatever_its_name(self):
         name = cards.BLOCK
         names = {
@@ -71,7 +70,6 @@ class CardTests(unittest.TestCase):
         with self.subTest("a longer fence"):
             self.assert_refused("N1", GOOD + block("text", ticks="`````"))
 
-    @until_built
     def test_n1_a_second_list_is_refused_wherever_it_stands_and_however_it_is_marked(self):
         lines = {
             "in the text": LIST,
@@ -110,7 +108,6 @@ class CardTests(unittest.TestCase):
         with self.subTest("with Windows line ends"):
             self.assert_refused("N1", (GOOD + block(" old")).replace("\n", "\r\n"))
 
-    @until_built
     def test_n2_the_summary_says_where_each_list_is(self):
         own = f"files: {cards.KEPT}"
         with self.subTest("a build"):
@@ -125,7 +122,6 @@ class CardTests(unittest.TestCase):
         with self.subTest("a list that cannot be used for another reason"):
             self.assert_names("N2", self.assert_refused("N2", cards.plan("**")))
 
-    @until_built
     def test_n2_a_planning_pull_request_says_so_before_the_card_is_on_main(self):
         commit = self.repo.change({PATH: f"{GOOD}\n" + block("LIST")})
         check = self.look("N2", PASSES, self.pull(commit, f"Refs #{cards.RIGHT} (the card)"))
@@ -165,7 +161,6 @@ class CardTests(unittest.TestCase):
                     check = self.judged("N3", "\n".join([GOOD, text][::order]), PASSES)
                     self.assert_first("N3", cards.names_all(cards.RIGHT), check)
 
-    @until_built
     def test_the_readme_no_longer_says_that_one_of_two_lists_counts(self):
         text = (ROOT / "tools" / "main_check" / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("the one without the space counts", text, "README")

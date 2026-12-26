@@ -634,6 +634,83 @@ class MainCheckTests(unittest.TestCase):
             self.assertEqual([], cards.listed(text + "x", planned.BLOCK))
             self.assertLess(time.monotonic() - started, 5)
 
+    def test_a_second_list_is_looked_for_in_a_moment(self):
+        good = planned.plan("src/a.py")
+        long = 200_000
+        marks = (" " * long, "1" * long, "1. " * 70_000, "[x] " * 50_000, "_" * long, "[" * long)
+        for text in (*marks, *(f"files{mark}" for mark in marks)):
+            with self.subTest(text[:9]):
+                started = time.monotonic()
+                self.assertEqual(["src/a.py"], cards.listed(f"{good}{text}x\n", planned.BLOCK))
+                self.assertLess(time.monotonic() - started, 5)
+
+    def test_what_is_a_list_line(self):
+        good = planned.plan("src/a.py")
+        second = ("files     : x", "files*_*_*: x", "1) 22. [X] files: x", "files [x] 1. : x")
+        second += ("\u0301files: x", "files:", "```files: x", "x\n\n    files: x")
+        second += ("\u00bd files: x", "\u2163 files: x", "\u2460 files: x", "\u200bfiles: x")
+        second += ("100. files: x", "- " * 90 + "files: x", "x\n" * 300 + "files: x")
+        second += ("files: x\nfiles: y", "<b>\nfiles: x")
+        for line in second:
+            with self.subTest(line):
+                self.assertIsNone(cards.listed(f"{good}\n{line}\n", planned.BLOCK))
+        honest = ("1 files: x", "files 2: x", "[y] files: x", "x. files: x", "files x: y")
+        honest += ("file: x", "x\u2028files: x", "x\x0cfiles: x", "file\ns: x")
+        honest += ("\u00e9files: x", "\u0663 files: x", "\u4e00files: x")
+        for line in honest:
+            with self.subTest(line):
+                self.assertEqual(["src/a.py"], cards.listed(f"{good}\n{line}\n", planned.BLOCK))
+
+    def test_two_lists_and_no_named_block_are_shown_only_before_the_card_is_on_main(self):
+        path = "plans/90/plan.md"
+        text = "# T\n\n```text\nfiles: src/a.py\n```\n- files: src/b.py\n"
+        self.with_cards({})
+        own = settings.load(self.settings)
+        pull = github.Pull(7, AGENT, "Refs #90")
+        plan = self.repo.change({path: text})
+        one = change.Change(self.repo.root, self.repo.main, plan)
+        said = cards.compare(own, own.cards, one, pull)
+        shown = [(4, "files: src/a.py"), (6, "- files: src/b.py")]
+        lines = tuple(f"- a list of card #90, at line {at}: `{line}`" for at, line in shown)
+        self.assertEqual(("only the card of #90, whose list cannot be used", lines), said[:2])
+        build = change.Change(self.repo.root, plan, self.repo.change({"src/a.py": "b"}, plan))
+        said = cards.compare(own, own.cards, build, pull)
+        why = "#90 has no list"
+        self.assertEqual(f"no card to compare with ({why})", said.words)
+        self.assertEqual((f"No list of files to hold this change to: {why}.",), said.lines)
+
+    def test_every_list_is_shown_as_it_stands_whatever_else_spoils_the_card(self):
+        self.with_cards({})
+        own = settings.load(self.settings)
+        pull = github.Pull(7, AGENT, "Refs #90")
+        good = planned.plan("src/a.py")
+        text = f"{good}x\x0cy\u2028z\n<b>\n  files: b\n" + "x\n" * 200 + "\t- Files: c\n"
+        at = good.count("\n")
+        shown = [(6, "files: src/a.py"), (at + 3, "  files: b"), (at + 204, "\\t- Files: c")]
+        lines = tuple(f"- a list of card #90, at line {n}: `{line}`" for n, line in shown)
+        for what, card_text in {"\\n": text, "\\r\\n": text.replace("\n", "\r\n")}.items():
+            with self.subTest(what):
+                plan = self.repo.change({"plans/90/plan.md": card_text})
+                one = change.Change(self.repo.root, self.repo.main, plan)
+                self.assertEqual(lines, cards.compare(own, own.cards, one, pull).lines)
+                commit = self.repo.change({"src/a.py": "b"}, plan)
+                two = change.Change(self.repo.root, plan, commit)
+                self.assertEqual(lines, cards.compare(own, own.cards, two, pull).lines[1:])
+        with self.subTest("no named block, and a line that is a list by itself"):
+            plan = self.repo.change({"plans/90/plan.md": "files: a\n- files: b\n"})
+            two = change.Change(self.repo.root, plan, self.repo.change({"src/a.py": "b"}, plan))
+            self.assertEqual(3, len(cards.compare(own, own.cards, two, pull).lines))
+
+    def test_lists_too_long_to_show_are_not_judged(self):
+        commit, hub = self.with_cards({"src/a.py": "b"})
+        text = planned.plan("src/a.py") + f"files: {'x' * rule.LONGEST}\n"
+        self.repo.main = self.repo.change({"plans/90/plan.md": text})
+        commit = self.repo.change({"src/a.py": "b"})
+        hub = card.GitHub(self, commit)
+        hub.pulls[0]["body"] = "Refs #90"
+        code, lines = self.look(hub, commit)
+        self.assertEqual((6, True), (code, lines[0].startswith("could not judge: ")))
+
     def test_what_the_first_line_names(self):
         named = "OUTSIDE CARD #90 (1 file)"
         cases = {
