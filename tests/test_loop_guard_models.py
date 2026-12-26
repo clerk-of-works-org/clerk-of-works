@@ -7,9 +7,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tools.loop import roles as session
-from tools.loop import start, tokens
+from tools.loop import start, start_watch, tokens
 from tools.loop_guard import guard, roles, rules
 
+from tests import test_card_374 as card
 from tests.test_loop_guard_rules import CONFIG, decide, report_body, review_body, series, without
 
 OPENED = datetime(2026, 12, 23, tzinfo=UTC)
@@ -201,6 +202,8 @@ class ModelNoteTests(unittest.TestCase):
             f"{OPUS}-2026110",
             f"{OPUS}-202611011",
             f"{OPUS}-12345678",
+            f"{OPUS}-20261301",
+            f"{OPUS}-2026-11-45",
             f"{OPUS}-20261101-20261101",
         ):
             with self.subTest(value):
@@ -343,6 +346,35 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(("no:", both), ask(FABLE, reviewer=OPUS_ID))
         half = f"**brief-264-engineer-start-a**\n\n```loop-start\nengineer: {OPUS_ID}\n```\n"
         self.assertEqual(("no:", "the start record does not name both models"), ask(OPUS, half))
+
+    @card.posix_only
+    def test_a_record_whose_models_were_changed_stops_the_loop(self):
+        case = card.CardTests()
+        self.addCleanup(case.doCleanups)
+        for role, name in {"engineer": card.ONE, "reviewer": card.TWO}.items():
+            with self.subTest(role):
+                world = card.World()
+                record = case.record(world)
+                self.assertIn(f"\n{role}: {name}\n", record["body"])
+                kept = world.data["comments"][str(card.cards.ISSUE)][-1]
+                self.assertEqual(record["id"], kept["id"])
+                kept["body"] = record["body"].replace(f"{role}: {name}", f"{role}: x/other-9")
+                said = case.run_it(world, "still", str(record["id"]))
+                self.assertEqual("stop: the record is not what the card says", said.lines[0])
+
+    def test_the_note_on_a_card_that_did_not_start_keeps_the_real_reason(self):
+        for merged, block in ((True, {}), (False, {"engineer": "settings"})):
+            with self.subTest(merged=merged):
+                it = SimpleNamespace(
+                    pull={"merged": merged, "number": 9},
+                    block=block,
+                    merge="abc",
+                    reasons=lambda: ["the card is incomplete"],
+                    reasons_to_wait=lambda: [],
+                )  # to ask it for its models is an error
+                self.assertIn(
+                    "Why: the card is incomplete. `tools", start_watch._why(it, "engineer")
+                )
 
     def test_the_count_knows_every_form_of_a_chosen_name(self):
         for name, shown in {
