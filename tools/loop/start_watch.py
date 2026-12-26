@@ -1,19 +1,22 @@
-"""Tell the owner, on the issue, when a merged card needs them.
+"""Tell the owner, on the issue, when a merged card or request needs them.
 
 loop-watch.yml runs it every half hour, as the workflow's own account, so it does not depend on
-the sessions it watches. Each thing is told once. The card says what: work/368/card.md.
+the sessions it watches. Each thing is told once. The cards say what: work/368/card.md and
+work/418/card.md.
 """
 
 import argparse
-import re
 from datetime import UTC, datetime, timedelta
 
 from tools.loop import ask, story, wait
 from tools.loop.ask import Desk, when
-from tools.loop.start import NOT_READ, ROLES, START_LINE, Card
-from tools.loop_guard import rules, turn
+from tools.loop.start import NOT_READ, START_LINE, Card
+from tools.loop.start_plan import FULL, WEEK, Request, builds_of, newest_merged, recent
+from tools.loop_guard import roles, rules, turn
 
-WEEK, QUIET = timedelta(days=7), timedelta(hours=4)
+QUIET, HOURS = timedelta(hours=4), 6  # for so long a plan tries to get a place: launchers.md
+TRIES = timedelta(hours=HOURS)
+UNREAD = "GitHub's records of it could not all be read"
 NEVER, LOST = "nothing started", "no pull request"
 STOPPED, TURN = "the loop stopped", "your turn"
 Kind = tuple[str, str, str]  # which, what tells this one from the next of its kind, and the words
@@ -23,10 +26,12 @@ def watch(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
     if not desk.settings()[0]:
         return "nothing to tell:", "there is no switch"
     since, told, failed = desk.switch()[1], [], []
-    pulls = _recent(desk)
-    for issue, number in sorted(_newest_cards(desk, pulls, since, failed).items()):
+    pulls, found = recent(desk), {}
+    if since:  # only what was merged since the owner turned the switch on
+        found = newest_merged(desk, pulls, max(since, datetime.now(UTC) - WEEK), failed)
+    for issue, kinds in sorted(found.items()):
         try:  # one card that cannot be read must not hide what is true of the others
-            told += _look(desk, issue, number, pulls, options.post)
+            told += _look(desk, issue, kinds, pulls, options.post)
         except NOT_READ as error:
             failed.append(f"#{issue} ({error})")
     words = ", ".join(told)
@@ -37,60 +42,28 @@ def watch(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
     return ("told:" if options.post else "would tell:"), words
 
 
-def _recent(desk: Desk) -> list[dict]:
-    """The pull requests that changed in the last week, so all that were merged in it."""
-    found: list[dict] = []
-    start, page = datetime.now(UTC) - WEEK, 1
-    while True:
-        path = f"pulls?state=all&sort=updated&direction=desc&per_page={wait.PAGE}&page={page}"
-        some = desk.records.page("the pull requests", path)
-        found += some
-        if len(some) < wait.PAGE or story.moment(some[-1]["updated_at"]) < start:
-            return found
-        page += 1
-
-
-def _newest_cards(
-    desk: Desk, pulls: list[dict], since: datetime | None, failed: list[str]
-) -> dict[int, int]:
-    """Each issue's newest card merged into main in the last week, and since the owner turned the
-    switch on: the number of its pull request."""
-    if since is None:
-        return {}
-    since, found = max(since, datetime.now(UTC) - WEEK), {}
-    merged = [one for one in pulls if one["merged_at"] and one["base"]["ref"] == "main"]
-    for pull in sorted(merged, key=lambda one: story.moment(one["merged_at"])):
-        if story.moment(pull["merged_at"]) < since:
-            continue
-        number = pull["number"]
-        try:
-            files = desk.records.every(f"the files of PR #{number}", f"pulls/{number}/files")
-        except wait.ReadError as error:
-            failed.append(f"PR #{number} ({error})")
-            continue
-        for file in files:
-            card = re.fullmatch(r"work/([1-9][0-9]{0,8})/card\.md", file["filename"])
-            if card and file["status"] != "removed":
-                found[int(card[1])] = number
-    return found
-
-
-def _look(desk: Desk, issue: int, number: int, pulls: list[dict], post: bool) -> list[str]:
-    """What is told now of one card."""
-    card = Card(desk, number, issue)
+def _look(
+    desk: Desk, issue: int, kinds: dict[type[Card], int], pulls: list[dict], post: bool
+) -> list[str]:
+    """What is told now of one issue's newest card and newest request, looked at together."""
+    # The request first: when one comment stops both, a new request is what starts a plan again.
+    cards = [kind(desk, kinds[kind], issue) for kind in (Request, Card) if kind in kinds]
     # Wherever it stands and however it is written: one that starts nothing by mistake is told.
-    starts = START_LINE.findall(card.text)
-    if all(line.lower() == "by hand" for line in starts):
+    cards = [one for one in cards if one.key == "request" or _may_start(one.text)]
+    if not cards:
         return []
     thread = desk.records.one(f"issue #{issue}", f"issues/{issue}")
     comments = desk.comments(issue)
-    before, holds, told = ask.notes(desk, comments), _kinds(card, comments, pulls), []
+    before, told = ask.notes(desk, comments), []
+    holds = [one for card in cards for one in _kinds(card, comments, pulls, before)]
     is_open = thread["state"] == "open"
+    seen = list(before)
     for kind, key, words in holds:
         mark = f"{ask.NOTE}{kind} {key} -->"
         # Closing the issue ends the rest. That nothing ever started is still told, once.
-        if mark in before or not (is_open or kind == NEVER):
+        if mark in seen or not (is_open or kind == NEVER):
             continue
+        seen.append(mark)
         told.append(f"{kind} (#{issue})")
         if post:
             desk.assign(issue)
@@ -102,30 +75,35 @@ def _look(desk: Desk, issue: int, number: int, pulls: list[dict], post: bool) ->
     return told
 
 
-def _kinds(card: Card, comments: list[dict], pulls: list[dict]) -> list[Kind]:
+def _may_start(text: str) -> bool:
+    return any(line.lower() != "by hand" for line in START_LINE.findall(text))
+
+
+def _kinds(card: Card, comments: list[dict], pulls: list[dict], before: list[str]) -> list[Kind]:
     """Everything that is so now, told before or not."""
     now, found = datetime.now(UTC), []
-    records = {role: card.started(role, comments)[:1] for role in ROLES}
-    missing = [role for role in ROLES if not records[role]]
+    records = {role: card.started(role, comments)[:1] for role in card.pair}
+    first = records[card.pair[0]]  # its pull request names this one
+    builds = builds_of(card.desk, first[0], pulls) if first else []
+    if card.key == "request" and any(pull["state"] != "open" for pull in builds):
+        return []  # that plan is over
+    missing = [role for role in card.pair if not records[role]]
     wait_for = timedelta(minutes=card.desk.settings()[1])
     if missing and now - story.moment(card.pull["merged_at"]) >= wait_for:
-        found.append((NEVER, card.merge, _why(card, " and no ".join(missing))))
-    if not records["engineer"]:
+        found.append(_never(card, " and no ".join(missing), before))
+    if not first:
         return found
-    record = records["engineer"][0]
+    record = first[0]
     link, begun = record["html_url"], when(record)[0]
-    builds = []
-    for pull in filter(card.desk.by_loop, pulls):
-        reports = rules.blocks_in(pull["body"] or "", "loop-report")
-        builds += [pull] if any(one.get("brief") == link for one in reports) else []
     if not builds and now - begun >= QUIET:
         words = f"4 hours after {link} no pull request names it. Look at that session."
         found.append((LOST, str(record["id"]), words))
+    again = "a new request" if card.key == "request" else "a new version of the card"
     for one in comments:
         ended = one["body"] or ""
         ended = ended.startswith((wait.STOP, f"BUILD ENDED {record['id']}:"))
         if ended and card.desk.by_loop(one) and when(one)[0] >= begun:
-            words = f"{one['html_url']} says why. To start again, merge a new version of the card."
+            words = f"{one['html_url']} says why. To start again, merge {again}."
             found.append((STOPPED, str(one["id"]), words))
     ready = card.desk.config.labels["ready"]
     for pull in builds:
@@ -134,6 +112,28 @@ def _kinds(card: Card, comments: list[dict], pulls: list[dict]) -> list[Kind]:
             words = f"{pull['html_url']} is ready for you to read and merge."
             found.append((TURN, f"{pull['number']} {pull['head']['sha']}", words))
     return found
+
+
+def _never(card: Card, missing: str, before: list[str]) -> Kind:
+    """That nothing started. What waits for a place is told as that, and once more when it no
+    longer does: its time is over, or something else stands in the way."""
+    found = _reasons(card)
+    words, key, why = _why(card, missing, found), card.merge, "".join(found[0])
+    if card.key != "request":
+        return NEVER, key, words
+    waited = any(one.startswith(f"{ask.NOTE}{NEVER} {key} waits") for one in before)
+    late = datetime.now(UTC) - story.moment(card.pull["merged_at"]) >= TRIES
+    if late:
+        words += f" {HOURS} hours after the merge no session tries any more."
+    elif why.startswith(FULL) or (waited and not why):
+        words += (
+            f" Its sessions try again for {HOURS} hours after the merge. Closing a dead loop's "
+            "pull request, or its issue, frees its place."
+        )
+        return NEVER, f"{key} waits", words
+    if why == UNREAD:
+        return NEVER, f"{key} unread", words
+    return NEVER, f"{key} again" if waited else key, words
 
 
 def _is_told(desk: Desk, number: int) -> bool:
@@ -147,18 +147,25 @@ def _is_told(desk: Desk, number: int) -> bool:
     return any(line.startswith(turn.HIS) for body in lines for line in body)
 
 
-def _why(card: Card, missing: str) -> str:
-    """Why a card did not start, in this file's words and no one else's."""
+def _reasons(card: Card) -> tuple[list[str], roles.Pair]:
+    """Every reason why it does not start now, and the models that its sessions need."""
     try:
         reasons = card.reasons()
-        reasons += card.reasons_to_wait() if reasons != ["not only a card"] else []
-        models = card.models[0] if card.pull["merged"] and card.block else {}
+        reasons += card.reasons_to_wait() if reasons != [card.only] else []
+        if not reasons and (full := card.waits_for()):
+            reasons = [full]
+        return reasons, card.models[0] if card.pull["merged"] and card.block else {}
     except NOT_READ:
-        reasons, models = ["GitHub's records of it could not all be read"], {}
+        return [UNREAD], {}
+
+
+def _why(card: Card, missing: str, found: tuple[list[str], roles.Pair] | None = None) -> str:
+    """Why a card did not start, in this file's words and no one else's."""
+    reasons, models = found or _reasons(card)
     why = "; ".join(reasons) or "no rule stands in the way, so no session came"
     names = " and ".join(f"{role} {name}" for role, name in models.items())
     names = f" The models are {names}. Is each one's saved task set to the same?" if names else ""
-    if "another build is open" in why:
+    if "build is open" in why:
         names += " Close that build's pull request first."
     return (
         f"PR #{card.pull['number']} was merged as {card.merge}, and has no {missing} record. "

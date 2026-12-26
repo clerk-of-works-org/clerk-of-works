@@ -4,14 +4,26 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest import mock
 
 from tools.loop import roles as session
 from tools.loop import start, start_watch, tokens
 from tools.loop_guard import guard, roles, rules
+from tools.loop_guard.history import History
 
 from tests import test_card_374 as card
-from tests.test_loop_guard_rules import CONFIG, decide, report_body, review_body, series, without
+from tests.test_loop_guard_rules import (
+    CONFIG,
+    HEAD,
+    REPO,
+    decide,
+    main_has_not_moved,
+    report_body,
+    review_body,
+    series,
+    without,
+)
 
 OPENED = datetime(2026, 12, 23, tzinfo=UTC)
 OPUS, OPUS_NAME = "claude-opus-5-6", "Claude Opus 5.6"
@@ -276,7 +288,7 @@ class SettingsTests(unittest.TestCase):
         for first, role, models in (
             ("**Brief `brief-264-engineer-start-abc`**", "engineer", pair),
             ("**brief-264-engineer-r0**", "engineer", None),
-            ("**brief-264-planner-start-abc**", "planner", None),
+            ("**brief-264-planner-start-abc**", "planner", {"planner": "", "challenger": ""}),
             ("**brief-264-r1**", "", None),
             ("**brief-264-engineering-r1**", "", None),
             ("brief-264-engineer-start-abc", "", None),
@@ -326,7 +338,7 @@ class SettingsTests(unittest.TestCase):
         ):
             with self.subTest(named):
                 desk = SimpleNamespace(roles_in={"m": chosen}.get)
-                card = SimpleNamespace(block=plain | named, desk=desk, merge="m")
+                card = SimpleNamespace(block=plain | named, desk=desk, merge="m", pair=roles.BUILD)
                 found = start.Card.models.func(card)
                 self.assertEqual((chosen.pair("engineer"), reasons), found)
 
@@ -369,6 +381,7 @@ class SettingsTests(unittest.TestCase):
                     pull={"merged": merged, "number": 9},
                     block=block,
                     merge="abc",
+                    only="not only a card",
                     reasons=lambda: ["the card is incomplete"],
                     reasons_to_wait=lambda: [],
                 )  # to ask it for its models is an error
@@ -389,6 +402,53 @@ class SettingsTests(unittest.TestCase):
             ):
                 self.assertEqual(shown, tokens._chosen()["zeta-7"])
                 self.assertIsNotNone(rules.model_of(shown))
+
+
+class RequestTests(unittest.TestCase):
+    """A pull request that only asks for a plan (work/418/card.md)."""
+
+    BODY = "Refs #264 (asks for a plan; nothing is built)\n\nWords.\n"
+    FILE: ClassVar = {"filename": "work/plans/264.md", "status": "added"}
+
+    def test_what_is_a_request(self):
+        for body, files, wanted in (
+            (self.BODY, [self.FILE], True),
+            (self.BODY, [self.FILE | {"status": "modified"}], True),
+            (self.BODY, [self.FILE | {"status": "removed"}], False),
+            (self.BODY, [self.FILE | {"status": "renamed", "previous_filename": "a"}], False),
+            (self.BODY, [], False),
+            (self.BODY, [self.FILE] * 2, False),
+            (self.BODY.replace("264", "265"), [self.FILE], False),
+            (f" {self.BODY}", [self.FILE], False),
+            (self.BODY.replace("built)", "built) x"), [self.FILE], False),
+            ("", [self.FILE], False),
+        ):
+            with self.subTest(body=body, files=files):
+                self.assertIs(wanted, rules.is_request(body, files))
+
+    def test_what_the_guard_says_of_it(self):
+        def look(*reviews):
+            pull = series(*reviews, body=self.BODY, created_at=OPENED, request=True)
+            history = History(main_has_not_moved)
+            return pull, rules.decide(pull, CONFIG, REPO, {}.get, history)
+
+        note = rules.PLAN_REQUEST.format(issue=264)
+        pull, found = look()
+        self.assertEqual((frozenset(), (), (note,), ""),
+                         (found.labels, found.problems, found.notes, found.waits_for))  # fmt: skip
+        self.assertTrue(rules.is_request_reviewed(pull, CONFIG))
+        pull, found = look(review_body("changes", "1"))
+        self.assertEqual({"loop:round-1"}, found.labels)
+        self.assertEqual(rules.WAITS_FOR_REVIEW, found.waits_for)
+        self.assertFalse(rules.is_request_reviewed(pull, CONFIG))
+        self.assertTrue(rules.is_request_reviewed(look(review_body("ready", "0"))[0], CONFIG))
+
+    def test_the_owner_s_own_request_for_changes_waits_for_a_new_version(self):
+        owner = next(one for one in CONFIG.trusted_authors if one not in CONFIG.agent_authors)
+        for commit, wanted in ((HEAD, False), ("b" * 40, True)):
+            asked = rules.Entry(owner, OPENED, "", commit, state="CHANGES_REQUESTED")
+            pull = series(body=self.BODY, reviews=(asked,))
+            self.assertIs(wanted, rules.is_request_reviewed(pull, CONFIG))
 
 
 if __name__ == "__main__":

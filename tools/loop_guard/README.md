@@ -31,7 +31,7 @@ With `--open` in place of `--pull` it only prints the numbers of the open pull r
 | `loop:round-N` | N reviews said `changes`, over the whole pull request. |
 | `loop:not-converging` | Since the owner's newest request, or from the start if there is none: the blocking count of any round did not strictly fall (a fault found after `ready` is excused if main was brought in between the two reviews), or a third review said `changes`. Both stay, even if a later review says `ready`. Also when a `loop-review` block is missing or unreadable. |
 | `loop:ready` | The head holds main's newest commit. The newest review says `ready`, is a GitHub review of the head (or see "When main moves") and not a comment, was not dismissed, names its own commit in `head-reviewed`, and names in `main-reviewed` the newest commit of main which that commit holds, as a full id. Every check in `required_checks` passed, and none failed or is unfinished. After an owner's request, the review must also be newer than the request (not of the same second) and of a commit no owner request was made on. |
-| `loop:escalated` | A `loop-report` or `loop-review` block does not link to its brief, or an agent's pull request has no `loop-report`. Only a person removes this label. |
+| `loop:escalated` | A `loop-report` or `loop-review` block does not link to its brief, or an agent's pull request has no `loop-report` and is not [a request for a plan](#a-request-for-a-plan). Only a person removes this label. |
 
 A malformed field that is not `verdict`, `blocking`, `round` or `brief`, or a `guard:` line that is not `installed from main <commit>`, gets a line in the comment and no label.
 
@@ -40,9 +40,13 @@ Pull requests opened from 23 December 2026 (UTC) also get notes on models. These
 - the newest `loop-report` and `loop-review` name the same model, or may: one name stands whole inside the other, but not at its start
 - `model-start` and `model` in one block differ, so the model changed part-way
 - either field is missing or unreadable. It must be an id or a name from any maker, such as `maker/model-1.2`, `model-1-2` or `Model 1.2`, and nothing else. It needs a number, and may not end in `latest`. Every spelling of one model counts as the same, whoever provides it. A date (`-20250805`), a host's `-v1:0` and `[1m]` at its end are ignored
-- `model` is not the one chosen for that role. A build's start record says which was chosen; for any other brief, `tools/loop/roles.toml` on main does. That file may have changed since the loop began
+- `model` is not the one chosen for that role. A start record says which was chosen; for any other brief, `tools/loop/roles.toml` on main does. That file may have changed since the loop began
 
 A pull request with no loop block is left alone, unless an account in `agent_authors` opened it. A brief is a comment whose first line starts with its id in bold: `` **Brief `brief-264-engineer-r0`** `` or `**brief-264-r1**`. The number must be the block's `issue:`.
+
+## A request for a plan
+
+An agent's pull request whose description starts `Refs #<n> (asks for a plan; nothing is built)`, and that adds or changes `work/plans/<n>.md` and nothing else, has no brief yet. So it gets no `loop:escalated`, but a note: merging it starts a planner and a challenger, and its text was not compared with the issue here. For [whose turn it is](#whose-turn-it-is) it counts as reviewed, unless the loop's newest review of it is not a readable `ready`, or the owner asked for changes on this commit. With any other file it is judged like every pull request.
 
 ## When main moves
 

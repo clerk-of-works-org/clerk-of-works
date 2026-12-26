@@ -6,3 +6,5 @@
 switch = 0
 # How long after the merge the owner is told that nothing started.
 minutes = 30
+# How many loops may run at once before a new plan waits. Builds count, but never wait.
+loops = 3

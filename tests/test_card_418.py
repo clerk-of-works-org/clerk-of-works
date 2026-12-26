@@ -46,7 +46,6 @@ FULL = "as many loops run as you allow"
 TITLE = "Plan me ❤️ 👩\u200d💻"
 BODY = "## Why\r\n\r\nWords <!-- seen -->.\r\n\r\n`````text\r\nfive\r\n`````\r\n"
 posix_only = unittest.skipIf(os.name == "nt", "the stand-in for gh is a script; loops run on Linux")
-until_built = unittest.expectedFailure
 
 
 def path_of(issue: int) -> str:
@@ -227,7 +226,6 @@ class CardTests(unittest.TestCase):
     # --- must never happen ---------------------------------------------------------------------
 
     @posix_only
-    @until_built
     def test_n1_only_his_own_merge_of_only_a_request_starts_a_plan(self):
         for role in ("planner", "challenger"):
             self.started("N1", self.start(World(), role))
@@ -264,7 +262,6 @@ class CardTests(unittest.TestCase):
         self.refused("N1, its model", ("not the card's model",), self.start(World(), model=FABLE))
 
     @posix_only
-    @until_built
     def test_n1_the_text_is_the_one_he_saw(self):
         for what, change in {
             "the body changed": {"body": BODY + "More."},
@@ -319,7 +316,6 @@ class CardTests(unittest.TestCase):
         self.says("N1, a later edit does not touch a plan under way", GO_ON, said)
 
     @posix_only
-    @until_built
     def test_n2_a_request_never_starts_a_build_and_its_record_holds_nobodys_words(self):
         for role, model in (("engineer", OPUS), ("reviewer", FABLE)):
             words = ("--role", role, "--model", model, "--post")
@@ -347,7 +343,6 @@ class CardTests(unittest.TestCase):
         self.assertIn(f"\nplanner: {OPUS}\nchallenger: {FABLE}\n", body, "card, the models")
 
     @posix_only
-    @until_built
     def test_n3_one_plan_for_one_request_and_a_newer_request_ends_the_older(self):
         world = World()
         record = self.keep(world)
@@ -385,7 +380,6 @@ class CardTests(unittest.TestCase):
         self.assertEqual(["no start", "start"], answers, "card, N3: two at one moment")
 
     @posix_only
-    @until_built
     def test_n3_a_build_of_the_issue_and_a_request_do_not_disturb_each_other(self):
         world = World()
         world.loop(400, ISSUE)
@@ -436,7 +430,6 @@ class CardTests(unittest.TestCase):
         self.says("N3, a request does not stop a build", GO_ON, said)
 
     @posix_only
-    @until_built
     def test_n4_no_more_loops_at_once_than_he_allows_and_the_first_merged_goes_first(self):
         def world(*loops, **more) -> World:
             made = World(**more)
@@ -492,7 +485,6 @@ class CardTests(unittest.TestCase):
         self.says("N4, one that runs already", NOT_YET, self.start(late))
 
     @posix_only
-    @until_built
     def test_n5_he_is_told_when_nothing_starts_or_a_plan_goes_quiet(self):
         def told(line: str, world: World, *kinds: str) -> str:
             world.data["login"] = cards.BOT
@@ -549,7 +541,6 @@ class CardTests(unittest.TestCase):
         self.assertIn("a new request", said, "card, N5: how to start again")
 
     @posix_only
-    @until_built
     def test_n6_whatever_cannot_be_read_starts_nothing(self):
         """Each read that a start makes fails in turn, then comes cut short."""
         world = World()
@@ -579,7 +570,6 @@ class CardTests(unittest.TestCase):
                 self.says("N6, no limit to read", COULD_NOT, self.start(World(loops=loops)))
 
     @posix_only
-    @until_built
     def test_done_the_request_is_written_by_code_from_the_issue(self):
         made = tempfile.TemporaryDirectory()
         self.addCleanup(made.cleanup)
@@ -615,7 +605,6 @@ class CardTests(unittest.TestCase):
                 self.says(f"the request, {line}", NO_REQUEST, asked(world))
                 self.assertFalse(file.exists(), f"card, the request, {line}: no file")
 
-    @until_built
     def test_n5_the_guard_and_the_files_know_a_request(self):
         """Of the files, the words only: that a session obeys them is for the first real plan."""
         kept = subprocess.run(["git", "check-ignore", "-q", "--no-index", path_of(418)], cwd=ROOT)
