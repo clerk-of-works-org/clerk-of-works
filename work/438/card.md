@@ -24,7 +24,7 @@ The check of cards is still off. Nothing changes until you turn it on.
 - **N3.** A card that can be used today no longer can.
 ## Decisions for Ryan
 1. **What counts as a second list?** (a) Any line that starts with `files:`, in any letter case, with any symbols around the word. An honest `## Files:` heading or code sample is refused too, until reworded. **Advice: a.** (b) Only a block whose name is nearly the same. Another name still fools you.
-2. **The loop's start command reads cards by its own code,** and still starts a build from some of these. (a) A follow-up, once #374's build, which is changing that file, is merged. Until then such a build runs, and waits for you only once the check is on. **Advice: a.** (b) In this build, which then waits for #374.
+2. **The loop's start command reads cards by its own code,** and still starts a build from some of these. (a) A follow-up of its own. Until then such a build runs, and waits for you only once the check is on. **Advice: a.** (b) In this build, which is then no longer small.
 
 **Merging takes the advice in both.**
 ## What this cannot do
@@ -32,8 +32,8 @@ The check of cards is still off. Nothing changes until you turn it on.
 
 ## For the engineer
 ```loop-build
-engineer: anthropic/claude-opus-5-6
-reviewer: anthropic/claude-fable-5-2
+engineer: settings
+reviewer: settings
 size: warn 60, block 90
 first-line: Closes #438
 files: tools/main_check/cards.py, tools/main_check/README.md, tests/test_main_check.py, tests/test_card_438.py, .clerk/state/438/
@@ -54,6 +54,6 @@ In "A build and its card", take out the bullet on a second list whose block has 
 - **My trial version:** 37 changed lines of source and README. It passes these tests, #398's and `tests/test_main_check.py` (ran).
 - **The 14 cards on main that can be used** each hold one list line, and stay usable in my trial (ran).
 - **GitHub's own page of `work/398/card.md`** holds the block's name only in an attribute that nobody sees (ran).
-- **`tools/loop/start.py`** (ran, on `e41b55b`): it refuses a second block with a space or tab before its name, and takes the first in silence if the other is in capitals, has a word after it or has another name. A follow-up should use this same rule.
+- **`tools/loop/start.py`** (ran, on `89b57ce`): it refuses a second block with a space or tab before its name, and takes the first in silence if the other is in capitals, has a word after it or has another name. A follow-up should use this same rule.
 - **Other ways, each worse:** to compare names without spaces and capitals leaves `text` and no name; to list the names grows for ever; to do nothing goes against Ryan's decision of 25 December.
 - **Tests:** all run on Windows. Two are controls that pass today and carry no mark: `test_n3_*`. No test shows the length limit or the speed.
