@@ -31,8 +31,8 @@ Eight steps, at the end, with their undo. No key is shown or moved.
 
 ## For the engineer
 ```loop-build
-engineer: anthropic/claude-opus-5-6
-reviewer: anthropic/claude-fable-5-2
+engineer: settings
+reviewer: settings
 size: warn 450, block 550
 first-line: Refs #316 (the trial's tools; whose ready counts is unchanged)
 files: tools/agent_review/trial.py, tools/agent_review/identity-trial.yml, tools/agent_review/branch-probe.yml, tools/agent_review/app.py, tools/agent_review/web.py, tools/agent_review/settings.py, tools/agent_review/TRIAL.md, tests/test_card_316.py, .gitignore, .clerk/state/316/
