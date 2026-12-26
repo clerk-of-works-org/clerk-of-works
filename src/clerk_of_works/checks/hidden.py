@@ -263,7 +263,7 @@ def _other_file(change: FileChange, root: Path, report: _Report) -> None:
         data = b"" if change.unknown else _content(change, root) or b""
         if formats.known(change.path, data):
             return
-        lines, nul = change.raw, nul or b"\0" in data
+        lines, nul = change.raw, bool(change.unknown) or b"\0" in data
     nul = nul or any("\0" in line for _, line in lines)
     seen = set()
     for number, line in lines:

@@ -24,8 +24,8 @@ Three more rules have no severity setting: `loop-detected` (tuned under `[loops]
 
 ## Code quality
 
-| Check                            | Default                         | What it catches                                                                  |
-| ------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Check                 | Default | What it catches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `change-size`         | block   | Changes too large to review well. Warns above `change_warn_lines`, blocks above `change_block_lines`. Test files are not counted unless [`change_count`](configuration.md#sections) is `"all"`; the finding always gives source and test lines. Set `"warn"` to never block. Whole deleted files are not counted                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `test-weakening`      | warn    | Net assertions removed while source changed, deleted test files, skipped tests. The count is net, against the branch's base, at commit and in CI alike: see [Test weakening on a branch](#test-weakening-on-a-branch)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `todo-without-ticket` | warn    | A TODO, FIXME, XXX or HACK marker inside a comment without a ticket reference (`ticket_pattern`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -109,8 +109,8 @@ Only running the tests against changed code can catch these: see `clerk mutate`.
 
 ## Security and supply chain
 
-| Check                            | Default                         | What it catches                                                                  |
-| ------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Check                 | Default | What it catches                                                                                               |
+| --------------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
 | `security-issue`      | block   | `clerk scan`: Semgrep found a likely security flaw that the change caused. High-severity results block, others warn |
 | `security-scan`       | warn    | `clerk scan` did not run or finish: in CI that always blocks. Or it did not read a changed file: a warning if someone can cure it, else a notice |
 | `dependency-missing`  | block   | `clerk deps`: a new dependency does not exist on its registry                                                 |
@@ -121,8 +121,8 @@ Only running the tests against changed code can catch these: see `clerk mutate`.
 
 ## Session guardrails
 
-| Check                            | Default                         | What it catches                                                                  |
-| ------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Check                | Default | What it catches                                                                                                                                                                                              |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `scope-fence`        | block   | An agent writing outside the project (the system temp folder is allowed), or outside the paths its task allows (`clerk task start --scope`). See [Scope fence](../explanation/runtime-guards.md#scope-fence) |
 | `retry-budget`       | block   | An agent re-running a test command that has failed `[loops] retry_budget` (5) times in a row is told to stop and ask. At twice the budget (10) the command is blocked outright                               |
 | `shared-core`        | block   | An agent editing a `paths.shared_core` file (migrations, schemas, API contracts) without a person's `clerk approve`                                                                                          |
@@ -136,8 +136,8 @@ Only running the tests against changed code can catch these: see `clerk mutate`.
 
 ## Testing
 
-| Check                            | Default                         | What it catches                                                                  |
-| ------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Check           | Default | What it catches                                                                                                    |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
 | `diff-coverage` | block   | `clerk coverage`: under `[coverage] block_below` (60%) of changed lines are tested; warns under `warn_below` (75%) |
 | `mutation`      | warn    | `clerk mutate`: a deliberate bug in a changed line did not fail any test                                           |
 
@@ -150,7 +150,7 @@ A changed code file the report lists, or one of a kind the report measures, warn
 These are off by default and switched on by packs.
 
 | Check                            | Default                         | What it catches                                                                  |
-| ------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| -------------------------------- | ------------------------------- | -------------------------------------------------------------------------------- |
 | `a11y-img-alt`, `a11y-html-lang` | off (block in uk-public-sector) | An `<img>` without alt text, or `<html>` without `lang` (WCAG 2.2)               |
 | `a11y-positive-tabindex`         | off (warn in uk-public-sector)  | A tabindex above 0                                                               |
 | `tracking-consent`               | off (warn in uk-public-sector)  | Code loading analytics or tracking, which needs consent first (PECR)             |
