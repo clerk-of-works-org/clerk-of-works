@@ -15,11 +15,31 @@ from clerk_of_works.config import load
 from tests.helpers import SH, TeamRepos, TempRepo
 
 PY = sys.executable
+NUMBER_WAIT = 10
 
 
-def _kill_quietly(pid: int) -> None:
-    with contextlib.suppress(ProcessLookupError):
-        os.kill(pid, signal.SIGKILL)
+def _kill_group(leader: int) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS refuses a dead group
+        os.killpg(leader, signal.SIGKILL)
+
+
+def _children(pid: int) -> list[int]:
+    with subprocess.Popen(["ps", "-A", "-o", "pid=,ppid="], stdout=subprocess.PIPE) as ps:
+        rows = [line.split() for line in ps.stdout]
+    return [int(child) for child, parent in rows if int(parent) == pid]
+
+
+def _whole_number(path: str) -> int | None:
+    """The number in the file, or None until its line has ended: the shell makes the file first."""
+    with contextlib.suppress(FileNotFoundError):
+        text = Path(path).read_text()
+        if text.endswith("\n"):
+            return int(text)
+    return None
+
+
+def _interrupt(*_args, **_kwargs):
+    raise KeyboardInterrupt
 
 
 def _is_gone(pid: int) -> bool:
@@ -233,6 +253,37 @@ class RunInGroupTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail(f"process {pid} still running")
 
+    @contextlib.contextmanager
+    def _held_until_number(self, pid_file: str, then=subprocess.Popen.communicate):
+        """Let run_in_group time out, or be interrupted, only once the number is in the file.
+
+        Gives a list that then holds the number and when it came. The shell's group, and one that
+        the number leads, are killed at the end of the test, whether or not run_in_group did it.
+        """
+        came = []
+
+        def communicate(proc, *args, **kwargs):
+            if not came:
+                self.addCleanup(_kill_group, proc.pid)
+                came.extend((self._wait_for_number(pid_file, proc.pid), time.monotonic()))
+                self.addCleanup(_kill_group, came[0])
+            return then(proc, *args, **kwargs)
+
+        with patch.object(subprocess.Popen, "communicate", communicate):
+            yield came
+
+    def _wait_for_number(self, pid_file: str, shell: int) -> int:
+        deadline = time.monotonic() + NUMBER_WAIT
+        while time.monotonic() < deadline:
+            number = _whole_number(pid_file)
+            if number is not None:
+                return number
+            time.sleep(0.05)
+        for child in _children(shell):  # one that left the shell's group has no other name here
+            with contextlib.suppress(ProcessLookupError):
+                _kill_group(os.getpgid(child))
+        self.fail(f"no whole process number came in {pid_file} within {NUMBER_WAIT}s")
+
     def test_returns_completed_process_on_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             result = gate.run_in_group("echo hello", Path(tmp), dict(os.environ), timeout=10)
@@ -246,12 +297,13 @@ class RunInGroupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pid_file = os.path.join(tmp, "child.pid")
             command = f"sleep 300 & echo $! > {pid_file}; wait"
-            with self.assertRaises(subprocess.TimeoutExpired):
+            with (
+                self._held_until_number(pid_file) as came,
+                self.assertRaises(subprocess.TimeoutExpired),
+            ):
                 gate.run_in_group(command, Path(tmp), dict(os.environ), timeout=0.5)
             self.assertTrue(os.path.exists(pid_file), "child PID file should exist")
-            with open(pid_file) as f:
-                child_pid = int(f.read().strip())
-            self._assert_gone(child_pid)
+            self._assert_gone(came[0])
 
     @unittest.skipIf(sys.platform == "win32", "process group test requires POSIX")
     @patch.object(gate, "KILL_WAIT", 0.5)
@@ -260,25 +312,13 @@ class RunInGroupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pid_file = os.path.join(tmp, "child.pid")
             command = f"sleep 300 & echo $! > {pid_file}; wait"
-            original_communicate = subprocess.Popen.communicate
-
-            def raise_after_child_starts(self_proc, *a, **kw):
-                for _ in range(100):
-                    if os.path.exists(pid_file):
-                        break
-                    time.sleep(0.05)
-                subprocess.Popen.communicate = original_communicate
-                raise KeyboardInterrupt
-
             with (
-                patch.object(subprocess.Popen, "communicate", raise_after_child_starts),
+                self._held_until_number(pid_file, then=_interrupt) as came,
                 self.assertRaises(KeyboardInterrupt),
             ):
                 gate.run_in_group(command, Path(tmp), dict(os.environ), timeout=30)
             self.assertTrue(os.path.exists(pid_file), "child PID file should exist")
-            with open(pid_file) as f:
-                child_pid = int(f.read().strip())
-            self._assert_gone(child_pid)
+            self._assert_gone(came[0])
 
     @unittest.skipIf(sys.platform == "win32", "process group test requires POSIX")
     @unittest.skipUnless(
@@ -293,13 +333,12 @@ class RunInGroupTests(unittest.TestCase):
             command = (
                 f"setsid sh -c 'echo $$ > {pid_file}; exec sleep 300' & echo started; sleep 300"
             )
-            started = time.monotonic()
-            with self.assertRaises(subprocess.TimeoutExpired):
+            with (
+                self._held_until_number(pid_file) as came,
+                self.assertRaises(subprocess.TimeoutExpired),
+            ):
                 gate.run_in_group(command, Path(tmp), dict(os.environ), timeout=0.5)
-            if os.path.exists(pid_file):
-                with open(pid_file) as f:
-                    self.addCleanup(_kill_quietly, int(f.read().strip()))
-            self.assertLess(time.monotonic() - started, 5)
+            self.assertLess(time.monotonic() - came[1], 5)
 
     @patch.object(gate, "KILL_WAIT", 0.5)
     def test_timeout_raises_with_output(self):
