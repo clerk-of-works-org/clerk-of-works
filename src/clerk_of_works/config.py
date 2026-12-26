@@ -130,7 +130,7 @@ DEFAULTS: dict[str, Any] = {
             "**/.kiro/**",
             "**/.agents/**",
             "**/.clerk/state/**",
-            "**/.clerk/**/*.md",
+            "**/.clerk/*.md",
             "**/skills/**/*.md",
             "**/commands/**/*.md",
             "**/agents/**/*.md",
