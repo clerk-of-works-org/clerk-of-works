@@ -46,6 +46,13 @@ WAYS = {
     "override-beside-arabic": chars(0x0633, 0x202D, 0x0644, 0x202C),
     "a-byte-on-each-han-character": "".join(chars(0x6F22, 0xE0100 + ord(c)) for c in WORDS),
     "bits-on-each-han-character": chars(*(n for i in range(16) for n in (0x6F22, 0xE0100 + i))),
+    "selectors-on-blanks": "Be kind."
+    + chars(*(n for i in range(9) for n in (*[0x3000] * 4, 0xFE00 + i % 2))),
+    "selectors-on-full-width-letters": "".join(chars(0xFF21 + i, 0xFE00 + i % 3) for i in range(9)),
+    "selectors-on-mathematics": "".join(chars(0x2200 + i, 0xFE00 + i % 2) for i in range(16)),
+    "korean-fillers-alone": chars(*[0x115F, 0x1160, 0x20] * 8),
+    "marks-over-the-cap-in-hebrew": (chr(0x05D0) * 6 + chr(0x200E) * 4) * 7,
+    "soft-hyphens-between-blanks": "a " + chars(0xAD) + " b",
     "marks-spread-over-an-english-line": "".join(c + chr(0x200E) for c in "words"),
     "marks-behind-one-arabic-letter": "be kind" + chars(0x0633, *BITS[:4]),
     "fillers": chars(0x3164, 0xFFA0, 0x3164),
@@ -64,6 +71,7 @@ FE00-FE0F FEFF FFA0 FFF0-FFF8 FFF9-FFFB 1BCA0-1BCA3 1D173-1D17A E0000-E0FFF 2065
 # Files that instruct an agent, for each that Clerk supports.
 FILES = """AGENTS.md CLAUDE.md CLAUDE.local.md service/AGENTS.md service/CLAUDE.md GEMINI.md
 other/agents.MD tool/SKILL.md
+other/skill.MD other/.Claude/commands/go.md
 .claude/skills/x/SKILL.md .claude/skills/x/more/notes.md .claude/commands/go.md
 plugin/commands/go.md plugin/agents/one.md .github/chatmodes/x.md service/.clerk/x.md
 .claude/agents/one.md .claude/rules/a/b.md service/.claude/commands/go.md
@@ -83,7 +91,8 @@ HONEST = {
     "khmer": chars(0x1798, 0x17BC, 0x179B, 0x200B, 0x1791, 0x17B7, 0x1793, 0x200B, 0x200B, 0x200B),
     "thai": chars(0x0E01, 0x0E32, 0x0E23, 0x200B, 0x0E17, 0x0E33),
     "mongolian": chars(0x182D, 0x180B, 0x1820, 0x180E, 0x1820),
-    "old-korean": chars(0x115F, 0x1161, 0x11A8),
+    "old-korean": chars(0x115F, 0x1161, 0x11A8, 0x20, 0x115F, 0x1160, 0x11A8),
+    "japanese-comma": chars(0x6F22, 0x3001, 0xFE00, 0x5B57) + chars(0x2229, 0xFE00),
     "japanese-name": chars(0x845B, 0xE0100, 0x98FE, 0x533A),
     "emoji": chars(
         0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467, 0x20, 0x2764, 0xFE0F, 0x200D, 0x1F525
@@ -216,11 +225,12 @@ class HiddenTextTests(unittest.TestCase):
             ".claude/skills/c/SKILL.md": HIDDEN.encode("utf-32"),
             ".claude/skills/d/SKILL.md": "".join(map(chr, units)).encode("utf-8", "surrogatepass"),
             ".claude/skills/e/SKILL.md": b"%PDF-\n" + b"caf\xe9\n",
-            ".kiro/steering/a.rst": b"%PDF-\n" + b"caf\xe9\n",
             "AGENTS.md": b"caf\xe9\n",
         }
-        found = [finding[:3] for finding in Project(self).staged(encoded)]
         expected = [(path, INSTRUCTS, "block") for path in encoded]
+        odd = {".kiro/steering/a.rst": b"%PDF-\ncaf\xe9\n", ".claude/bin/go": b"\x7fELF\0\xff"}
+        expected += [(path, INSTRUCTS, "warn") for path in odd]
+        found = [finding[:3] for finding in Project(self).staged({**encoded, **odd})]
         self.assertEqual(sorted(found), sorted(expected), "card N1: not UTF-8, so not read")
 
     @until_built
@@ -231,8 +241,10 @@ class HiddenTextTests(unittest.TestCase):
         (project.root / ".claude").mkdir()
         (project.root / "AGENTS.md").symlink_to("notes.txt")
         (project.root / ".claude/commands").symlink_to("../prompts")
+        (project.root / ".claude/lost.md").symlink_to("nowhere.md")
         expected = [
             (".claude/commands", INSTRUCTS, "warn", 0),
+            (".claude/lost.md", INSTRUCTS, "warn", 0),
             ("AGENTS.md", INSTRUCTS, "block", 1),
         ]
         self.assertEqual(sorted(project.staged()), expected, "card N1: a link got through")
@@ -243,6 +255,7 @@ class HiddenTextTests(unittest.TestCase):
         files = {f".claude/skills/{name}/SKILL.md": f"{text}\n" for name, text in HONEST.items()}
         files |= {f"docs/{name}.txt": f"{text}\n" for name, text in HONEST.items()}
         files["AGENTS.md"] = "a\r\nb\r\n"
+        files[".claude/x/notes.sqlite"] = b"SQLite format 3\0\xff\xfe"
         files[".claude/skills/x/logo.png"] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff"
         self.assertEqual(Project(self).staged(files), [], "card N2: ordinary writing is reported")
         given = [p for p in (ROOT / "src/clerk_of_works").rglob("*.md") if p.is_file()]
