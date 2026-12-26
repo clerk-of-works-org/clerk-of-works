@@ -46,7 +46,7 @@ jobs:
     # Starting a process is slow there, so five machines share the tests.
     name: windows (${{ matrix.shard }})
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
