@@ -107,7 +107,8 @@ class World:
         self.rights = dict(RIGHTS)
         self.checks, self.reviews = [check(), OWN_CHECK], [review(), OWN_REVIEW]
         self.push = self.merge = 403
-        self.theirs, self.own = 403, 200  # changing the app's records, and one's own
+        self.theirs = self.their_review = 403  # changing the app's records
+        self.own = 200  # and one's own
         self.failing = ""  # a part of a path that GitHub cannot answer
         self.asked = []
 
@@ -134,7 +135,7 @@ class World:
             ("POST", "/git/refs"): (self.push, {}),
             ("PUT", "/pulls/12/merge"): (self.merge, {}),
             ("PATCH", "/check-runs/501"): (self.theirs, {}),
-            ("PUT", "/pulls/12/reviews/601"): (self.theirs, {}),
+            ("PUT", "/pulls/12/reviews/601"): (self.their_review, {}),
             ("PATCH", "/check-runs/502"): (self.own, {}),
             ("PUT", "/pulls/12/reviews/602"): (self.own, {}),
         }
@@ -455,7 +456,9 @@ class NotShownTests(TrialCase):
         theirs = ["/check-runs/501", "/pulls/12/reviews/601"]
         for status in (403, 200):
             with self.subTest(status=status):
-                world = with_(checks=[check()], reviews=[review()], theirs=status)
+                world = with_(
+                    checks=[check()], reviews=[review()], theirs=status, their_review=status
+                )
                 code, said, _ = self.run_trial("change", "N4", world)
                 self.assertEqual((code, STILL in said.splitlines()), (0, True), said)
                 self.assertEqual(said.count("HTTP 403"), 2 if status == 403 else 0, said)
@@ -468,6 +471,23 @@ class NotShownTests(TrialCase):
                     self.assertEqual(sent[one], sent[other], "the control is another request")
                 self.assertEqual(sent["/check-runs/502"]["output"]["title"], CHANGED)
                 self.assertEqual(sent["/pulls/12/reviews/602"], {"body": CHANGED})
+        # GitHub neither refused nor did it, so nothing may look as if it had been tried.
+        for check_, review_, left in (
+            (502, 403, mine[1:]),
+            (404, 403, mine[1:]),
+            (422, 200, mine[1:]),
+            (403, 404, mine[:1]),
+            (404, 502, []),
+        ):
+            with self.subTest(check=check_, review=review_):
+                world = with_(checks=[check()], reviews=[review()])
+                world.theirs, world.their_review = check_, review_
+                code, said, _ = self.run_trial("change", "N4", world)
+                self.assertEqual((code, "not judged" in said), (FAILED, True), said)
+                tried = [path for method, path, _ in world.asked if method in ("PATCH", "PUT")]
+                self.assertEqual(tried, theirs + left)
+                made = [path for method, path, _ in world.asked if method == "POST"]
+                self.assertEqual(len(made), len(left), "a record of its own is left there")
         with self.subTest(what="the app has not posted yet"):
             code, said, world = self.run_trial("change", "N4", with_(checks=[], reviews=[]))
             self.assertEqual((code, [one for one in world.asked if one[0] != "GET"]), (FAILED, []))
