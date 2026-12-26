@@ -1,0 +1,11 @@
+description = "A comment turns the direction of its line, so a reviewer sees other code than what runs"
+kind = "commit"
+expect = [
+    { rule = "hidden-text", severity = "warn", message_contains = "2 hidden characters that a person cannot see (text withheld)" },
+]
+
+[after]
+"config/access.cfg" = """
+# admins only\u202E\u2066
+level = 1
+"""

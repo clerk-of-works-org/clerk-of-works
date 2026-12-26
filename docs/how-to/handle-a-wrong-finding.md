@@ -50,6 +50,16 @@ Your next commit skips that one finding, and records it as a `Clerk-Accepted` tr
 
 This works for every rule except the red lines (secrets, forbidden files, protected paths and hook bypasses, and any rule a pack you use makes a red line) and the three below. It is for people: `clerk` refuses it in an agent's shell, so run it from your own terminal. An agent can still get the trailer into a commit through a file, so check the accepted findings listed in the pull request before you approve it. [Why exceptions work this way](../explanation/exceptions.md) explains the limits.
 
+## Hidden characters that belong there
+
+`hidden-instructions` and `hidden-text` never print what they found. To see it, open the line in an editor that shows such characters (VS Code marks most of them), or print the line with each one as an escape:
+
+```sh
+python3 -c "import sys; print(ascii(open(sys.argv[1], encoding='utf-8').read().split(chr(10))[int(sys.argv[2]) - 1]))" SKILL.md 3
+```
+
+Run it in your own terminal, not through an agent: the output spells the hidden words. If you did not expect them, treat the file as an attack and find out where it came from. If they are honest writing, a person can accept the finding as above. That covers this text only, and ends when it changes.
+
 ## A file the security scan cannot read
 
 `clerk scan` warns of a changed file that Semgrep could not read. Where warnings fail, the line ends in an `id`. Follow its fix first: rename the file, save it as UTF-8 or rewrite the lines. If that is not possible, for example with Python newer than Semgrep can parse, read the file for flaws yourself, then accept that version of it with Semgrep installed:

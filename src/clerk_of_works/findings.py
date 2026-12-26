@@ -64,10 +64,27 @@ URL_RUN, URL_START = r"[a-z0-9+.-]", r"\b[a-z]"
 _URL_USER = OncePerStretch(r"\b([a-z][a-z0-9+.-]*://)[^/\s?#'\"<>]*@", URL_RUN, URL_START, re.I)
 
 
+# What shows as nothing, for use inside a pattern's [...]: all of Unicode's property
+# Default_Ignorable_Code_Point, unassigned places too, and the marks for notes between lines.
+# Not from unicodedata, whose answers change with the version of Python.
+HIDDEN = (
+    r"\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+    r"\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3"
+    r"\U0001d173-\U0001d17a\U000e0000-\U000e0fff"
+)
+_HIDDEN_RUN = re.compile(f"[{HIDDEN}]+")
+
+
+def unhidden(text: str) -> str:
+    """Text with each run of characters that no person sees as a count, so that what Clerk
+    prints never carries them to an agent. Their code points would spell the words too."""
+    return _HIDDEN_RUN.sub(lambda run: f"[{len(run[0])} hidden]", text)
+
+
 def _printable(text: str) -> str:
     """A carriage return, line break or escape sequence in a change's own text must
     not overwrite or conceal the line where it is read."""
-    return "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in text)
+    return "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in unhidden(text))
 
 
 def shown(text: str) -> str:
@@ -86,7 +103,8 @@ def mask(text: str) -> str:
 
 
 def _masked(finding: Finding) -> Finding:
-    return replace(finding, message=mask(finding.message), fix=mask(finding.fix))
+    message, fix = (unhidden(mask(text)) for text in (finding.message, finding.fix))
+    return replace(finding, message=message, fix=fix)
 
 
 @dataclass(frozen=True)
@@ -191,7 +209,7 @@ def render_summary(findings: list[Finding], checks_run: int, top: int = 3) -> st
         for item in items:
             files[item.path or "(change)"] = files.get(item.path or "(change)", 0) + 1
         worst = sorted(files.items(), key=lambda kv: -kv[1])[:top]
-        where = ", ".join(f"{path} ({n})" for path, n in worst)
+        where = ", ".join(f"{_printable(path)} ({n})" for path, n in worst)
         lines.append(f"[{items[0].severity}] {rule}: {len(items)} findings, most in {where}")
     lines.extend(f.render() for f in in_full)
     lines.append(f"clerk: {_counts(findings)} (summary view)")

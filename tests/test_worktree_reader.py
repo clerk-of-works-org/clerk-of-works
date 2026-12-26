@@ -151,6 +151,7 @@ class NothingLostTests(ReaderTestCase):
             (self.repo.root / rel).parent.mkdir(exist_ok=True)
             (self.repo.root / rel).write_bytes(data)
         want = [("binary-text", "nul.sh"), ("forbidden-files", "cert.pfx")]
+        want += [("hidden-text", "latin.cfg")]
         want += [("secrets", rel) for rel in files if rel != "cert.pfx"]
         self.assertEqual(self.folder(), sorted(want))
 
