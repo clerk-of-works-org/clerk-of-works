@@ -35,8 +35,8 @@ Merge: Ryan
 
 ## For the engineer
 ```loop-build
-engineer: anthropic/claude-opus-5-6
-reviewer: anthropic/claude-fable-5-2
+engineer: settings
+reviewer: settings
 size: warn 350, block 450
 first-line: Refs #199 (step 2)
 files: src/clerk_of_works/hooks.py, src/clerk_of_works/shell.py, src/clerk_of_works/outcome.py, src/clerk_of_works/rules.py, src/clerk_of_works/session.py, src/clerk_of_works/checks/files.py, README.md, SECURITY.md, docs/explanation/runtime-guards.md, docs/explanation/product-principles.md, docs/explanation/how-it-works.md, docs/explanation/exceptions.md, docs/explanation/design-principles.md, docs/explanation/architecture.md, docs/how-to/pilot-the-clerk.md, docs/how-to/add-an-eval-case.md, docs/reference/checks.md, docs/reference/code-map.md, docs/tutorials/try-it-in-10-minutes.md, changelog.d/199.changed.md, evals/cases/, tests/test_card_199.py, tests/test_card_335.py, tests/test_caught.py, tests/test_config_problems.py, tests/test_hardening.py, tests/test_hook_input.py, tests/test_hooks.py, tests/test_people_only.py, tests/test_protected_defaults.py, tests/test_review_fixes.py, tests/test_team.py, .clerk/state/199/
