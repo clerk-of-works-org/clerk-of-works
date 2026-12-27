@@ -138,6 +138,8 @@
 !/tools/loop/roles.toml
 !/tools/loop/challenger.md
 !/tools/loop/loop-watch.yml
+!/tools/loop/self-review.md
+!/tools/loop/settings.md
 !/tools/loop/start.toml
 !/tools/loop/tokens.toml
 !/tools/loop_guard/

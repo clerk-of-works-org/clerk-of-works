@@ -89,7 +89,7 @@ You are a new session with an old brief link. Do steps 1 to 3, then read the pul
    - The first line prints `<pr-folder>`. Every command you run there is written `(cd <pr-folder> && …)`, so that you stay in your own checkout. If set-up fails because of the pull request, that is a blocking finding.
    - Never commit, push or install hooks there, as `<set-up>` may: the folder shares git's hooks, and a commit there runs the pull request's launcher.
    - A new round gets a new folder. Remove the old one with `git worktree remove --force <pr-folder>`, and the last one when the loop ends, however it ends.
-   - Check the claims, don't trust them. Run these, then `compare`, and only then experiment. Each goes in its own call, one after the other. `coverage` can take longer than a call in the foreground may last: run it in the background, with the tool timeout set to 7200000 ms, and do nothing else until it has ended. Run the others in the foreground, with 600000 ms. Each step has its own time limit (`--help` lists them), and one that runs out of time is never a pass. If one fails or runs out of time, run it once more, then report it.
+   - Check the claims, don't trust them. Run the steps that `python3 -m tools.loop.evidence steps` names in `<folder>`, the project's own too, but not `mutation`, `size` or `catches`. Then run `compare`, and only then experiment. The commands below show how, and a step that is not named is left out. Each goes in its own call, one after the other. `test` and `coverage` can take longer than a call in the foreground may last: run each in the background, with the tool timeout set to 7200000 ms, and do nothing else until it has ended. Run the others in the foreground, with 600000 ms. Each step has its own time limit (`--help` lists them), and one that runs out of time is never a pass. If one fails or runs out of time, run it once more, then report it.
 
    ```sh
    (cd <folder> && python3 -m tools.loop.evidence lint --checkout <pr-folder>)
@@ -99,7 +99,7 @@ You are a new session with an old brief link. Do steps 1 to 3, then read the pul
    (cd <folder> && python3 -m tools.loop.evidence base --checkout <pr-folder>)
    ```
 
-     `coverage` runs the tests, and `base` runs the new ones on main's code. Then compare the block with what you measured. If the repository name is refused, add `--repo <other-repository>`.
+     `coverage` runs the tests, or `test` where that is a step, and `base` runs the new ones on main's code. Then compare the block with what you measured. If the repository name is refused, add `--repo <other-repository>`.
 
      ```sh
      (cd <folder> && python3 -m tools.loop.evidence compare --checkout <pr-folder> --pull <pr>)
