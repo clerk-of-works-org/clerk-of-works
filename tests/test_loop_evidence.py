@@ -664,6 +664,12 @@ class TokensTest(unittest.TestCase):
             ("answers=1 input=0", "answers=0 input=0"),
             ("answers=1 input=0", f"answers={10**15} input=0"),
             ("answers=1 input=0", "answers=1  input=0"),
+            (
+                "output=1\n",
+                "output=1\nline-3: anthropic/claude-opus-5-6 prompt=272001-up speed=fast "
+                "tier=standard place=global answers=1 input=0 cache-write-5m=0 cache-write-1h=0 "
+                "cache-write-unknown=0 cache-read=0 output=0\n",
+            ),
             ("answers=1 input=0", "answers=1 words=0"),
             ("cache-read=150000 output=1\n", "cache-read=150000\n"),
             (second, "line-2:"),
@@ -676,6 +682,63 @@ class TokensTest(unittest.TestCase):
                 found = tokens.parse(good.replace(old, new), 5, listed, readers)
                 self.assertEqual((found.lines, found.about), ({}, {}))
                 self.assertEqual(found.models, {listed[0]: (1, 20, 150_300, 5)})
+
+        block = good[good.index("\n\n```loop-tokens-detail") :]
+        found = tokens.parse(good + block, 5, listed, readers)
+        self.assertEqual(found.lines, {}, "two second blocks, both good")
+
+    def lines(self):
+        """The lines of the second block of the record on the issue: speed, answers and input."""
+        found = r"speed=(\S+) .*answers=(\S+) input=(\d+) "
+        return re.findall(found, self.hub.on(5)[0].partition("loop-tokens-detail")[2])
+
+    def fast(self, name, numbers, speed="fast"):
+        line = self.answer(name, numbers)
+        line["message"]["usage"]["speed"] = speed
+        return line
+
+    def test_a_detail_outlives_two_smaller_counts(self):
+        for speed, shown in (("fast", "fast"), ("a new word", "other")):
+            with self.subTest(speed):
+                self.hub.comments.clear()
+                self.session(self.fast("m1", (100, 0, 0, 0), speed))
+                self.call()
+                # The second count leaves a line with no detail, which the third must read.
+                self.session(self.fast("m2", (2, 0, 0, 50), "standard"))
+                self.call()
+                wanted = [(shown, "1", "100"), ("not-recorded", "not-recorded", "0")]
+                self.assertEqual(self.lines(), wanted)
+                self.session(self.fast("m3", (1, 0, 0, 1), "standard"))
+                self.call()
+                self.assertEqual(self.lines(), wanted)
+
+    def test_more_answers_do_not_make_a_count_hold_more(self):
+        self.session(*(self.fast(f"m{n}", (1, 0, 0, 0)) for n in range(5)))
+        self.call()
+        self.session(self.fast("m9", (6, 0, 0, 0), "standard"))
+        self.call()
+        self.assertEqual(self.lines(), [("standard", "1", "6")])
+
+    def test_a_first_count_with_no_numbers_loses_no_later_detail(self):
+        self.session()
+        self.call()
+        self.assertNotIn("loop-tokens-detail", self.hub.on(5)[0])
+        self.session(self.fast("m1", (7, 0, 0, 1)))
+        self.call()
+        self.assertEqual(self.lines(), [("fast", "1", "7")])
+
+    def test_a_split_that_holds_more_than_the_write_is_not_used(self):
+        names = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+        for split in ((20, 20), (True, 0)):
+            with self.subTest(split=split):
+                self.hub.comments.clear()
+                line = self.answer(numbers=(1, max(split), 0, 1))
+                line["message"]["usage"]["cache_creation_input_tokens"] = int(max(split))
+                line["message"]["usage"]["cache_creation"] = dict(zip(names, split, strict=True))
+                self.session(line)
+                self.call()
+                wanted = f"5m=0 cache-write-1h=0 cache-write-unknown={int(max(split))} "
+                self.assertIn(wanted, self.hub.on(5)[0])
 
     def test_bands_that_cannot_be_used_stop_the_count(self):
         self.session(self.answer())

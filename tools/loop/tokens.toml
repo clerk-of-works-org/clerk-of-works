@@ -14,7 +14,7 @@ models = [
 ]
 
 # Where requests are cut by size, in tokens of one prompt: some models charge more for a longer one.
-# An edge belongs to the band below it. A new edge changes no record that is already written.
+# An edge belongs to the band below it. A new edge changes only later counts.
 bands = [100_000, 200_000, 272_000]
 
 # One module of tools/loop for each agent tool whose sessions can be counted. The first that says

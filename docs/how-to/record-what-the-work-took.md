@@ -45,7 +45,7 @@ To work out a cost, take one line at a time. Look up the rates for its model, pr
 What the record lacks:
 
 - **Web searches,** which are charged apart: the session's files count none.
-- **An exact price for whatever reads `not-recorded`, `unknown` or `other`.** That is a record from before this block, a count whose files were lost, a setting the reader does not know, a session that names two providers, or a cache write whose length was not said.
+- **An exact price for whatever reads `not-recorded`, `unknown` or `other`.** Among them are a record from before this block, a count whose files were lost, an answer that took more than one request, a setting that the files leave out or the reader does not know, a cache write whose length was not said, and a session that names no provider, or more than one.
 - **The name of a model that is not on the list** in `tools/loop/tokens.toml`. It is shown as `unknown-model`.
 - **A sub-agent's own provider.** Its files name none, so it gets its session's.
 - **A price limit between two bands.** The bands are in `tools/loop/tokens.toml`. A new one changes only later counts.
