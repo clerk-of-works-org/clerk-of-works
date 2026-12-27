@@ -7,11 +7,13 @@ python3 -m tools.loop.project --checkout <path>
 """
 
 import argparse
+import json
 import re
 import shlex
 import subprocess
 import sys
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 from tools.loop import wait
@@ -21,6 +23,10 @@ FILE = "loop/project.toml"
 GATES, GUARD, CHECK = "loop/gates.toml", "loop_guard/config.toml", "main_check/config.toml"
 COMMANDS = ("install", "clerk", "set-up", "review-set-up")  # those a session is told
 NO = 4
+NONE = "none"  # what the settings say of a step that the project does not have
+UNITTEST, OWN = "unittest", "own"
+# A project's own step may have neither the name of a step of the loop's nor of a call.
+TAKEN = ("test", "base", "mutation", "size", "catches", "steps", "text", "carry", "compare")
 
 
 class Missing(wait.ReadError):
@@ -47,11 +53,21 @@ def _text(file: str, key: str, table: str = "") -> str:
     return value
 
 
-def _names(file: str, key: str, may_be_empty: bool = False) -> list[str]:
-    value = _load(file).get(key)
+def _names(file: str, key: str, may_be_empty: bool = False, table: str = "") -> list[str]:
+    value = (_load(file)[table] if table else _load(file)).get(key)
     if not isinstance(value, list) or not all(map(_is_text, value)) or not (value or may_be_empty):
         raise Missing(f"`{key}` in tools/{file} is missing, or is not a list of names")
     return value
+
+
+def _command(key: str, words: str) -> str:
+    """The same words, if a shell could split them."""
+    try:
+        if any(shlex.split(words)):
+            return words
+    except ValueError:
+        pass
+    raise Missing(f"`{key}` in tools/{FILE} cannot be split into words")
 
 
 def repository(given: str | None = None) -> str:
@@ -68,13 +84,84 @@ def owner_name() -> str:
 
 
 def task() -> str:
-    """The words that come before a step's name, as a shell would split them."""
-    words = _text(FILE, "task", "commands")
+    """The words that `{task}` stands for in a step, as a shell would split them."""
+    return _command("task", _text(FILE, "task", "commands"))
+
+
+@dataclass(frozen=True)
+class Checks:
+    """How the project is checked: the tables `[steps]` and `[tests]`."""
+
+    steps: dict[str, str]  # the command of each, with `{task}` filled in, or NONE
+    own: bool  # the project's own test runner, which the loop does not know
+    files: list[str]  # path patterns, as the next two: the test files
+    beside: list[str]  # what goes with them to the merge base
+    uncounted: list[str]
+    code: list[str]  # folders in which no ignored file may stand
+    measured_with: str  # all that these tables say: a result kept under other words is void
+    all: str = ""  # this and the next two only with a runner of its own
+    count: str = ""
+    some: str = ""
+
+    def names(self) -> list[str]:
+        """Every step that the settings speak of, in the order they run, left out or not."""
+        first = ["test"] if self.own else []
+        return [*first, *self.steps, "base", "mutation", "size", "catches"]
+
+    def leaves_out(self, name: str) -> bool:
+        if name in ("base", "mutation"):
+            return self.some == NONE
+        return self.steps.get(name) == NONE
+
+
+def checks() -> Checks:
+    """The two tables, or the first key in them that cannot be used."""
+    steps = _steps()
+    runner = _text(FILE, "runner", "tests")
+    if runner not in (UNITTEST, OWN):
+        raise Missing(f"`runner` in tools/{FILE} is neither `{UNITTEST}` nor `{OWN}`")
+    if runner == UNITTEST and steps["coverage"] == NONE:
+        raise Missing(
+            f"`coverage` in tools/{FILE} is `{NONE}`, but with `{UNITTEST}` it runs the tests"
+        )
+    keys = ("files", "beside", "uncounted", "code")
+    paths = {key: _names(FILE, key, table="tests") for key in keys}
+    said = json.dumps([list(steps.items()), _load(FILE)["tests"]], default=str)
+    own = _own_runner() if runner == OWN else {}
+    return Checks(steps=steps, own=runner == OWN, measured_with=said, **paths, **own)
+
+
+def _steps() -> dict[str, str]:
+    held = _load(FILE).get("steps")
+    steps = {}
+    # Those that must stand there go first: a forgotten line is never read as a choice.
+    for name in ("lint", "check-branch", "coverage", *(held if isinstance(held, dict) else ())):
+        words = _text(FILE, name, "steps")
+        if name in TAKEN or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+            raise Missing(f"`{name}` in tools/{FILE} is no name for a step of the project's own")
+        steps[name] = _command(
+            name, words.replace("{task}", task()) if "{task}" in words else words
+        )
+    if steps["check-branch"] == NONE:
+        raise Missing(
+            f"`check-branch` in tools/{FILE} is `{NONE}`, but Clerk runs in every project"
+        )
+    return {name: steps[name] for name in held}
+
+
+def _own_runner() -> dict[str, str]:
+    found = {key: _text(FILE, key, "tests") for key in ("all", "count", "some")}
+    for key in ("all", "some"):
+        _command(key, found[key])
+    if found["all"] == NONE:
+        raise Missing(f"`all` in tools/{FILE} is `{NONE}`, but every project has tests to run")
     try:
-        shlex.split(words)
-    except ValueError:
-        raise Missing(f"`task` in tools/{FILE} cannot be split into words") from None
-    return words
+        groups = re.compile(found["count"], re.MULTILINE).groups
+    except (re.error, OverflowError, RecursionError):
+        groups = 0
+    if groups != 1:
+        raise Missing(f"`count` in tools/{FILE} is not a pattern with exactly one group")
+    return found
 
 
 def _origin(checkout: Path) -> str:
@@ -94,7 +181,9 @@ def look(checkout: Path) -> tuple[dict[str, str], list[str]]:
     """What each place in the standing files stands for, and every reason not to go on."""
     owner, name, ours = _text(GATES, "owner"), owner_name(), repository()
     commands = {key: _text(FILE, key, "commands") for key in COMMANDS}
-    task()
+    if "task" in _load(FILE)["commands"]:
+        task()  # it may be missing if no step uses it, but not broken
+    checks()
     agents, trusted = _names(GUARD, "agent_authors"), _names(GUARD, "trusted_authors")
     former = _names(GUARD, "former_repositories", may_be_empty=True)
     # A project may run without main-check.

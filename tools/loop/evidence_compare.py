@@ -10,10 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tools.loop import evidence_carry as carrying
-from tools.loop import wait
+from tools.loop import project, wait
 from tools.loop_guard import rules
 
-GATES = ("test", "lint", "check-branch", "evals", "coverage")
 HELP = (
     "Say which fields of a pull request's block still match what the steps measured here. Run "
     "no step. A match means the author's numbers were measured again on this machine only if "
@@ -34,6 +33,10 @@ Verdict = tuple[str, bool]  # what to say about a field, and whether the call ma
 SHOWN = "matches: only main was added since; the result itself was not measured here"
 MATCHES: Verdict = ("matches", True)
 UNREADABLE: Verdict = ("unreadable", False)
+LEFT_OUT: Verdict = (
+    f"DIFFERENT: the project has no such step, so only {project.NONE} is true",
+    False,
+)
 
 
 class Refused(Exception):
@@ -47,10 +50,14 @@ class Measured:
     root: Path
     commit: str
     base: str
-    gates: dict[str, str]  # as `text` would write them
+    gates: dict[str, str]  # each that the project has or leaves out, as `text` would write them
     fails_on_main: str  # empty if not measured
     carried: str  # as `text` would write it, empty if nothing was carried
     said: dict[str, str]  # each step's result, and why
+
+    def why(self, gate: str) -> str:
+        """The result behind a gate. Without a `test` step, the coverage run gives that one."""
+        return _plain(self.said[gate if gate in self.said else "coverage"])
 
 
 def compare(reader: wait.Reader, pull: str, here: Measured) -> tuple[str, bool]:
@@ -123,10 +130,13 @@ def _base(said: str, base: str) -> Verdict:
 
 def _gates(line: str, here: Measured, reader: wait.Reader) -> dict[str, Verdict]:
     words = [word.partition("=") for word in line.split()]
-    known = all(name in GATES and equals for name, equals, _ in words)
+    known = all(name in here.gates and equals for name, equals, _ in words)
     verdicts = {}
-    for gate in GATES:
+    for gate, measured in here.gates.items():
         values = [value for name, _, value in words if name == gate]
+        if measured == project.NONE:
+            verdicts[gate] = MATCHES if known and values == [project.NONE] else LEFT_OUT
+            continue
         readable = known and len(values) == 1 and values[0] in ("pass", "fail", carrying.CI)
         verdicts[gate] = _gate(gate, values[0], here) if readable else UNREADABLE
         if readable and values[0] == carrying.CI:
@@ -139,7 +149,7 @@ def _left_to_ci(gate: str, here: Measured, reader: wait.Reader) -> Verdict:
     checks = carrying.settings().ci.get(gate)
     if not checks:
         return UNREADABLE
-    why = _plain(here.said["coverage" if gate == "test" else gate])
+    why = here.why(gate)
     if here.gates[gate] == "pass":
         return MATCHES
     if why.startswith(("FAIL", "interrupted")):
@@ -183,9 +193,7 @@ def _carried(block: rules.Fields, here: Measured) -> dict[str, Verdict]:
 
 
 def _gate(gate: str, said: str, here: Measured) -> Verdict:
-    measured = here.gates[gate]
-    # The test result comes from the coverage run.
-    why = _plain(here.said["coverage" if gate == "test" else gate])
+    measured, why = here.gates[gate], here.why(gate)
     if measured not in ("pass", "fail", carrying.CI):
         return f"not measured: {why}", False
     if said != measured:
@@ -211,6 +219,8 @@ def _count(text: str) -> tuple[str, ...] | None:
 
 
 def _fails_on_main(said: str, here: Measured) -> Verdict:
+    if here.fails_on_main == project.NONE:
+        return MATCHES if said == project.NONE else LEFT_OUT
     block, measured = _count(said), _count(here.fails_on_main)
     if block is None:
         return UNREADABLE
