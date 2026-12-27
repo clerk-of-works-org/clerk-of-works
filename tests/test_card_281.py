@@ -128,7 +128,6 @@ WAYS = (
     "~~~",
 )
 OURS = ("main-check", "tools/", "ryxn", "ryan", "how-this-repository-builds-itself")
-until_built = unittest.expectedFailure
 
 
 def read(name: str) -> str:
@@ -188,7 +187,6 @@ class TestCard(unittest.TestCase):
     def clerk(self, repo: TempRepo, *words: str, **more: object) -> tuple[int, str]:
         return run(repo, sys.executable, "-m", "clerk_of_works", *words, **more)
 
-    @until_built
     def test_n1_every_statement_says_how_it_is_known(self):
         page = read(PAGE)
         self.assertTrue(page, "N1: there is no page")
@@ -288,7 +286,6 @@ class TestCard(unittest.TestCase):
                 )
                 self.assertEqual(code, answer, said)
 
-    @until_built
     def test_n2_no_way_round_a_check_is_given(self):
         page = read(PAGE).lower()
         self.assertTrue(page, "N2: there is no page")
@@ -298,7 +295,6 @@ class TestCard(unittest.TestCase):
         spans = {span.strip() for span in re.findall(r"`([^`]+)`", page)}
         self.assertLessEqual(spans, CODE, "N2: the page names a command, file or setting")
 
-    @until_built
     def test_n3_the_same_limit_stands_in_all_three(self):
         page, readme, policy = read(PAGE), read("README.md"), read("SECURITY.md")
         for name, text in (
@@ -318,14 +314,12 @@ class TestCard(unittest.TestCase):
         )
         self.assertIn(f"({PAGE}", policy, "N3: SECURITY.md does not link to the page")
 
-    @until_built
     def test_n4_the_old_sentences_are_gone(self):
         for name, sentences in OLD.items():
             for sentence in sentences:
                 with self.subTest(name=name, sentence=sentence):
                     self.assertNotIn(sentence.lower(), flat(read(name)).lower(), f"N4: {name}")
 
-    @until_built
     def test_decision_1_the_other_pages_agree(self):
         for name, sentences in OLD_ELSEWHERE.items():
             for sentence in sentences:
@@ -333,7 +327,6 @@ class TestCard(unittest.TestCase):
                     text = flat(read(name)).lower()
                     self.assertNotIn(sentence.lower(), text, f"decision 1: {name}")
 
-    @until_built
     def test_the_page_is_short_found_and_for_adopters(self):
         page = read(PAGE)
         self.assertEqual(
