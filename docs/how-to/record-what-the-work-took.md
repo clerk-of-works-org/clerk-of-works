@@ -32,6 +32,24 @@ Put in the pull request how many agent sessions it took, and the tokens or cost 
 
 In this repository's own build loop, the agents don't type the tokens. Each session counts itself with `python3 -m tools.loop.tokens`, and one comment on the pull request shows a table with a row for each phase and model: plan, plan review, build and build review. Input, cache writes, cache reads and output stay apart, because most tokens are cache reads, which cost far less than the others. A phase that was not counted says `not recorded`, and a count with a gap says `part not recorded`. The numbers are each agent's own report, not a bill. Each session's own count is in a comment on the issue.
 
+That comment holds enough to work a cost out later, with any provider's published rates. No price is kept or shown, because prices change and a subscription is not billed that way. Its second block, `loop-tokens-detail`, first says what each count includes, then has one line for each different set of:
+
+- **Provider and model,** such as `anthropic/claude-opus-5-6`.
+- **`prompt`:** the size of one request, in bands, because some models charge more for a long one. Everything sent counts, also what came from the cache.
+- **`speed`, `tier` and `place`:** fast mode, the service tier and where the model ran.
+
+Each line gives the number of `answers` and six counts: `input`, cache writes that last five minutes (`cache-write-5m`), an hour (`cache-write-1h`) or an unknown time (`cache-write-unknown`), `cache-read` and `output`. No token is in two of them, and for each model the lines add up to the first block.
+
+To work out a cost, take one line at a time. Look up the rates for its model, provider, prompt size and settings, multiply each count by its own rate, and add up the lines.
+
+What the record lacks:
+
+- **Web searches,** which are charged apart: the session's files count none.
+- **An exact price for whatever reads `not-recorded`, `unknown` or `other`.** That is a record from before this block, a count whose files were lost, a setting the reader does not know, a session that names two providers, or a cache write whose length was not said.
+- **The name of a model that is not on the list** in `tools/loop/tokens.toml`. It is shown as `unknown-model`.
+- **A sub-agent's own provider.** Its files name none, so it gets its session's.
+- **A price limit between two bands.** The bands are in `tools/loop/tokens.toml`. A new one changes only later counts.
+
 ## Record what the clerk caught before CI
 
 CI keeps its own record, but blocks and warnings raised earlier, while the agent works, at commit and at push, would otherwise be lost. The clerk appends one line for each to `.clerk/local/caught.jsonl`: the rule, severity, file and line, layer, time and active task. The layer says where the clerk raised it:

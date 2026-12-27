@@ -13,6 +13,10 @@ models = [
   "claude-sonnet-5-6",
 ]
 
+# Where requests are cut by size, in tokens of one prompt: some models charge more for a longer one.
+# An edge belongs to the band below it. A new edge changes no record that is already written.
+bands = [100_000, 200_000, 272_000]
+
 # One module of tools/loop for each agent tool whose sessions can be counted. The first that says
 # the session is its own is used.
 readers = ["tokens_claude_code"]

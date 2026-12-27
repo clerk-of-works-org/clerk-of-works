@@ -2,8 +2,11 @@
 
 A session can only count itself. It keeps its count in one comment on the issue, and the table on
 the pull request is put together from the counts of every session. Only numbers, times, readable
-model names and a scrambled session id are ever shown. It always exits 0, so that a failed count
-never stops a loop. The card says what each part means: work/372/card.md.
+model names, words of ours and a scrambled session id are ever shown. It always exits 0, so that a
+failed count never stops a loop.
+
+Two cards say what each part means: d019eac:work/372/card.md the count, the record's first block
+and the table, and work/372/card.md on main its second block, which holds what a cost depends on.
 Run it with: python3 -m tools.loop.tokens --help
 """
 
@@ -11,6 +14,7 @@ import argparse
 import hashlib
 import importlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -20,6 +24,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import ModuleType
 
 from tools.loop import cli, project, wait
 from tools.loop_guard import guard, roles, rules
@@ -27,6 +32,9 @@ from tools.loop_guard import guard, roles, rules
 RECORD, TABLE = "<!-- loop-tokens -->", "<!-- loop-tokens-table -->"
 PHASES = ("plan", "plan-review", "build", "build-review")
 KINDS = ("input", "cache-write", "cache-read", "output")
+SPLIT = ("input", "cache-write-5m", "cache-write-1h", "cache-write-unknown", "cache-read", "output")
+SETTINGS = ("speed", "tier", "place")
+DETAIL, UNSAID, OTHER = "loop-tokens-detail", "not-recorded", "other"
 UNKNOWN, MISSING, PART = "unknown-model", "not recorded", "part not recorded"
 NO_READ, NO_WRITE = "could not read GitHub", "could not write to GitHub"
 ABOUT_RECORD = "Tokens, self-reported: this session counted itself. It is not a bill."
@@ -39,6 +47,8 @@ HEADINGS = ("Phase", "Model", "Input", "Cache write", "Cache read", "Output", "A
 
 Numbers = tuple[int, ...]  # one for each of KINDS
 Models = dict[str, Numbers]
+# By model, provider, band and each of SETTINGS: how many answers, then one for each of SPLIT.
+Lines = dict[tuple[str, ...], Numbers]
 
 
 class Failed(Exception):
@@ -57,31 +67,70 @@ class Record:
     as_of: datetime
     complete: str  # yes, part, or none when there are no numbers
     models: Models = field(default_factory=dict)
+    lines: Lines = field(default_factory=dict)  # never more than the models' numbers
+    about: dict[str, str] = field(default_factory=dict)  # the reader's own words, with any lines
+
+
+def _readers(settings: dict) -> list[ModuleType]:
+    return [importlib.import_module(f"tools.loop.{name}") for name in settings["readers"]]
 
 
 def count(settings: dict, options: argparse.Namespace, now: datetime) -> tuple[Record, str]:
     """This session's own count, and why it has no numbers, if it has none."""
     empty = Record(options.issue, options.pull, options.phase, "none", None, now, "none")
-    for name in settings["readers"]:
-        found = importlib.import_module(f"tools.loop.{name}").read(os.environ)
+    for reader in _readers(settings):
+        found = reader.read(os.environ)
         if found is not None:
             break
     else:
         return empty, "no session"
-    session, answers, whole = found
+    session, answers, whole, provider = found
     empty = replace(empty, session=hashlib.sha256(session.encode()).hexdigest()[:12])
     if not answers:
         return empty, "no numbers"
     listed = {key: name for name in settings["models"] if (key := rules.model_of(name))}
     listed = _chosen() | listed  # the list's own spelling wins
     models: Models = {}
-    for model, _, numbers in answers:
+    lines: Lines = {}
+    provider = _word(provider, reader.PROVIDERS)
+    for model, _, numbers, lasts, several, said in answers:
         # A name is text from the session's files: only the list's own spelling is used.
         short = isinstance(model, str) and len(model) <= 100
         name = listed.get(rules.model_of(model), UNKNOWN) if short else UNKNOWN
         _join(models, {name: numbers}, int.__add__)
-    start = min(at for _, at, _ in answers)
-    return replace(empty, start=start, complete="yes" if whole else "part", models=models), ""
+        size = UNSAID if several else _band(sum(numbers[:3]), settings["bands"])
+        words = map(_word, said, (reader.WORDS[setting] for setting in SETTINGS))
+        new, written, cached, output = numbers
+        split = (*lasts, 0) if sum(lasts) == written else (0, 0, written)
+        line = {(name, provider, size, *words): (1, new, *split, cached, output)}
+        _join(lines, line, int.__add__)
+    start = min(answer[1] for answer in answers)
+    counted = replace(empty, start=start, models=models, lines=lines, about=reader.ABOUT)
+    return replace(counted, complete="yes" if whole else "part"), ""
+
+
+def _word(said: object, known: Iterable[str]) -> str:
+    """A word of ours for what a session's file says: never the file's own."""
+    if said is None:
+        return UNSAID
+    return _shown(said) if isinstance(said, str) and said in known else OTHER
+
+
+def _shown(word: str) -> str:
+    return word.replace("_", "-")
+
+
+def _band(size: int, edges: list[int]) -> str:
+    """The band that a request of this size is in. An edge belongs to the one below it."""
+    rising = edges and all(type(edge) is int for edge in edges) and edges == sorted({0, *edges})[1:]
+    if not rising:
+        raise Failed("the bands in the settings cannot be used")
+    low = 0
+    for edge in edges:
+        if size <= edge:
+            return f"{low}-{edge}"
+        low = edge + 1
+    return f"{low}-up"
 
 
 def _chosen() -> dict[str, str]:
@@ -95,9 +144,9 @@ def _chosen() -> dict[str, str]:
     }
 
 
-def _join(into: Models, more: Models, how: Callable[[int, int], int]) -> None:
+def _join(into: dict, more: dict, how: Callable[[int, int], int]) -> None:
     for name, numbers in more.items():
-        into[name] = tuple(map(how, into.get(name, (0,) * len(KINDS)), numbers))
+        into[name] = tuple(map(how, into.get(name, (0,) * len(numbers)), numbers))
 
 
 def merge(old: Record, new: Record) -> Record:
@@ -111,13 +160,28 @@ def merge(old: Record, new: Record) -> Record:
     fell = highest != new.models
     lost = fell or new.start > old.start or "part" in (old.complete, new.complete)
     highest.pop(UNKNOWN, None)  # it may be on the list by now, so the newer count's stands
+    lines: Lines = {}
+    for model in new.models | highest:
+        # Two counts' lines together could hold more than the totals, so one count's are taken.
+        one, other = (_of(model, record.lines) for record in (old, new))
+        lines |= one if model != UNKNOWN and _tokens(one) > _tokens(other) else other
     return replace(
         new,
         start=min(old.start, new.start),
         as_of=max(old.as_of, new.as_of),
         complete="part" if lost else "yes",
         models=new.models | highest,
+        lines=lines,
+        about=new.about or old.about,
     )
+
+
+def _of(model: str, lines: Lines) -> Lines:
+    return {key: numbers for key, numbers in lines.items() if key[0] == model}
+
+
+def _tokens(lines: Lines) -> int:
+    return sum(sum(numbers[1:]) for numbers in lines.values())
 
 
 def _stamp(at: datetime | None) -> str:
@@ -145,8 +209,96 @@ complete: {record.complete}
 {models}```"""
 
 
-def parse(body: str, issue: int, listed: list[str]) -> Record | None:
-    """The record in a comment, or None unless it is whole and in exactly the form of `block`."""
+def detail(record: Record) -> str:
+    """The second block, with the empty line before it, or nothing if there is no detail. Raises
+    ValueError if the lines hold more than the first block, or a band is in no form of ours."""
+    if not record.lines:
+        return ""
+
+    def place(line: tuple[tuple[str, ...], Numbers]) -> tuple:
+        (model, provider, band, *settings), _ = line
+        return model == UNKNOWN, model, provider, _edges(band), settings
+
+    lines = [(key, *numbers) for key, numbers in sorted(record.lines.items(), key=place)]
+    if any(key[0] not in record.models for key in record.lines):
+        raise ValueError("a model that the first block does not have")
+    for model, (new, written, cached, output) in _in_order(record.models):
+        held = {model: (0,) * (1 + len(SPLIT))}
+        for numbers in _of(model, record.lines).values():
+            _join(held, {model: numbers}, int.__add__)
+        _, new_held, *split, cached_held, output_held = held[model]
+        unsaid = written - sum(split)
+        left = (new - new_held, 0, 0, unsaid, cached - cached_held, output - output_held)
+        if min(left) < 0:
+            raise ValueError("more than the first block")
+        if any(left):
+            lines.append(((model, *(UNSAID,) * (2 + len(SETTINGS))), UNSAID, *left))
+    text = "".join(f"{key}: {said}\n" for key, said in record.about.items())
+    for number, ((model, provider, *words), *numbers) in enumerate(lines, 1):
+        names = ("prompt", *SETTINGS, "answers", *SPLIT)
+        given = zip(names, (*words, *numbers), strict=True)
+        shown = " ".join(f"{name}={value}" for name, value in given)
+        text += f"line-{number}: {provider}/{model} {shown}\n"
+    return f"\n\n```{DETAIL}\n{text}```"
+
+
+def _edges(band: str) -> tuple[float, float]:
+    """Where a band starts and ends, to put it in order. One that is not recorded comes last."""
+    if band == UNSAID:
+        return math.inf, math.inf
+    low, _, high = band.partition("-")
+    edges = int(low), math.inf if high == "up" else int(high)
+    spelled = band in (f"{edges[0]}-{edges[1]}", f"{edges[0]}-up")
+    if not spelled or not 0 <= edges[0] <= edges[1] or edges == (0, math.inf):
+        raise ValueError("not a band")
+    return edges
+
+
+def _with_detail(record: Record, body: str, readers: Iterable[ModuleType]) -> Record:
+    """The record with the lines of its second block, if that is whole and in exactly the form of
+    `detail`. If not, the record as it is: no token is missing, only what a cost depends on."""
+    blocks = rules.blocks_in(body, DETAIL)
+    if len(blocks) != 1:
+        return record
+    fields = blocks[0]
+    for reader in readers:
+        if fields.get("reader") != reader.ABOUT["reader"]:
+            continue
+        try:
+            given = [text for key, text in fields.items() if key not in reader.ABOUT]
+            lines = dict(_line(text, reader) for text in given if f" answers={UNSAID} " not in text)
+            found = replace(record, lines=lines, about=reader.ABOUT)
+            # Written again, it must be the same, as for the first block.
+            text = f"\n{block(found)}{detail(found)}\n"
+        except (ValueError, IndexError):
+            continue
+        if lines and text in f"\n{body}\n".replace("\r\n", "\n"):
+            return found
+    return record
+
+
+def _line(text: str, reader: ModuleType) -> tuple[tuple[str, ...], Numbers]:
+    """One line of a second block. What is not looked at here differs when it is written again."""
+    name, *words = text.split(" ")
+    provider, _, model = name.partition("/")
+    said = [word.rpartition("=")[2] for word in words]
+    band, settings = said[0], said[1 : 1 + len(SETTINGS)]
+    numbers = tuple(map(int, said[1 + len(SETTINGS) :]))
+    lists = reader.PROVIDERS, *(reader.WORDS[setting] for setting in SETTINGS)
+    known = zip((provider, *settings), lists, strict=True)
+    if not all(word in (*map(_shown, listed), OTHER, UNSAID) for word, listed in known):
+        raise ValueError("a word that is not ours")
+    whole = len(numbers) == 1 + len(SPLIT) and all(0 <= number < 10**15 for number in numbers)
+    if not whole or not numbers[0] or not any(numbers[1:]):
+        raise ValueError("not a count")
+    return (model, provider, band, *settings), numbers
+
+
+def parse(
+    body: str, issue: int, listed: list[str], readers: Iterable[ModuleType] = ()
+) -> Record | None:
+    """The record in a comment, or None unless its first block is whole and in exactly the form of
+    `block`. A second block that cannot be read is left out."""
     blocks = rules.blocks_in(body, "loop-tokens")
     if len(blocks) != 1:
         return None
@@ -174,7 +326,9 @@ def parse(body: str, issue: int, listed: list[str]) -> Record | None:
     whole = record.complete in (("yes", "part") if record.models else ("none",))
     whole = whole and bool(record.start) == bool(record.models)
     whole = whole and not (record.models and record.session == "none")
-    return record if same and known and whole and record.issue == issue else None
+    if not (same and known and whole and record.issue == issue):
+        return None
+    return _with_detail(record, body, readers)
 
 
 def _numbers(text: str) -> Numbers:
@@ -240,7 +394,7 @@ def _also(records: list[Record], here: list[Record], pull: int, phase: str) -> l
 
 
 def look(
-    reader: wait.Reader, new: Record, listed: list[str]
+    reader: wait.Reader, new: Record, settings: dict
 ) -> tuple[dict[int, Record | None], list[int], datetime | None]:
     """Every read: the records on the issue by their comment, with None for one that cannot be
     read, the comments that hold the table, and when the phase began."""
@@ -252,7 +406,9 @@ def look(
         began = _began(reader, new, agents)
     except (wait.ReadError, KeyError, TypeError, ValueError, AttributeError):
         raise Failed(NO_READ) from None  # no answer, or one of another shape
-    return {made: parse(body, new.issue, listed) for made, body in kept}, list(dict(tables)), began
+    listed, readers = settings["models"], _readers(settings)
+    records = {made: parse(body, new.issue, listed, readers) for made, body in kept}
+    return records, list(dict(tables)), began
 
 
 def settle(
@@ -349,9 +505,10 @@ def run(arguments: list[str] | None) -> str:
     until = now + timedelta(seconds=settings["seconds"])
     reader = wait.Reader(options.repo, until, lambda: datetime.now(UTC))
     new, why = count(settings, options, now.replace(second=0, microsecond=0))
-    kept, tables, began = look(reader, new, settings["models"])
+    kept, tables, began = look(reader, new, settings)
     records = settle(new, kept.values(), began)
-    about = f"{RECORD}\n{ABOUT_RECORD}\n\n{block(records[_key(new)])}"
+    counted = records[_key(new)]
+    about = f"{RECORD}\n{ABOUT_RECORD}\n\n{block(counted)}{detail(counted)}"
     shown = table(list(records.values()), options.pull, options.phase, None in kept.values())
     if not options.post:
         return f"would record:\n{about}\n\n{shown}"
