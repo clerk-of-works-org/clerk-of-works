@@ -157,7 +157,7 @@ def _own_runner() -> dict[str, str]:
         raise Missing(f"`all` in tools/{FILE} is `{NONE}`, but every project has tests to run")
     try:
         groups = re.compile(found["count"], re.MULTILINE).groups
-    except re.error:
+    except (re.error, OverflowError, RecursionError):
         groups = 0
     if groups != 1:
         raise Missing(f"`count` in tools/{FILE} is not a pattern with exactly one group")

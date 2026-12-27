@@ -285,35 +285,34 @@ class _NotJudged(Exception):
     """A run that says nothing about the new tests. Holds why, and what the run printed."""
 
 
-def _alone(branch: Branch, path: str, place: tuple[Path, dict[str, str]]) -> str:
-    """Run one test file in a copy. Why it did not pass there, or an empty string."""
-    copy, env = place
-    done = _child((*shlex.split(branch.checks.some), path), copy, env, branch.left())
+def _alone(branch: Branch, path: str, commit: str, take: bool = False) -> str:
+    """Run one test file in a copy of its own, so that nothing another left behind counts. With
+    ``take`` the branch's tests go in first. Why it did not pass, or an empty string."""
+    with _clone(branch, commit) as (copy, env):
+        if take:
+            _take_tests(branch, copy)
+        done = _child((*shlex.split(branch.checks.some), path), copy, env, branch.left())
     why = _no_pass(branch.checks, done)
     if why and not done.returncode:
         raise _NotJudged(f"{path} was run, but {why}", _printed(done))
     return f"{why}\n{_printed(done)}" if why else ""
 
 
-def _must_pass(branch: Branch, path: str, place: tuple[Path, dict[str, str]], where: str) -> None:
-    if said := _alone(branch, path, place):
+def _must_pass(branch: Branch, path: str, commit: str, where: str) -> None:
+    if said := _alone(branch, path, commit):
         why, _, output = said.partition("\n")
         raise _NotJudged(f"{path} does not pass {where} ({why})", output)
 
 
 def _there(branch: Branch, files: list[str]) -> list[str]:
     """Those of the files that fail on the merge base's code. All must pass on the branch."""
-    with _clone(branch, branch.commit) as place:
-        for path in files:
-            _must_pass(branch, path, place, "in a fresh copy of the branch")
-    with _clone(branch, branch.base) as place:
-        # With a runner that is missing there, every new test would look as if it failed.
-        tracked = git.run(place[0], "ls-files", "-z").split("\0")
-        if first := next((path for path in tracked if path and branch.is_test(path)), ""):
-            _must_pass(branch, first, place, "on the merge base itself")
-    with _clone(branch, branch.base) as place:  # a new one: that run may have left files behind
-        _take_tests(branch, place[0])
-        return [path for path in files if _alone(branch, path, place)]
+    for path in files:
+        _must_pass(branch, path, branch.commit, "in a fresh copy of the branch")
+    # With a runner that is missing there, every new test would look as if it failed.
+    listed = git.run(branch.root, "ls-tree", "-r", "-z", "--name-only", branch.base).split("\0")
+    if first := next((path for path in listed if path and branch.is_test(path)), ""):
+        _must_pass(branch, first, branch.base, "on the merge base itself")
+    return [path for path in files if _alone(branch, path, branch.base, take=True)]
 
 
 def _by_file(branch: Branch) -> Outcome:

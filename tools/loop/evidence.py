@@ -59,7 +59,7 @@ Commit first. Run the steps one at a time, each in its own call, then `text`. A 
 when its time is up: {short} seconds, but {long}.
 Those take longer than the 10 minutes a call in the foreground may last: run them in the background.
 A step that passed is not run again for the same commit and merge base, except catches.
-A step exits 0 only if it passed, and `text` only if every step did.
+A step exits 0 only if it passed, and `text` only if every step did or is left out.
 `compare` runs no step: it says whether a pull request's block matches what was kept.
 `steps` names the steps that this project has. One that its settings leave out is never a pass.
 `carry` runs no step: after a round that only brought main in, it leaves to CI the steps under `ci`

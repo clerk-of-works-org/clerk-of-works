@@ -33,6 +33,7 @@ The loop's tools can be copied unchanged into another GitHub project. Only the f
 For pytest, `all` and `some` can both be `python -m pytest -q`, and `count` `'(\d+) passed'`.
 
 - `base` runs each changed test file on main's code, in a fresh copy that holds no ignored file. If the tests need one, such as `node_modules`, or an installed copy of the project, set `some` to `"none"`.
+- These two put the project's `.venv` first in `PATH`, if there is one, and `test` does not. Name the program by its full path if that matters.
 - `mutation` finds nothing to do in a language that `clerk mutate` cannot change.
 - Any change to these two tables voids every kept result, so each step runs again.
 
@@ -43,7 +44,7 @@ For pytest, `all` and `some` can both be `python -m pytest -q`, and `count` `'(\
 | `gates.toml` | `owner`, the account that decides |
 | `roles.toml` | The models, if others do the work |
 | `start.toml` | `switch`, the number of the project's own issue that turns starts on, or 0 |
-| `carry.toml` | `ci`: the project's own steps, each with the CI checks that show it. Name no step that the project lacks, or nothing is carried. `defining`: see below |
+| `carry.toml` | `ci`: the project's own steps, each with the CI checks that show it. Name only `test` and names from `[steps]`, and none that the project lacks, or nothing is carried. `defining`: see below |
 | `loop_guard/config.toml` | `trusted_authors`, `agent_authors`, `former_repositories`, where a name left there still leads here, and `required_checks` |
 | `main_check/config.toml` | `app`, `people`, `defining`, `judge` and `tests`. A project without main-check deletes the file |
 
