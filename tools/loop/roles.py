@@ -46,7 +46,7 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("role", choices=roles.ROLES)
     parser.add_argument("--brief", type=start.github_number, required=True, help="its comment")
     parser.add_argument("--model", required=True, help="the session's own")
-    parser.add_argument("--repo", default="clerk-of-works-org/clerk-of-works")
+    parser.add_argument("--repo", help="default: project.toml's")
     parser.set_defaults(run=check)
     return start.carry_out(parser.parse_args(arguments))
 

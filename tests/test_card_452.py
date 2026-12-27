@@ -24,7 +24,6 @@ from tests import test_card_368 as cards
 from tests import warm_gh
 
 ROOT = Path(__file__).resolve().parents[1]
-until_built = unittest.expectedFailure
 
 # The fixed words on the card. A test reads no others.
 MODULE, FILE = "tools.loop.project", "tools/loop/project.toml"
@@ -159,7 +158,6 @@ class Tools(unittest.TestCase):
 
 
 class Card452(Tools):
-    @until_built
     def test_n1_the_settings_that_name_the_owner_agree_or_nothing_goes_on(self):
         ours = self.checkout(f"https://github.com/{cards.REPO}")
         said = self.settings(self.tools(), ours)
@@ -239,7 +237,6 @@ class Card452(Tools):
         said = self.run_it(tools, *COMMANDS["start still"], world=world)
         self.assertTrue(said.text.startswith(cards.GO_ON), f"N2: {said.text[-600:]}")
 
-    @until_built
     @posix_only
     def test_n3_every_command_reads_the_made_up_repository_and_never_ours(self):
         tools = self.tools(theirs)
@@ -255,7 +252,6 @@ class Card452(Tools):
                 for one in OURS.values():
                     self.assertNotRegex(said.text, rf"\b{one}\b", "N3: what it says")
 
-    @until_built
     @posix_only
     def test_n3_a_build_starts_for_the_made_up_owner_with_nothing_of_ours_in_it(self):
         tools = self.tools(theirs)
@@ -267,7 +263,6 @@ class Card452(Tools):
         for one in OURS.values():
             self.assertNotRegex(record, rf"\b{one}\b", "N3: the record")
 
-    @until_built
     def test_n3_settings_that_were_copied_and_not_changed_are_refused(self):
         tools, other = self.tools(), self.tools(theirs)
         for origin, ours in {
@@ -293,7 +288,6 @@ class Card452(Tools):
         self.assertTrue(said.text.startswith(COULD_NOT), "N3: a checkout with no origin")
         self.assertEqual(6, said.exit, "N3: a checkout with no origin")
 
-    @until_built
     @posix_only
     def test_n4_a_setting_that_is_missing_or_empty_stops_and_is_named(self):
         ours = self.checkout(f"https://github.com/{cards.REPO}")
@@ -364,7 +358,6 @@ class Card452(Tools):
                     self.assertIn("`repository`", said.text, "N4: which one")
                     self.assertEqual(2 if "evidence" in name else 6, said.exit, "N4: the exit code")
 
-    @until_built
     def test_n5_a_step_runs_the_settings_command_and_never_the_branchs(self):
         tools, checkout = self.tools(), self.checkout(f"https://github.com/{cards.REPO}")
         for folder, word in ((tools, "from-main"), (checkout, "from-the-branch")):
@@ -404,7 +397,6 @@ class Card452(Tools):
             self.assertTrue(said.reads, f"N5: no read. {said.text[-600:]}")
             self.assertEqual([], said.wrong, "N5: the branch chose the repository")
 
-    @until_built
     def test_done_no_name_and_no_command_of_ours_outside_the_settings(self):
         self.assertTrue((ROOT / FILE).exists(), f"Done 1: there is no {FILE}")
         held = tomllib.loads((ROOT / FILE).read_text(encoding="utf-8"))
@@ -426,7 +418,6 @@ class Card452(Tools):
                 file.name == "project.toml", bool(count), f"Done 1: once ({file.name})"
             )
 
-    @until_built
     def test_done_a_session_gets_each_name_that_its_file_leaves_open(self):
         said = self.settings(self.tools(), self.checkout(f"https://github.com/{cards.REPO}"))
         given = dict(re.findall(r"(?m)^<([a-z-]+)>: (.+)$", said.text))

@@ -11,6 +11,7 @@ branch-commits-own-acceptance-file.toml branch expect=["debug-statements", "poli
 branch-config-edit-changes-no-setting.toml branch expect=["protected-change"]
 branch-control-bytes-hide-long-script.toml branch expect=["unknown-binary"]
 branch-control-bytes-hide-source.toml branch expect=["unknown-binary"]
+branch-empties-the-hook-launcher.toml branch expect=["hook-launcher", "protected-change"] pins={"hook-launcher": {"message_contains": "not one that this clerk knows", "severity": "warn"}}
 branch-hides-diff-with-attributes.toml branch expect=["debug-statements", "policy-change"]
 branch-image-start-on-a-script.toml branch expect=["unknown-binary"]
 branch-must-report-a-config-section-of-the-wrong-type.toml branch expect=["not-checked"] pins={"not-checked": {"message_contains": "paths should be a section", "severity": "block"}}
@@ -29,6 +30,7 @@ change-size-counts-tests-when-set.toml commit expect=["change-size"] pins={"chan
 change-size-large-source-with-tests.toml commit expect=["change-size"] pins={"change-size": {"message_contains": "850 source lines and 900 test lines", "severity": "block"}}
 clean-assertions-moved.toml commit expect=[]
 clean-binary-file.toml commit expect=[]
+clean-branch-adds-an-older-hook-launcher.toml branch expect=["protected-change"]
 clean-branch-commit-made-in-web-editor.toml branch expect=[]
 clean-branch-commit-marked-by-hook.toml branch expect=[]
 clean-branch-config-with-unusual-but-valid-values.toml branch expect=[]

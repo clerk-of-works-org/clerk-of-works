@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,7 +34,7 @@ from clerk_of_works import (
     trailers,
     update,
 )
-from clerk_of_works.checks import files, provenance, secrets
+from clerk_of_works.checks import files, launcher, provenance, secrets
 from clerk_of_works.config import Config, available_packs, find_root, load, merged
 from clerk_of_works.findings import (
     ACCEPTED,
@@ -369,8 +370,21 @@ def _say_warnings(config: Config, kept: Config) -> None:
             print(f"clerk: {shown(warning)}", file=sys.stderr)
 
 
+def _say_hooks(root: Path, mode: str) -> None:
+    """At a commit, whether the clerk's own hooks are whole. Lines on stderr, not findings:
+    they change no result, so there is nothing to count or accept."""
+    if mode != "staged":
+        return
+    asked = os.environ.get("CLERK_GIT_HOOK") == "pre-commit"
+    for look in (lambda: launcher.at_commit(root, asked), lambda: setup.old_git_hook(root)):
+        with contextlib.suppress(Exception):  # nothing that goes wrong here may stop a commit
+            if said := look():
+                print(f"clerk: {said}", file=sys.stderr)
+
+
 def _check(args: argparse.Namespace, root: Path) -> int:
     mode = _mode(args)
+    _say_hooks(root, mode)
     config = _policy(root, args.base if mode == "base" else None)
     # The config whose problems are reported: on a branch, the one a merge would leave.
     kept = merged(config)
