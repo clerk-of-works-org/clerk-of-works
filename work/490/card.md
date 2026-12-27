@@ -54,4 +54,4 @@ Size counts all but tests. My throwaway version changed 72 lines of `setup.py` (
 ### Tests and evidence
 - **Run by hand:** `init` of 0.9.0 from PyPI in a new repository, commit, then `init` of the build: `git status` shows no change to `AGENTS.md`. Paste the output.
 - No earlier card's test changes: the test files on `init` passed with my version.
-- **No test shows** the docs, or a file from before 0.4.0, when the tool had another name. All tests here run on Windows too; I ran them on Linux only.
+- **No test shows** the docs, or a file from before 0.4.0, when the tool had another name. All tests here run on Windows too, but there only the unmarked ones have passed: watch CI once the marks are off. `init` on Windows gives every file Windows line endings today, also one that had none.
