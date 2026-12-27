@@ -9,8 +9,8 @@ It never slows a command down: commands only read a small cache, and a stale
 cache is refreshed by a detached background process, at most once a day. It
 never prompts for credentials, stays silent when offline, and is off in CI, in
 agent hooks, for editable installs and when CLERK_NO_UPDATE_CHECK is set. In git
-hooks it is off because the hook launcher sets CLERK_NO_UPDATE_CHECK=1 for the
-pre-commit check (pre-push and trailers are quiet commands).
+hooks it is off because the pre-commit hook, and the hook launcher where that is used,
+set CLERK_NO_UPDATE_CHECK=1 (pre-push and trailers are quiet commands).
 """
 
 from __future__ import annotations

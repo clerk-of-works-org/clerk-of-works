@@ -39,8 +39,7 @@ flowchart LR
     launcher --> hooksModule
     hooksModule --> guardsModule
     hooksModule --> checksModule
-    gitHooks --> launcher
-    launcher --> checksModule
+    gitHooks --> checksModule
     ciPipeline --> checksModule
     configModule -.-> hooksModule
     configModule -.-> checksModule
@@ -54,7 +53,7 @@ Kiro calls `clerk hook` directly, because it runs hooks with `cmd.exe` on Window
 | Layer       | When                                                              | What runs                                                                                                                                                           | If it cannot run                                                         |
 | ----------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Agent hooks | Before and after each tool call, and when the agent tries to stop | Red lines, runtime guards, loop and context warnings, a one-off team brief (first post-tool hook), unpushed-work advice (stop hook), and the checks before stopping | Fails open with a message: the next two layers still apply               |
-| Git hooks   | Each commit and push                                              | `clerk check --staged`, then conflicts and shared-core warnings before each push                                                                                    | The launcher says the clerk is not installed and lets the commit through |
+| Git hooks   | Each commit and push                                              | `clerk check --staged`, then conflicts and shared-core warnings before each push                                                                                    | The hook says the clerk is not installed and lets the commit through     |
 | CI          | Each pull request or merge request                                | `clerk check --base` and `clerk scan`, from the templates `clerk init --ci` writes                                                                                  | Nothing gets past this layer: it is the guaranteed backstop              |
 
 Red lines block at every layer, except that a change to a protected file is reported after a shell command made it, and named at commit and in CI. Their exceptions are always visible in the change: a `clerk:allow-secret` comment or an allow list in the protected config. For other rules, a person can let one wrong finding through one commit with `clerk accept`, recorded in the commit so CI and reviewers see it.
