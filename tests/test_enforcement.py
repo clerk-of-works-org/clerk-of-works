@@ -346,6 +346,70 @@ class ProjectLintTests(unittest.TestCase):
             self.assertIn(setup.PRE_COMMIT_INSTALL_HINT, combined)
 
 
+class NotProtectedTests(unittest.TestCase):
+    """What the review of #471 found: a name or a sentence is not a check."""
+
+    def test_only_a_hook_that_runs_the_whole_tool_counts(self):
+        with TempRepo() as repo:
+            repo.write(".pre-commit-config.yaml", f"repos:\n{setup.pre_commit_yaml_block()}\n")
+            hook = repo.root / ".git/hooks/pre-commit"
+            for line, runs in (
+                ("pre-commit run", True),
+                ("exec prek run --all-files", True),
+                ("if ! python3 -m pre_commit run; then exit 1; fi", True),
+                ('"$HERE/pre-commit" run "$@"', True),
+                ("SKIP=x .venv/bin/pre-commit run || exit 1", True),
+                ("ARGS=(hook-impl --config=.pre-commit-config.yaml)", True),
+                ("ARGS=(hook-impl --config=other.yaml)", False),
+                ("pre-commit run fmt", False),
+                ("pre-commit run || true", False),
+                ('MSG="remember: pre-commit run --all-files"', False),
+                (": pre-commit run", False),
+                ("echo pre-commit run", False),
+                ("echo hook-impl", False),
+            ):
+                with self.subTest(line):
+                    hook.write_text(f"#!/bin/sh\n{line}\n")
+                    hook.chmod(0o755)
+                    self.assertEqual(setup.commit_gap(repo.root) is None, runs)
+
+    def test_the_tool_cannot_install_while_hooks_path_is_set(self):
+        with TempRepo() as repo:
+            repo.write(".pre-commit-config.yaml", f"repos:\n{setup.pre_commit_yaml_block()}\n")
+            step = "run `git config --unset-all core.hooksPath`, then `pre-commit install`"
+            self.assertNotIn("--unset-all", setup.commit_gap(repo.root).then)
+            repo.git("config", "core.hooksPath", ".githooks")
+            self.assertIn(step, setup.commit_gap(repo.root).then)
+            self.assertIn(step, "\n".join(setup.doctor(repo.root)))
+
+    def test_only_a_pipeline_that_runs_clerk_counts(self):
+        for path, line, runs in (
+            (".github/workflows/a.yml", "- run: echo hi && clerk check", True),
+            (".github/workflows/a.yml", "- run: clerk --root . check", True),
+            (".github/workflows/a.yml", '- run: echo "clerk check is off"', False),
+            (".github/workflows/a.yml", "description: runs clerk check", False),
+            (".github/workflows/a.yml", '"name": clerk check', False),
+            ("Jenkinsfile", "stage('clerk') { sh 'clerk check' }", True),
+            ("Jenkinsfile", "stage('clerk check') { sh 'make' }", False),
+        ):
+            with self.subTest(line), TempRepo() as repo:
+                repo.write(path, line + "\n")
+                self.assertEqual(setup.merge_gap(repo.root) is None, runs)
+
+    def test_the_next_step_for_merges_works_here(self):
+        workflow, gitlab = ".github/workflows/clerk.yml", ".gitlab/clerk.gitlab-ci.yml"
+        for files, asked, want in (
+            ((workflow,), None, f"add `clerk check --base <your main branch>` to {workflow}"),
+            ((gitlab,), None, "add `include: [{local: .gitlab/clerk.gitlab-ci.yml}]`"),
+            ((workflow, ".gitlab-ci.yml", gitlab), "gitlab", "add `include:"),
+            (("bitbucket-pipelines.yml",), None, "add `clerk check --base <your main branch>`"),
+        ):
+            with self.subTest(files), TempRepo() as repo:
+                for path in files:
+                    repo.write(path, "x: 1\n")
+                self.assertTrue(setup.merge_gap(repo.root, asked).then.startswith(want))
+
+
 class RuleDocsTests(unittest.TestCase):
     def test_every_check_is_explained_without_claiming_python_only(self):
         for rule in CHANGE_CHECKS:

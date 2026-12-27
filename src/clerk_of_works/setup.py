@@ -947,9 +947,10 @@ def commit_gap(root: Path) -> Gap | None:
     return _look(root, _hook_gap, COMMITS, BEFORE_COMMIT)
 
 
-def merge_gap(root: Path) -> Gap | None:
-    """Why no pipeline checks a merge; None when one of the files runs the clerk."""
-    return _look(root, _pipeline_gap, MERGES, PIPELINE)
+def merge_gap(root: Path, asked: str | None = None) -> Gap | None:
+    """Why no pipeline checks a merge; None when one of the files runs the clerk. ``asked`` is
+    the host that a person gave to `init --ci`."""
+    return _look(root, lambda root: _pipeline_gap(root, asked), MERGES, PIPELINE)
 
 
 def find_gap(root: Path) -> Gap | None:
@@ -959,21 +960,35 @@ def find_gap(root: Path) -> Gap | None:
 
 def gaps(root: Path, ci: str | None) -> list[Gap]:
     """What `clerk init` ends with: the first fault in commits, in merges and in hooks."""
-    merges = merge_gap(root)
+    merges = merge_gap(root, ci)
     if ci and not merges:
         merges = _not_required(root)
     return [gap for gap in (commit_gap(root), merges, find_gap(root)) if gap]
 
 
+# The tool at the start of a command, for all its hooks: `run fmt` runs only one of them.
 _RUNS_TOOL = re.compile(
-    r"(?<![\w-])(hook-impl|(pre-commit|pre_commit|prek)(\.exe)?\s+(-\S+\s+)*run)(?![\w-])"
+    r"\s*((?!echo|printf)([\w./+-]+|!|\w+=[^\s\"']*)\s+)*[\"']?([^\s\"']*/)?"
+    r"(pre-commit|pre_commit|prek)(\.exe)?[\"']?\s+(-\S+\s+)*run(?=\s*$|\s+[-\"$>\d])"
 )
+_OTHER_CONFIG = re.compile(rf"--config[= ](?![\"']?{re.escape(FRAMEWORK)})|\|\|\s*(true|:|exit 0)")
 
 
 def _runs_tool(text: str) -> bool:
-    """Whether a git hook runs pre-commit or prek. Naming the tool is not running it."""
-    parts = [p for ln in _commands(text) for p in re.split(r"[;&|]+", re.sub(r"\s#.*", "", ln))]
-    return any(_RUNS_TOOL.search(p) and not re.match(r"\s*(echo|printf)\b", p) for p in parts)
+    """Whether a git hook runs pre-commit or prek, and stops when that fails. Naming the tool is
+    not running it."""
+    lines = [re.sub(r"\s#.*", "", line) for line in _commands(text)]
+    lines = [line for line in lines if not _OTHER_CONFIG.search(line)]
+    if any("hook-impl" in ln and not re.match(r"(echo|printf)\b", ln) for ln in lines):
+        return True
+    return any(_RUNS_TOOL.match(part) for ln in lines for part in re.split(r"[;&|]+", ln))
+
+
+def _install_step(root: Path) -> str:
+    """The tool refuses to install its hooks while git is told to look for them elsewhere."""
+    elsewhere = git.run(root, "config", "--get", "core.hooksPath", check=False).strip()
+    first = "`git config --unset-all core.hooksPath`, then " if elsewhere else ""
+    return f"run {first}`pre-commit install`"
 
 
 def _not_installed(root: Path, name: str) -> bool:
@@ -997,10 +1012,10 @@ def _framework_gap(root: Path) -> Gap | None:
     if _not_installed(root, "pre-commit"):
         label = "pre-commit hook not installed"
         why = "git's pre-commit hook is not installed, or not executable"
-        return Gap(COMMITS, label, why, f"run `pre-commit install`, as in {page}")
+        return Gap(COMMITS, label, why, f"{_install_step(root)}, as in {page}")
     if not _runs_tool(_read_hook(_hook_path(root, "pre-commit")) or ""):
         why = f"git's pre-commit hook does not run the tool that {FRAMEWORK} is for"
-        return Gap(COMMITS, why, why, "run `pre-commit install`", "run `pre-commit install`")
+        return Gap(COMMITS, why, why, _install_step(root), _install_step(root))
     return None
 
 
@@ -1037,23 +1052,24 @@ def _hook_gap(root: Path) -> Gap | None:
 _RUNS_CLERK = re.compile(
     r"(?<![\w-])clerk(_of_works|\.exe)?(\s+--root[ =]\S+)?\s+check(?![\w-])|clerk\.gitlab-ci\.yml"
 )
-_RUNS_NOTHING = re.compile(r"\s*(#|//|(-\s+)?(name|displayName):)")
+_RUNS_NOTHING = re.compile(r"\s*(#|//|(-\s+)?[\"']?(name|displayName|description)[\"']?:)")
+_SAYS = re.compile(r"\s#.*|\bstage\s*\([^)]*\)|\b(echo|printf)\s[^;&|]*")
 AZURE_OWN, GITLAB_OWN = ".azure/clerk-pipeline.yml", ".gitlab/clerk.gitlab-ci.yml"
 
 
 def _runs_clerk(text: str) -> bool:
-    lines = (re.sub(r"\s#.*", "", ln) for ln in text.splitlines() if not _RUNS_NOTHING.match(ln))
+    lines = (_SAYS.sub("", ln) for ln in text.splitlines() if not _RUNS_NOTHING.match(ln))
     return any(_RUNS_CLERK.search(line) for line in lines)
 
 
-def _pipeline_gap(root: Path) -> Gap | None:
+def _pipeline_gap(root: Path, asked: str | None) -> Gap | None:
     files = _pipelines(root)
     own = [root / AZURE_OWN] if (root / AZURE_OWN).is_file() else []
     if any(_runs_clerk(p.read_text(encoding="utf-8", errors="replace")) for p in files + own):
         return None
     first = files[0].relative_to(root).as_posix() if files else ""
     hosts = {".gitlab-ci.yml": "gitlab", "azure": "azure", ".github": "github"}
-    ci = next((ci for start, ci in hosts.items() if first.startswith(start)), None)
+    ci = asked or next((ci for start, ci in hosts.items() if first.startswith(start)), None)
     if ci is None and not first:
         ci = "gitlab" if (root / GITLAB_OWN).exists() else "github"
     # `init --ci` never changes a file that is there, so it would not help with one of these.
@@ -1097,7 +1113,8 @@ def _framework_status(root: Path) -> list[str]:
     names = ("pre-commit", "pre-push", "prepare-commit-msg")
     if missing := " and ".join(n for n in names if _not_installed(root, n)):
         label = f"{missing} hook not installed"
-        lines.append(_status(False, label, "fix", PRE_COMMIT_INSTALL_HINT))
+        elsewhere = f"; {_install_step(root)}" if "--unset" in _install_step(root) else ""
+        lines.append(_status(False, label, "fix", PRE_COMMIT_INSTALL_HINT + elsewhere))
     if gap and not _not_installed(root, "pre-commit"):
         lines.append(gap.status())
     return lines
@@ -1110,9 +1127,12 @@ def _git_hook_status(root: Path) -> list[str]:
         return _framework_status(root)
     gap = commit_gap(root)
     lines = [gap.status() if gap else _status(True, BEFORE_COMMIT)]
-    if _hooks_outside(root):
+    try:
+        if _hooks_outside(root):
+            return lines
+        extra = [n for n in ("pre-push", "prepare-commit-msg") if _reaches_clerk(root, n)]
+    except OSError:  # `commit_gap` says so
         return lines
-    extra = [n for n in ("pre-push", "prepare-commit-msg") if _reaches_clerk(root, n)]
     hint = "run `clerk init` again to add them"
     return [
         *lines,
