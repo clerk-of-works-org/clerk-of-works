@@ -84,10 +84,10 @@ def _origin(checkout: Path) -> str:
         done = subprocess.run(words, capture_output=True, encoding="utf-8", timeout=wait.CALL)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         raise Missing("git could not say what the checkout's `origin` is") from None
-    address = done.stdout.strip().rpartition("@")[2].rstrip("/")
+    address = re.split("[?#]", done.stdout.strip().rpartition("@")[2])[0].rstrip("/")
     if done.returncode or not address:
         raise Missing("the checkout has no `origin`")
-    return "/".join(re.split("[/:]+", address)[-2:]).removesuffix(".git")
+    return re.sub(r"(?i)\.git$", "", "/".join(re.split("[/:]+", address)[-2:]))
 
 
 def look(checkout: Path) -> tuple[dict[str, str], list[str]]:

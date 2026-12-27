@@ -21,7 +21,7 @@ Its id starts `brief-<n>-engineer-start-` and it holds a `loop-start` block: cod
 
 - The record and its card are the whole brief, so nothing is missing. The card replaces the issue's text, and comments are information. Take the models, size limits, first line and files from the block only.
 - Your session began on the card's branch. After set-up, make a new branch from `origin/main`. Change only the files that `files:` names, and your task notes.
-- Nobody is watching. Where this file says to tell the owner and stop, or set-up fails, post `LOOP STOPPED: <reason>` on the issue, but not when the settings of step 3 stop you. The guard assigns him when it is his turn; see step 13 for when it does not yet.
+- Nobody is watching. Where this file says to tell the owner and stop, or set-up fails, post `LOOP STOPPED: <reason>` on the issue, but never before the settings of step 3 have said yes, or when they stop you. The guard assigns him when it is his turn; see step 13 for when it does not yet.
 - Before your first push, each hand-over and any `LOOP STOPPED`, run this:
 
   ```sh
@@ -57,13 +57,13 @@ You are a new session with an old brief link. Do steps 1 to 3, check out the pul
      git fetch origin main && git archive origin/main tools | tar -x -C <folder>
      ```
 
-   - **Ask the settings who and where you are.** Nothing that reads GitHub runs before this says yes, step 2 included:
+   - **Ask the settings who and where you are.** But for that fetch, nothing that reads GitHub runs before this exits 0, step 2 included:
 
      ```sh
      (cd <folder> && python3 -m tools.loop.project --checkout <path>)
      ```
 
-     It prints a line for each name that this file leaves open, such as `<owner>`: read its value wherever that place stands. More than one `<agent>` or `<other-repository>` means any of them, and with `none` there is no second name to try. On `no:` or `could not read:` stop, say so in this session, and write nothing on GitHub, for it may be somebody else's. This wins over every rule here that posts `LOOP STOPPED`. If a later command says that a setting is missing, stop in the same way: waiting mends nothing.
+     It prints a line for each name that this file leaves open, such as `<owner>`: read its value wherever that place stands. More than one `<agent>` or `<other-repository>` means any of them, and with `none` there is no second name to try. On `no:`, `could not read:` or any other failure up to here, stop, say so in this session, and write nothing on GitHub, for it may be somebody else's. This wins over every rule here that posts `LOOP STOPPED`. If a later command says that a setting is missing, stop in the same way: waiting mends nothing.
    - Install main's Clerk as the guard: `<install>`. Add `--break-system-packages` only if pip refuses without it.
    - If the repository name is refused, here or anywhere below, use `<other-repository>`.
    - Run `<set-up>`.

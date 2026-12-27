@@ -802,6 +802,9 @@ class ProjectTests(unittest.TestCase):
         (self.tools / project.CHECK).unlink()
         self.assertEqual(self.look(), (0, said))
 
+    def test_an_origin_in_capitals_is_the_same(self):
+        self.assertEqual(self.look(f"https://github.com/{self.ours}.git".upper())[0], 0)
+
     def test_every_reason_is_given_and_no_name(self):
         self.edit(project.GATES, r"(?m)^owner = .*$", 'owner = "Ryxn-Agent"')
         code, said = self.look("https://github.com/acme/widgets")
@@ -812,6 +815,7 @@ class ProjectTests(unittest.TestCase):
         for origin, shown in {
             "https://me:hunter2@example.com/acme/widgets.git": "acme/widgets",
             "https://hunter2@example.com": "/example.com",
+            "https://example.com/acme/widgets?token=hunter2": "acme/widgets",
             "https://me:hunter2@example.com/": "/example.com",
         }.items():
             with self.subTest(shown):
