@@ -4,7 +4,7 @@
 Start: when merged
 Merge: Ryan
 
-**Merge this after the build of #281 is merged.** The build starts at once, and point 5 links to the page that #281 adds.
+**The page of #281 is on main** (#503), so point 5 can link to it, and this card can be merged now.
 
 | | Now | After |
 | --- | --- | --- |
@@ -37,7 +37,6 @@ first-line: Closes #491
 files: docs/how-to/set-up-a-project.md, docs/how-to/install.md, docs/how-to/work-in-a-team.md, docs/how-to/make-the-check-required.md, docs/how-to/add-an-eval-case.md, docs/tutorials/try-it-in-10-minutes.md, docs/explanation/how-it-works.md, changelog.d/199.changed.md, changelog.d/491.changed.md, tests/test_card_491.py, tests/test_card_471.py, .clerk/state/491/
 ```
 Size counts all but tests. My throwaway version changed 139 lines (89 added, 50 removed), 66 of them only indented; a reader who built it from an earlier text of this card changed 117. In `tests/test_card_491.py` only the marks and `until_built` come off. Any other file: stop and ask. If Ryan chose anything but (a), stop and ask. "Ran" is Linux, 27 December 2026, Clerk from main at `9eb9cf6`.
-- **First, look for `docs/explanation/threat-model.md` on main.** If it is not there, #281's build is not merged: ask Ryan, and make no page or link of your own in its place.
 - **N2:** #281's card (`work/281/card.md`) settles the README, `SECURITY.md` and the sentences its tests name. In `how-it-works.md` change one table row only: no test holds that, so paste its diff in the pull request. Bring main in before you start: #490 changes `set-up-a-project.md` too.
 - **1.** Indent both code blocks by four spaces under their steps, and put a blank line before step 4, or `rumdl` finds a new fault (ran: the site then shows 1 to 4). Change nothing else there. This changes `test_the_pages_say_it` in `tests/test_card_471.py`, which looks for the block unindented: it now looks for `textwrap.indent(pre_commit_yaml_block(), "    ")`. Its other answers stay.
 - **2.** In `install.md`, under `## Update to a newer release`, one numbered list: read the changelog; upgrade; `clerk init`, by everyone, once in each clone, at every upgrade, as git's hooks are not shared; `clerk doctor`, and do what each `fix` or `warn` line says, as the `info` lines are optional. Say that one person commits what `init` changed, `once everyone has upgraded`, as an older Clerk's `init` writes the older launcher back. `work-in-a-team.md` links there, and its `after upgrading from 0.9.0 or older` becomes `after an upgrade`, or the two pages disagree. The clause `until then their commits ask for it` goes: a commit asks only where the git hooks are from 0.9.0 or older (ran). Say that in a sentence of its own, with `0.9.0 or older` in it.
