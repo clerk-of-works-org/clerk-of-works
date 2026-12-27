@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from tools.loop import evidence, evidence_steps, tokens
+from tools.loop import cli, evidence, evidence_steps, project, roles, start, story, tokens
 from tools.loop_guard import rules
 
 from tests.helpers import TempRepo
@@ -37,7 +37,7 @@ NOT_PROOF = "This was measured on the author's machine and is not proof."
 
 
 class EvidenceCase(unittest.TestCase):
-    """A branch with one commit on origin/main, and a stand-in for `mise run`."""
+    """A branch with one commit on origin/main, and a stand-in for the project's own commands."""
 
     @classmethod
     def setUpClass(cls):
@@ -57,7 +57,8 @@ class EvidenceCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.script = Path(folder.name) / "stand_in.py"
         self.stand_in("")
-        change = mock.patch.object(evidence_steps, "MISE", (sys.executable, str(self.script)))
+        task = shlex.join([sys.executable, str(self.script)])
+        change = mock.patch.object(project, "task", lambda: task)
         change.start()
         self.addCleanup(change.stop)
 
@@ -756,6 +757,127 @@ class TokensTest(unittest.TestCase):
                 line = f"{shlex.join(words)} {end}"
                 done = REAL_RUN(["sh", "-c", line], cwd=ROOT, capture_output=True, timeout=60)
                 self.assertEqual((done.returncode, done.stderr), (0, b""))
+
+
+class ProjectTests(unittest.TestCase):
+    """The settings, beside the tests of their card (test_card_452.py), which run it apart."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tools = Path(folder.name)
+        for file in (project.FILE, project.GATES, project.GUARD, project.CHECK):
+            (self.tools / file).parent.mkdir(exist_ok=True)
+            (self.tools / file).write_bytes((ROOT / "tools" / file).read_bytes())
+        change = mock.patch.object(project, "TOOLS", self.tools)
+        change.start()
+        self.addCleanup(change.stop)
+        self.repo = TempRepo()
+        self.addCleanup(self.repo.__exit__)
+        self.ours = project.repository()
+        self.repo.git("remote", "add", "origin", f"https://github.com/{self.ours}")
+
+    def edit(self, file, old, new):
+        text = (self.tools / file).read_text(encoding="utf-8")
+        self.assertRegex(text, old)
+        text = re.sub(old, lambda _: new, text, count=1)
+        (self.tools / file).write_text(text, encoding="utf-8")
+
+    def says(self, main, *arguments):
+        """(exit code, all that it printed)"""
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            code = main([str(one) for one in arguments])
+        return code, out.getvalue()
+
+    def look(self, origin=""):
+        if origin:
+            self.repo.git("remote", "set-url", "origin", origin)
+        return self.says(project.main, "--checkout", self.repo.root)
+
+    def test_it_names_each_place_when_all_agree(self):
+        code, said = self.look()
+        self.assertEqual((code, len(said.splitlines())), (0, 9), said)
+        self.assertIn(f"<repository>: {self.ours}\n", said)
+        (self.tools / project.CHECK).unlink()
+        self.assertEqual(self.look(), (0, said))
+
+    def test_an_origin_in_capitals_is_the_same(self):
+        self.assertEqual(self.look(f"https://github.com/{self.ours}.git".upper())[0], 0)
+
+    def test_every_reason_is_given_and_no_name(self):
+        self.edit(project.GATES, r"(?m)^owner = .*$", 'owner = "Ryxn-Agent"')
+        code, said = self.look("https://github.com/acme/widgets")
+        self.assertEqual((code, said.count("; ")), (4, 3), said)
+        self.assertNotIn("<", said)
+
+    def test_a_password_in_the_origin_is_never_shown(self):
+        for origin, shown in {
+            "https://me:hunter2@example.com/acme/widgets.git": "acme/widgets",
+            "https://hunter2@example.com": "/example.com",
+            "https://example.com/acme/widgets?token=hunter2": "acme/widgets",
+            "https://me:hunter2@example.com/": "/example.com",
+        }.items():
+            with self.subTest(shown):
+                code, said = self.look(origin)
+                self.assertEqual(code, 4)
+                self.assertIn(shown.strip("/"), said)
+                self.assertNotIn("hunter2", said)
+
+    def test_a_folder_that_git_cannot_read_has_no_origin(self):
+        self.repo.git("remote", "remove", "origin")
+        self.assertEqual(self.look(), (6, "could not read: the checkout has no `origin`\n"))
+        with mock.patch.object(project.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertEqual(self.look()[0], 6)
+
+    def test_a_setting_that_cannot_be_used_is_named(self):
+        for file, key, value in (
+            (project.FILE, "owner_name", '"a`b"'),
+            (project.FILE, "owner_name", '"Ada\\n"'),
+            (project.FILE, "task", '"it\'s"'),
+            (project.FILE, "clerk", "7"),
+            (project.GUARD, "agent_authors", "[]"),
+            (project.GUARD, "trusted_authors", '"one"'),
+            (project.GUARD, "former_repositories", '[" "]'),
+        ):
+            with self.subTest(key, value=value):
+                before = (self.tools / file).read_bytes()
+                self.edit(file, rf"(?m)^{key} = .*$", f"{key} = {value}")
+                code, said = self.look()
+                self.assertEqual(code, 6, said)
+                self.assertIn(f"`{key}`", said)
+                (self.tools / file).write_bytes(before)
+        self.edit(project.FILE, r"(?m)^\[commands\]$", "commands = 1\n[other]")
+        self.assertIn("`install`", self.look()[1])
+        (self.tools / project.FILE).write_text("broken = [", encoding="utf-8")
+        self.assertIn("could not be read", self.look()[1])
+
+    def test_no_command_guesses_a_repository_and_a_given_one_needs_no_setting(self):
+        self.edit(project.FILE, r"(?m)^repository = .*$", "")
+        when = ("--since", "2026-12-22T09:00", "--until", "2026-12-22T09:01")
+        count = ("--issue", 5, "--pull", 6, "--phase", "build")
+        with mock.patch.object(subprocess, "run", side_effect=AssertionError("it read GitHub")):
+            for main, words, code in (
+                (cli.main, ("head", "--issue", 5, *when, "--round", 0), 6),
+                (story.main, (5,), 6),
+                (start.main, ("still", 5), 6),
+                (roles.main, ("engineer", "--brief", 5, "--model", "a/b"), 6),
+                (tokens.main, count, 0),
+            ):
+                with self.subTest(main.__module__):
+                    said = self.says(main, *words)
+                    self.assertEqual(said[0], code)
+                    self.assertIn("`repository`", said[1])
+        self.assertEqual(project.repository("a/b"), "a/b")
+        self.assertEqual(project.repository(""), "")  # an empty one is not taken as none
+
+    def test_a_card_without_the_owners_name_is_not_even_read(self):
+        self.edit(project.FILE, r"(?m)^owner_name = .*$", "")
+        words = ("card", 5, "--role", "engineer", "--model", "a/b")
+        with mock.patch.object(subprocess, "run", side_effect=AssertionError("it read GitHub")):
+            code, said = self.says(start.main, *words)
+        self.assertEqual(code, 6)
+        self.assertIn("`owner_name`", said)
 
 
 if __name__ == "__main__":

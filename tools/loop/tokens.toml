@@ -1,7 +1,5 @@
 # What tools/loop/tokens.py counts with. Names of products, models and accounts live here.
 
-repository = "clerk-of-works-org/clerk-of-works"
-
 # How long one count may use GitHub, reads and writes together, from when the command starts.
 seconds = 60
 

@@ -322,7 +322,7 @@ class FileTests(unittest.TestCase):
         )
         self.assertIn("or `could not read:` twice: wait for the review", engineer)
         self.assertIn("In every other case, `could not read:` included, review it.", reviewer)
-        self.assertIn("Don't assign Ryan or end the draft", reviewer)
+        self.assertIn("Don't assign the owner or end the draft", reviewer)
         after_ready = engineer[engineer.index("\n13. ") : engineer.index("\n14. ")]
         self.assertIn(card.NO_LINE, after_ready)
 

@@ -134,6 +134,7 @@
 !/tools/loop/gates.toml
 !/tools/loop/launchers.md
 !/tools/loop/planner.md
+!/tools/loop/project.toml
 !/tools/loop/roles.toml
 !/tools/loop/challenger.md
 !/tools/loop/loop-watch.yml

@@ -87,6 +87,11 @@ RULES = {
         ("a post that is refused", "if it only reads, leave it out"),
     ),
 }
+# Words of the card that name the owner, and how the files say them since the card of #452.
+NOW = {
+    "a decision for Ryan": "a decision for the owner",
+    "`merge: ryan`": "`merge: <owner-name>`",
+}
 FORMS = {
     "planner.md": (
         "PLANNER",
@@ -163,8 +168,9 @@ class Card367(unittest.TestCase):
             for name in BASE.values() if file == "both" else [file]:
                 held = flat(places(self.text(name)).get(place, ""))
                 for word in words:
+                    now = flat(NOW.get(word, word))
                     with self.subTest(rule=number, file=name, words=word):
-                        self.assertIn(flat(word), held, f"card, {number}: {name}, {place}")
+                        self.assertIn(now, held, f"card, {number}: {name}, {place}")
 
     def test_n1_a_wait_that_runs_out_stops_nobody(self):
         """The hours stand in the two old files, the same for a build and a plan."""
@@ -180,7 +186,7 @@ class Card367(unittest.TestCase):
                 self.assertIn(hours, held, f"card, W1: {old}, step {step}")
         engineer, reviewer = flat(self.text("engineer.md")), flat(self.text("reviewer.md"))
         held = flat(places(self.text("engineer.md"))["Step 15"])
-        self.assertIn("starts `@ryxnthompson`", held, "card, W2: how he hears of it")
+        self.assertIn("starts `@<owner>`", held, "card, W2: how he hears of it")
         self.assertIn("never post a stop", held, "card, W2: step 15 leaves")
         self.assertNotIn("waiting time runs out. then stop", engineer, "card, W2: exit code 5")
         self.assertNotIn("stops when no review comes", reviewer, "card, W2: step 10")

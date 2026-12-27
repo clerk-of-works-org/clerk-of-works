@@ -2,12 +2,13 @@
 
 import argparse
 import re
+import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tools.loop import wait
+from tools.loop import project, wait
 from tools.loop_guard import rules
 
 
@@ -49,7 +50,7 @@ def _parser() -> argparse.ArgumentParser:
     shared.add_argument(
         "--until", type=_utc, required=True, help="UTC, at most 8 minutes ahead; past: read once"
     )
-    shared.add_argument("--repo", type=_repository, default="clerk-of-works-org/clerk-of-works")
+    shared.add_argument("--repo", type=_repository, help="default: project.toml's")
     parser = argparse.ArgumentParser(
         prog="python3 -m tools.loop.wait",
         description="Wait for one step of an engineer and reviewer loop.",
@@ -84,9 +85,14 @@ def main(
         parser.error("--until is more than 8 minutes ahead")
     if options.since > now:
         parser.error("--since is in the future, so it would hide a stop")
+    try:
+        repository = project.repository(options.repo)
+    except project.Missing as error:
+        sys.stdout.write(f"could not read: {error}\n")
+        return wait.COULD_NOT_READ
     config_file = Path(rules.__file__).with_name("config.toml")
     config = rules.load_config(config_file.read_text(encoding="utf-8"))
-    reader = wait.Reader(options.repo, max(options.until, now) + wait.GRACE, clock)
+    reader = wait.Reader(repository, max(options.until, now) + wait.GRACE, clock)
 
     def answer() -> wait.Result:
         if options.mode == "ci":

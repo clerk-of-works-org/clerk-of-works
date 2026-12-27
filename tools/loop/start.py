@@ -13,7 +13,7 @@ import sys
 from datetime import UTC, datetime
 from functools import cached_property
 
-from tools.loop import ask, story, wait
+from tools.loop import ask, project, story, wait
 from tools.loop.ask import Desk
 from tools.loop_guard import roles, rules
 from tools.loop_guard.history import History, Unreadable
@@ -38,7 +38,7 @@ NOT_READ = (wait.ReadError, Unreadable, *ODD)
 
 def start_and_merge(text: str) -> tuple[bool, bool]:
     """Whether what a reader sees above the engineer's part says to start when merged, once, and
-    whether its `Merge:` is Ryan's."""
+    whether its `Merge:` names the owner."""
     seen = story.UNSEEN.sub("", re.sub(r"\r\n?", "\n", text))
     seen = re.sub(r"<!--.*?(?:-->|\Z)", "", seen, flags=re.DOTALL)  # one that starts mid-line
     above, heading, _ = f"\n{seen}\n".partition("\n## For the engineer\n")
@@ -47,7 +47,7 @@ def start_and_merge(text: str) -> tuple[bool, bool]:
     starts = [line[0] for line in START_LINE.finditer(above)]
     merges = re.findall(r"(?mi)^[ \t]*merge:.*$", above)
     start = bool(heading) and not odd and starts == ["Start: when merged"]
-    return start, merges == ["Merge: Ryan"]
+    return start, merges == [f"Merge: {project.owner_name()}"]
 
 
 def build_block(text: str, issue: int) -> rules.Fields:
@@ -69,6 +69,7 @@ class Card:
     key, only, work = "card", "not only a card", "the build"
 
     def __init__(self, desk: Desk, number: int, issue: int = 0):
+        self.owner_name = project.owner_name()  # first, so that nothing is read without it
         self.desk, self.records = desk, desk.records
         self.pull = self.records.one(f"PR #{number}", f"pulls/{number}")
         first = re.match(r"Refs #([1-9][0-9]{0,8}) ", self.pull["body"] or "")
@@ -259,7 +260,7 @@ class Card:
         card = {"role": role, "issue": str(self.issue), self.key: str(self.pull["number"])}
         card |= {"approved": self.head, "merge": self.merge, "fingerprint": self.fingerprint}
         card |= {key: self.block[key] for key in self.fields_of_block} | self.models[0]
-        return card | {"merged-by": "Ryan"}
+        return card | {"merged-by": self.owner_name}
 
     def record(self, role: str) -> str:
         """The brief for one role. Nothing in it comes from a title, a body or a comment."""
@@ -276,7 +277,8 @@ class Card:
 
     def instructions(self) -> str:
         """What the record says of the card's own text."""
-        note = "" if start_and_merge(self.text)[1] else " Its `Merge:` line is treated as `Ryan`."
+        as_his = f" Its `Merge:` line is treated as `{self.owner_name}`."
+        note = "" if start_and_merge(self.text)[1] else as_his
         return (
             f"The card is the rest of the brief: `git show {self.merge}:{self.path}`. The models, "
             f"size, first line and files come from the block below only.{note}"
@@ -367,7 +369,7 @@ def _parser() -> argparse.ArgumentParser:
         description="Start a merged card's build or a plan, watch it, and ask its owner.",
         epilog="Exit codes: 0 yes, 3 not yet or not posted, 4 no, 6 could not read.",
     )
-    parser.add_argument("--repo", default="clerk-of-works-org/clerk-of-works")
+    parser.add_argument("--repo", help="default: project.toml's")
     forms, made = parser.add_subparsers(required=True), {}
     for name, run, number, about in (
         ("card", start, "pull", "start one role's part of the build of this pull request's card"),
@@ -410,7 +412,11 @@ def main(arguments: list[str] | None = None) -> int:
 
 def carry_out(options: argparse.Namespace) -> int:
     """Run the form that was asked for, say its answer, and return the exit code."""
-    desk = Desk(options.repo)
+    try:
+        desk = Desk(project.repository(options.repo))
+    except project.Missing as error:
+        sys.stdout.write(f"could not read: {error}\n")
+        return wait.COULD_NOT_READ
     try:
         word, text = options.run(desk, options)
     except NOT_READ as error:
