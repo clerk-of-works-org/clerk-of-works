@@ -23,7 +23,7 @@ Clerk of Works is a set of deterministic guardrails for AI-assisted software del
 
 ## Principles that settle arguments
 
-- **The commit hook and CI are the security boundary.** The runtime agent guards are early feedback and best effort. A shell has endless spellings, so close a runtime gap when it is common or cheap, not spelling by spelling. Never describe the runtime guards as the boundary.
+- **Only the code host's rules stop a merge.** The commit hook can be got round on the machine, and CI shows. [What the clerk protects](threat-model.md) says what we claim: never claim more. The runtime agent guards are early feedback and best effort. A shell has endless spellings, so close a runtime gap when it is common or cheap, not spelling by spelling. Never describe the runtime guards as the boundary.
 - **Red lines always block.** These are secrets, forbidden files, protected paths and hook bypasses. A shell command that changes a protected path is reported after it ran instead. Exceptions to a red line must be visible in the change itself (a `clerk:allow-secret` comment, or `secrets_allow` and `forbidden_allow` in the protected config), never a commit trailer. CI cannot tell who wrote a trailer.
 - **Right when it fires.** Keep checks narrow, start new rules as warnings, and treat false alarms as bugs. Noise teaches people to ignore everything.
 - **Judge only what a change adds.** Existing code never blocks new work.

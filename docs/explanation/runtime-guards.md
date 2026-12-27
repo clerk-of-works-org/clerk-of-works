@@ -8,7 +8,7 @@ Runtime guards run in the agent hooks, while the agent works, not at commit time
 
 ## Early feedback, not the security boundary
 
-The boundary is the commit hook and CI, which read what actually changed, so secrets and forbidden files are refused there whatever happened while the agent worked. A change to a protected file is not refused there: it is [named for a person to review](../reference/checks.md#changes-to-what-judges-a-change). The runtime guards stop many mistakes and prompt-injected actions before they happen and tell the agent why, which saves a wasted commit. What a shell command does to a protected file is only reported after it ran.
+The commit hook and CI read what actually changed, so a secret or a forbidden file is refused at commit and fails the check in CI, whatever happened while the agent worked. The commit hook can be got round too, and [only your code host's rules stop a merge](threat-model.md). A change to a protected file is not refused there: it is [named for a person to review](../reference/checks.md#changes-to-what-judges-a-change). The runtime guards stop many mistakes and prompt-injected actions before they happen and tell the agent why, which saves a wasted commit. What a shell command does to a protected file is only reported after it ran.
 
 A shell has endless spellings, and the guards read commands, not running programs, so they are best effort. A gap is fixed when it is common or cheap to close, not chased spelling by spelling.
 

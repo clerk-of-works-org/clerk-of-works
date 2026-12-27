@@ -14,6 +14,12 @@ Background reading on how the clerk works and why it was built that way.
 
     Why the same checks run in agent hooks, git hooks and CI.
 
+-   :lucide-shield:{ .lg .middle } **[What the clerk protects](threat-model.md)**
+
+    ---
+
+    What it protects, whom it trusts, what it does not claim and what you must set up.
+
 -   :lucide-compass:{ .lg .middle } **[Design principles](design-principles.md)**
 
     ---
