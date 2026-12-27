@@ -154,10 +154,15 @@ class Card490(unittest.TestCase):
             "one cut": (_cut(SKIP), [SKIP]),
             "one reworded": (_cut(EDIT, "- Never edit `AGENTS.md`.\n"), [EDIT]),
             "one with an exception": (_cut(SKIP, f"- {SKIP} Unless in a hurry.\n"), [SKIP]),
+            "one with a second paragraph": (_cut(SKIP, f"- {SKIP}\n\n  Or not.\n"), [SKIP]),
             "one struck out": (_cut(SKIP, f"- ~~{SKIP}~~\n"), [SKIP]),
             "one in a comment": (_cut(KEYS, f"<!--\n- {KEYS}\n- Old.\n-->\n"), [KEYS]),
             "one in a code sample": (_cut(CHECK, f"\n```text\n- {CHECK}\n- Old.\n```\n"), [CHECK]),
             "one in another code sample": (_cut(SKIP, f"\n~~~\n\n- {SKIP}\n\n~~~\n"), [SKIP]),
+            "one in a sample with a sample": (
+                _cut(SKIP, f"\n````\n```\n\n- {SKIP}\n\n```\n~~~\n\n- {SKIP}\n\n````\n"),
+                [SKIP],
+            ),
             "one in an open comment": (_cut(SKIP) + f"\n<!--\n\n- {SKIP}\n", [SKIP]),
             "one in an open code sample": (_cut(SKIP) + f"\n```\n\n- {SKIP}\n", [SKIP]),
             "two lines left": (f"# Shop\n\n{INTRO}\n\n1. {FIRST}\n", RULES),
@@ -192,6 +197,8 @@ class Card490(unittest.TestCase):
         for text, lacks in (
             (OURS + SECTION, []),
             (OURS + SECTION.replace(f"- {SKIP}\n", ""), [SKIP]),
+            (OURS + SECTION.replace(SKIP, f"{SKIP} Unless in a hurry."), [SKIP]),
+            (OURS + SECTION.replace(f"- {KEYS}\n", f"<!--\n- {KEYS}\n- Old.\n-->\n"), [KEYS]),
             (OURS + f"\n{START}\n{END}\n", list(RULES)),
         ):
             with self.subTest(lacks=lacks):
@@ -220,9 +227,11 @@ class Card490(unittest.TestCase):
 
     @unittest.expectedFailure
     def test_a_file_in_utf_16_is_left_and_not_called_safe(self):
-        said, before, after = self.with_file(OURS.encode("utf-16"))
-        self.assertEqual(after, before, "card, N1: UTF-16")
-        self.assertIn("rules are NOT in it", said, "card, N2: UTF-16")
+        for more in ((), ("--pack", PACK)):
+            with self.subTest(more=more):
+                said, before, after = self.with_file(OURS.encode("utf-16"), *more)
+                self.assertEqual(after, before, "card, N1: UTF-16")
+                self.assertIn("rules are NOT in it", said, "card, N2: UTF-16")
 
     def test_a_projects_own_file_gets_the_section_once(self):
         for name, text in {
@@ -232,6 +241,7 @@ class Card490(unittest.TestCase):
             "with Clerk's headings": "# Agent instructions\n\n## Red lines\n\n## Commands\n",
             "with all of Clerk's rules": OURS + "".join(f"- {rule}\n" for rule in RULES),
             "with one line of Clerk's own": f"{OURS}\n{INTRO}\n",
+            "with one such line twice": f"{OURS}\n{INTRO}\n\n{INTRO}\n",
             "with Clerk's file as a sample": f"{OURS}\n```\n{WROTE}```\n",
         }.items():
             with self.subTest(name):
