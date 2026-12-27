@@ -22,9 +22,14 @@ REQUIRED = "docs/how-to/make-the-check-required.md"
 EVALS = "docs/how-to/add-an-eval-case.md"
 HOW = "docs/explanation/how-it-works.md"
 LIMIT = "A commit is checked only where the git hooks are set up and nobody skips them."
-LAUNCHER = "CI names it, and so does a commit, though not everywhere"
+LAUNCHER = "CI names it, and so does a commit, though not everywhere, for example"
 NOT_TRIED = "Not tried: a run on GitHub, GitLab or Azure DevOps, or the install over SSH."
 NOTICE = "The notice may name pip"
+IGNORES = "A pipeline with the secret `CLERK_SSH_KEY` ignores `CLERK_PACKAGE`"
+OLDER = "an older Clerk in CI can fail them"
+ORDER = "once everyone has upgraded"
+STAYS = "A required check does not stop a change that edits the pipeline file"
+VERSIONS = "<your version> -> <newest version>"
 UPGRADES = (
     "pipx upgrade clerk-of-works",
     "pip install --upgrade clerk-of-works",
@@ -82,7 +87,11 @@ class TestCard(unittest.TestCase):
         self.assertIn(NOTICE, flat(text), "2: the notice names pip to uv and mise users")
         self.assertNotIn("the exact command to update", text, "2: it is not always exact")
         self.assertIn("exact version", text, "2: uv and mise stay on an exact version")
-        self.assertIn("install.md#update-to-a-newer-release", read("docs/how-to/work-in-a-team.md"))
+        self.assertIn(ORDER, flat(text), "2: an older Clerk writes the older files back")
+        team = flat(read("docs/how-to/work-in-a-team.md"))
+        self.assertIn("install.md#update-to-a-newer-release", team, "2: no link")
+        self.assertNotIn("until then their commits ask", team, "2: only old git hooks ask")
+        self.assertIn("0.9.0 or older", team, "2: which git hooks ask")
 
     @until_built
     def test_3_the_pages_say_what_the_pipeline_installs(self):
@@ -90,6 +99,10 @@ class TestCard(unittest.TestCase):
         self.assertTrue(text, "3: no part on the pipeline")
         for words in ("newest", PIN, "CLERK_SSH_KEY", ".git@v<version>", "same pull request"):
             self.assertIn(words, text, "3: what it installs, and how to stay on one version")
+        self.assertIn(IGNORES, flat(text), "3: the key goes before the version")
+        self.assertIn(OLDER, flat(text), "3: why in the same pull request")
+        for name in (INSTALL, SET_UP):
+            self.assertNotRegex(read(name), "(?i)clerk's own pipeline", "3: it is the reader's")
         self.assertIn(NOT_TRIED, flat(text), "3: what was not tried")
         self.assertIn("(install.md#your-pipeline)", section(read(SET_UP), "## Add the pipeline"))
 
@@ -126,6 +139,7 @@ class TestCard(unittest.TestCase):
     @until_built
     def test_5_the_page_on_requiring_the_check_links_to_its_limits(self):
         limits = "explanation/threat-model.md"
+        self.assertIn(STAYS, read(REQUIRED), "5: the limit that is there stays")
         self.assertIn(f"](../{limits}#what-the-clerk-does-not-claim)", read(REQUIRED), "5: no link")
         self.assertIn(
             "\n## What the clerk does not claim\n", read(f"docs/{limits}"), "5: no such part"
@@ -141,10 +155,13 @@ class TestCard(unittest.TestCase):
                      "Known gaps: "):  # fmt: skip
             self.assertIn(line, printed)
             self.assertRegex(shown, rf"(?m)^{line}", "6: a line that the evals print")
-        self.assertNotRegex(read(EVALS), r"`gap-\w", "6: a list of gaps that ages")
+        for case in (ROOT / "evals/cases").glob("gap-*.toml"):
+            self.assertNotIn(case.stem, read(EVALS), "6: a list of gaps that ages")
 
     @until_built
     def test_7_no_old_version_in_an_example(self):
+        self.assertIn(VERSIONS, read(INSTALL), "7: the notice")
+        self.assertIn("Release the next version", read(HOW), "7: the row")
         for name in (INSTALL, HOW):
             with self.subTest(name=name):
                 self.assertEqual(re.findall(r"\b\d+\.\d+\.\d+\b", read(name)), [], "7: a version")
@@ -165,6 +182,11 @@ class TestCard(unittest.TestCase):
             LIMIT,
             LAUNCHER,
             NOT_TRIED,
+            IGNORES,
+            OLDER,
+            ORDER,
+            STAYS,
+            VERSIONS,
             NOTICE,
             ".git@v<version>",
             "### Your pipeline",
