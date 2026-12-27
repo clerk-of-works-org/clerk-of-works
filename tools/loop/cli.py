@@ -2,6 +2,7 @@
 
 import argparse
 import re
+import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -87,7 +88,7 @@ def main(
     try:
         repository = project.repository(options.repo)
     except project.Missing as error:
-        print(f"could not read: {error}", flush=True)
+        sys.stdout.write(f"could not read: {error}\n")
         return wait.COULD_NOT_READ
     config_file = Path(rules.__file__).with_name("config.toml")
     config = rules.load_config(config_file.read_text(encoding="utf-8"))
