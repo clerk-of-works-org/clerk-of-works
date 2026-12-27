@@ -19,42 +19,55 @@ from tests.helpers import TempRepo
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = "docs/explanation/threat-model.md"
 CLAIM = "On its own, the clerk warns and shows. It does not stop a merge."
-PROTECTED, TRUST, LAYERS, NOT_CLAIMED, SET_UP = HEADINGS = (
-    "What is protected", "Who is trusted", "What each layer is for",
-    "What the clerk does not claim", "What you must set up")  # fmt: skip
-THINGS = ("Main branch", "Secrets", "Files that govern the checks", "Your machine",
-          "Record of who did what")  # fmt: skip
-# The owner approved these words by merging the card.
-LIMITS = (
-    "To hold an agent on its own machine",
-    "To stop data being sent out",
-    "To hold an administrator",
-    "To prove who wrote a line in a commit",
-    "To stop a deleted `.git`, or bring it back",
-    "To stop a merge by itself",
-    "To find every secret",
-    "To show that code is right, or that a person read it",
-)
-# What has been tried, by the first words of its row or bullet. Nothing else may say so.
-TRIED = {
-    PROTECTED: (THINGS[1], THINGS[2], THINGS[4]),
-    TRUST: ("The base branch's config",),
-    LAYERS: (),
-    NOT_CLAIMED: tuple(LIMITS[number] for number in (0, 1, 3, 6)),
-    SET_UP: (),
+# The page's skeleton: under each heading, the first words of every item and its mark. The owner
+# approved the words under the fourth by merging the card.
+READ, TRIED, NOT_TRIED = "read", "tried", "not tried"
+NOT_CLAIMED, SET_UP = "What the clerk does not claim", "What you must set up"
+PAGE_HOLDS = {
+    "What is protected": (
+        ("Main branch", READ),
+        ("Secrets", TRIED),
+        ("Files that govern the checks", TRIED),
+        ("Your machine", READ),
+        ("Record of who did what", TRIED),
+    ),
+    "Who is trusted": (
+        ("The accountable person", READ),
+        ("The base branch's config", TRIED),
+        ("The code host and the CI service", READ),
+        ("A package registry", READ),
+        ("Not trusted: agents", READ),
+        ("Not trusted: what agents read", READ),
+        ("Not trusted: a branch", READ),
+    ),
+    "What each layer is for": (
+        ("Agent hooks", READ),
+        ("Commit hook", READ),
+        ("CI", READ),
+        ("Your code host's rules", READ),
+    ),
+    NOT_CLAIMED: (
+        ("To hold an agent on its own machine", TRIED),
+        ("To stop data being sent out", TRIED),
+        ("To hold an administrator", READ),
+        ("To prove who made a commit, from the lines typed in it", TRIED),
+        ("To stop a deleted `.git`, or bring it back", READ),
+        ("To stop a merge by itself", READ),
+        ("To find every secret", TRIED),
+        ("To show that code is right, or that a person read it", NOT_TRIED),
+    ),
+    SET_UP: (
+        ("Turn CI on", READ),
+        ("Give agents an account of their own", NOT_TRIED),
+        ("Turn on merge rules", READ),
+        ("Ask for code owner review", READ),
+        ("Make the clerk a required check", NOT_TRIED),
+        ("Keep secrets away from branch jobs", NOT_TRIED),
+    ),
 }
-# Clerk, CI or a check said to stop a merge, unless the sentence says not, never or only.
-STOPS = re.compile(
-    r"\b(?:clerk|CI|checks?)\b[^.|]*\b(?:block|stop|prevent|refuse)s?\b[^.|]*\bmerg", re.I
-)
-NEEDED = (
-    "turn CI on",
-    "an account of their own",
-    "merge rules",
-    "code owner",
-    "required check",
-    "secrets",
-)
+# Clerk, CI or a check said to stop a merge, in one clause that has no not, never or only.
+STOPS = re.compile(r"\b(clerk|CI|checks?)\b.*\b(block|stop|prevent|refuse)s?\b.*\bmerg", re.I)
+DENIED = re.compile(r"\b(not|never|only|neither|cannot)\b", re.I)
 MARK = re.compile(r"\((tried|read|not tried)\)")
 # Sentences of today that say more than the code gives.
 OLD = {
@@ -87,15 +100,33 @@ OLD_ELSEWHERE = {
     "docs/explanation/how-it-works.md": (
         "nothing merges without passing",
         "so they are the security boundary",
+        "CI is the layer that must not be skipped",
+        "What never bends",
+        "A few rules never bend",
         "the hooks enforce the rules whether or not anyone remembers them",
     ),
     "docs/explanation/runtime-guards.md": ("The boundary is the commit hook and CI",),
     "docs/explanation/design-principles.md": ("CI still enforces the checks",),
     "docs/explanation/product-principles.md": ("The commit hook and CI are the security boundary",),
 }
-# Each of these gets round a check. The page names limits, never ways.
-WAYS = ("--no-verify", "hooksPath", "allow-secret", "secrets_allow", "forbidden_allow",
-        ".clerk/bin", ".git/hooks", "skip ci", "rm -", "curl", "```")  # fmt: skip
+# The page names limits, never ways. It may put these in code marks and nothing else, and none of
+# the others may stand in plain words either.
+CODE = {"clerk init", "clerk init --ci", ".git"}
+WAYS = (
+    "--no-verify",
+    "hooksPath",
+    "allow-secret",
+    "secrets_allow",
+    "forbidden_allow",
+    ".clerk/bin",
+    ".git/hooks",
+    "commit -n",
+    "skip ci",
+    "rm -",
+    "curl",
+    "```",
+    "~~~",
+)
 OURS = ("main-check", "tools/", "ryxn", "ryan", "how-this-repository-builds-itself")
 until_built = unittest.expectedFailure
 
@@ -130,6 +161,19 @@ def items(text: str) -> list[str]:
     return found
 
 
+def lead(item: str) -> str:
+    """The words in bold that a bullet or a row starts with."""
+    found = re.match(r"(?:[-*+]|\d+\.|\|)\s*\*\*(.+?)\*\*", item)
+    return found[1].rstrip(" .:,") if found else ""
+
+
+def outside(text: str) -> list[str]:
+    """The words of a section that stand in no bullet and in no table."""
+    kept = [line for line in text.splitlines()
+            if not re.match(r"\s*(?:[-*+]|\d+\.)\s|\||\s{2,}\S", line)]  # fmt: skip
+    return " ".join(kept).split()
+
+
 def run(repo: TempRepo, *words: str, **more: object) -> tuple[int, str]:
     """A command as its user runs it, without what says that an agent or CI started it."""
     env = {k: v for k, v in os.environ.items()
@@ -150,18 +194,18 @@ class TestCard(unittest.TestCase):
         self.assertTrue(page, "N1: there is no page")
         for mark in ("(tried)", "(read)", "(not tried)"):
             self.assertIn(mark, page.partition("\n## ")[0], "N1: the marks are not explained")
-        for heading in HEADINGS:
-            found = items(section(page, heading))
-            self.assertTrue(found, f"N1: nothing is stated under {heading}")
+        for heading, expected in PAGE_HOLDS.items():
+            text = section(page, heading)
+            found = items(text)
+            with self.subTest(heading=heading):
+                self.assertEqual(
+                    [(lead(item), *MARK.findall(item)) for item in found], list(expected),
+                    "N1: not the first words and marks on the card",
+                )  # fmt: skip
+                self.assertEqual(outside(text), [], "N1: this is said with no mark")
             for item in found:
                 with self.subTest(item=item[:60]):
-                    self.assertEqual(len(MARK.findall(item)), 1, "N1: not exactly one mark")
                     self.assertRegex(item, MARK.pattern + r"\.?\s*\|?$", "N1: the mark is not last")
-        for heading, tried in TRIED.items():
-            for item in items(section(page, heading)):
-                with self.subTest(item=item[:60]):
-                    shown = any(words in item for words in tried)
-                    self.assertEqual("(tried)" in item, shown, "N1: not the mark on the card")
 
     def test_n1_what_the_page_calls_tried_is_so(self):
         """Passes today. The page may say `(tried)` of these, so they must go on being so."""
@@ -245,20 +289,14 @@ class TestCard(unittest.TestCase):
                 self.assertEqual(code, answer, said)
 
     @until_built
-    def test_n1_each_protected_thing_has_a_row(self):
-        rows = [re.sub(r"[|*\s]+", " ", item).strip()
-                for item in items(section(read(PAGE), PROTECTED))]  # fmt: skip
-        for thing in THINGS:
-            with self.subTest(thing=thing):
-                self.assertTrue(any(row.startswith(thing) for row in rows), f"N1: no row: {thing}")
-
-    @until_built
     def test_n2_no_way_round_a_check_is_given(self):
         page = read(PAGE).lower()
         self.assertTrue(page, "N2: there is no page")
         for way in WAYS:
             with self.subTest(way=way):
                 self.assertNotIn(way.lower(), page, "N2: the page gives a way round a check")
+        spans = {span.strip() for span in re.findall(r"`([^`]+)`", page)}
+        self.assertLessEqual(spans, CODE, "N2: the page names a command, file or setting")
 
     @until_built
     def test_n3_the_same_limit_stands_in_all_three(self):
@@ -271,19 +309,14 @@ class TestCard(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(CLAIM, flat(text), f"N3: {name} does not say the limit")
         for name, text in ((PAGE, page), ("README.md", readme), ("SECURITY.md", policy)):
-            for said in STOPS.finditer(text):
-                with self.subTest(name=name, said=said[0]):
-                    self.assertRegex(said[0], r"\b(not|never|only)\b", f"N3: {name}")
-        self.assertIn("threat-model", readme, "N3: the README does not link to the page")
+            for clause in re.split(r"[.,;:|\n]", text):
+                if STOPS.search(clause):
+                    with self.subTest(name=name, clause=clause):
+                        self.assertRegex(clause, DENIED, f"N3: {name}")
+        self.assertRegex(
+            readme, r"\]\([^)]*threat-model", "N3: the README does not link to the page"
+        )
         self.assertIn(f"({PAGE}", policy, "N3: SECURITY.md does not link to the page")
-
-    @until_built
-    def test_n3_what_the_clerk_does_not_claim(self):
-        found = items(section(read(PAGE), NOT_CLAIMED))
-        self.assertEqual(
-            [item[2:].partition("**")[2].partition("**")[0].rstrip(".:") for item in found],
-            list(LIMITS), "N3: not the list that the owner approved",
-        )  # fmt: skip
 
     @until_built
     def test_n4_the_old_sentences_are_gone(self):
@@ -303,16 +336,15 @@ class TestCard(unittest.TestCase):
     @until_built
     def test_the_page_is_short_found_and_for_adopters(self):
         page = read(PAGE)
-        self.assertEqual(tuple(re.findall(r"^## (.*)$", page, re.M)), HEADINGS, "the five headings")
-        self.assertLessEqual(len(page.split()), 900, "the page is over 900 words")
+        self.assertEqual(
+            tuple(re.findall(r"^## (.*)$", page, re.M)), tuple(PAGE_HOLDS), "the five headings"
+        )
+        self.assertLessEqual(len(re.findall(r"\S*\w\S*", page)), 900, "the page is over 900 words")
         for name in OURS:
             self.assertNotIn(name, page.lower(), "the page speaks of this repository's own set-up")
-        to_do = items(section(page, SET_UP))
-        for words in NEEDED:
-            self.assertTrue(
-                any(words.lower() in item.lower() for item in to_do), f"to set up: {words}"
-            )
-        required = " ".join(item for item in to_do if "required check" in item.lower())
+        required = " ".join(
+            item for item in items(section(page, SET_UP)) if "required check" in lead(item)
+        )
         self.assertRegex(required, r"\]\([^)]+\)", "the required check has no link")
         nav = json.dumps(tomllib.loads(read("zensical.toml"))["project"]["nav"])
         self.assertIn(PAGE.removeprefix("docs/"), nav, "the page is not in the site's menu")
@@ -322,9 +354,12 @@ class TestCard(unittest.TestCase):
         """Passes today, as it reads the card itself."""
         card = read("work/281/card.md")
         listed = re.findall(r"^\d\. (To .*)$", card.partition("## For the engineer")[0], re.M)
-        self.assertEqual(tuple(listed), LIMITS)
-        for words in (CLAIM, *HEADINGS, *THINGS, *NEEDED):
-            self.assertIn(words, card)
+        self.assertEqual(listed, [words for words, _ in PAGE_HOLDS[NOT_CLAIMED]])
+        self.assertIn(CLAIM, card)
+        for heading, expected in PAGE_HOLDS.items():
+            self.assertIn(f"`## {heading}`", card)
+            for words, mark in expected if heading != NOT_CLAIMED else ():
+                self.assertIn(f"`{words}` ({mark}", card)
 
 
 if __name__ == "__main__":
