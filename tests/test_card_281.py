@@ -61,13 +61,13 @@ PAGE_HOLDS = {
         ("Give agents an account of their own", NOT_TRIED),
         ("Turn on merge rules", READ),
         ("Ask for code owner review", READ),
-        ("Make the clerk a required check", NOT_TRIED),
+        ("Make the clerk a required check", READ),
         ("Keep secrets away from branch jobs", NOT_TRIED),
     ),
 }
-# Clerk, CI or a check said to stop a merge, in one clause that has no not, never or only.
+# Clerk, CI or a check said to stop a merge, in one clause that has no not, never or the like.
 STOPS = re.compile(r"\b(clerk|CI|checks?)\b.*\b(block|stop|prevent|refuse)s?\b.*\bmerg", re.I)
-DENIED = re.compile(r"\b(not|never|only|neither|cannot)\b", re.I)
+DENIED = re.compile(r"\b(not|never|neither|cannot)\b", re.I)
 MARK = re.compile(r"\((tried|read|not tried)\)")
 # Sentences of today that say more than the code gives.
 OLD = {
@@ -345,7 +345,7 @@ class TestCard(unittest.TestCase):
         required = " ".join(
             item for item in items(section(page, SET_UP)) if "required check" in lead(item)
         )
-        self.assertRegex(required, r"\]\([^)]+\)", "the required check has no link")
+        self.assertIn("](../how-to/make-the-check-required.md", required, "no link to its page")
         nav = json.dumps(tomllib.loads(read("zensical.toml"))["project"]["nav"])
         self.assertIn(PAGE.removeprefix("docs/"), nav, "the page is not in the site's menu")
         self.assertIn("(threat-model.md)", read("docs/explanation/index.md"), "not in the index")
