@@ -511,7 +511,7 @@ class ExistingHookTests(_Case):
         before = _snapshot(hook.parent)["pre-commit"]
         self.assertEqual(self.doctor_line(), "fix")
         self.init()
-        self.assertEqual(self.doctor_line(), "ok")
+        self.assertEqual(self.doctor_line(), "fix")  # Husky is not set up here
         self.assertLess(hook.read_text().index("check --staged"), hook.read_text().index(text))
         setup.uninstall(self.root)
         self.assertEqual(_snapshot(hook.parent), {"pre-commit": before})

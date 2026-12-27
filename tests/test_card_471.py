@@ -22,7 +22,6 @@ from clerk_of_works.setup import pre_commit_yaml_block
 from tests.helpers import FAKE_AWS_KEY, SH, TempRepo
 
 needs_sh = unittest.skipIf(os.name == "nt" or SH is None, "clerk is started by a shell script")
-until_built = unittest.expectedFailure
 
 HERE = Path(__file__).parent.parent
 SITE = "https://clerk-of-works-org.github.io/clerk-of-works/how-to/"
@@ -197,7 +196,6 @@ class CommitTests(Project):
             self.assertNotIn(promise, start, f"card, N2, what init begins with, {name}")
         self.assertEqual(self.key_refused(), checked, f"card: a real commit, {name}")
 
-    @until_built
     def test_n2_the_framework_without_clerk_is_named_by_both(self):
         for name, config, hook in (
             ("no entry", "repos: []\n", RUNNER),
@@ -238,7 +236,6 @@ class CommitTests(Project):
         for promise in SAFE:
             self.assertNotIn(promise, said.partition("\n\n")[0], "card, N2")
 
-    @until_built
     def test_n2_a_hook_without_clerk_is_named_by_both(self):
         self.hook(OWN)
         self.agree(False, "a hook in Python")
@@ -259,7 +256,6 @@ class CommitTests(Project):
             (self.root / ".husky/_/pre-commit").chmod(mode)
             self.agree(mode == 0o755, f"Husky, set up, its hook with mode {mode:o}")
 
-    @until_built
     def test_what_init_prints_can_be_pasted(self):
         for indent, dash in (("", "- "), ("  ", "- "), ("    ", "- "), ("  ", "-   ")):
             with self.subTest(indent=len(indent), dash=dash):
@@ -279,7 +275,6 @@ class CommitTests(Project):
                 self.assertNotIn(COMMITS, self.last(again))
                 self.assertTrue(self.key_refused(), "card: ends with commits that are checked")
 
-    @until_built
     def test_n4_an_honest_commit_goes_through(self):
         """All hooks installed, and the block as Clerk prints it: work can still be committed."""
         (self.root / CONFIG).write_text(ENTRY)
@@ -302,7 +297,6 @@ class CommitTests(Project):
 
 @needs_sh
 class MergeAndHookTests(Project):
-    @until_built
     def test_a_pipeline_is_looked_for_by_both(self):
         gitlab = "include: [{local: .gitlab/clerk.gitlab-ci.yml}]\n"
         for path, text, found in (
@@ -346,7 +340,6 @@ class MergeAndHookTests(Project):
         self.assertEqual(code, 0, f"card, N3: doctor does not end either: {said}")
         self.assertIn("a pipeline runs clerk", said)
 
-    @until_built
     def test_n2_a_new_pipeline_is_not_called_enough(self):
         for host in ("github", "gitlab", "azure"):
             with self.subTest(host):
@@ -363,7 +356,6 @@ class MergeAndHookTests(Project):
         points = self.last(self.init("--ci", "azure"))
         self.assertIn(".azure/clerk-pipeline.yml", points.get(NOT_REQUIRED, ""), "card: Azure")
 
-    @until_built
     def test_n2_hooks_that_may_not_find_clerk_are_named_by_both(self):
         if shutil.which("clerk", path=os.defpath):
             self.skipTest("clerk stands where every hook finds it")
@@ -429,7 +421,6 @@ class NothingWorseTests(Project):
 
 
 class PageTests(unittest.TestCase):
-    @until_built
     def test_the_pages_say_it(self):
         def page(rel: str) -> str:
             path = HERE / "docs" / rel
