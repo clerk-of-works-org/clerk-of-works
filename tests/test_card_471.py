@@ -9,10 +9,12 @@ puts the file of the message after them. The real one is tried by hand, as the c
 
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -26,9 +28,13 @@ HERE = Path(__file__).parent.parent
 SITE = "https://clerk-of-works-org.github.io/clerk-of-works/how-to/"
 CONFIG, HOOK = ".pre-commit-config.yaml", ".git/hooks/pre-commit"
 HEAD, WORKS = "Not protected yet:", "works in the background"
-SAFE = ("before each commit", "Commit checks and CI")  # what `init` said at its start, always
+SAFE = (
+    "before each commit",
+    "Commit checks and CI",
+    "adds checks",
+)  # what `init` said at its start, always
 COMMITS, MERGES, HOOKS = "Commits may go unchecked", "Merges are not checked", "Agent hooks may"
-NOT_REQUIRED = "Merges are not stopped"
+NOT_REQUIRED = "Merges may not be stopped"
 ENTRY = "repos:\n" + pre_commit_yaml_block() + "\n"
 # The entry of 0.9.0, which the launcher does not know: with it, no commit can be made.
 OLD_LINE = "      entry: sh .clerk/bin/hook commit-msg"
@@ -101,6 +107,36 @@ class Project(unittest.TestCase):
         self.assertEqual(code, 0, said)
         return said
 
+    def at_a_terminal(self, *command: str) -> int:
+        """Clerk's exit code at a terminal where nobody types: a question would wait for ever."""
+        import pty  # not on Windows
+
+        ours, its = pty.openpty()
+        self.addCleanup(os.close, ours)
+        done = subprocess.Popen(
+            [str(self.clerk), *command],
+            cwd=self.root,
+            env=self.env,
+            stdin=its,
+            stdout=its,
+            stderr=its,
+        )
+        os.close(its)
+        said, end = b"", time.monotonic() + 30
+        while time.monotonic() < end:
+            if not select.select([ours], [], [], 0.2)[0]:
+                continue
+            try:
+                part = os.read(ours, 4096)
+            except OSError:  # Linux: the other end is closed
+                part = b""
+            if not part:
+                return done.wait(10)
+            said += part
+        done.kill()
+        done.wait(10)
+        self.fail(f"card, N3: a question at a terminal: {said[-300:]!r}")
+
     def last(self, said: str) -> dict[str, str]:
         """The points of the last part of what init said, by their first words."""
         _, found, end = said.partition(f"\n{HEAD}\n")
@@ -170,6 +206,7 @@ class CommitTests(Project):
             ("the framework's hook is not installed", ENTRY, ""),
             ("a hook that starts something else", ENTRY, "#!/bin/sh\necho mine\n"),
             ("a hook that only names it", ENTRY, "#!/bin/sh\n# hook-impl\necho use pre-commit\n"),
+            ("a hook that git skips, not executable", ENTRY, RUNNER),
             ("a name and no entry", ENTRY.replace("entry: sh", "name: sh"), RUNNER),
         ):
             with self.subTest(name):
@@ -177,17 +214,29 @@ class CommitTests(Project):
                 (self.root / CONFIG).write_text(config)
                 if hook:
                     self.hook(hook)
+                if "not executable" in name:
+                    (self.root / HOOK).chmod(0o644)
                 self.agree(False, name)
         self.setUp()
         (self.root / CONFIG).mkdir()
         self.assertIn(COMMITS, self.last(self.init()), "card: init could not look")
         self.assertTrue(self.bad(CONFIG), "card: doctor says so too, and does not end")
         self.setUp()
-        (self.root / CONFIG).write_text(ENTRY)
+        (self.root / CONFIG).write_text(
+            ENTRY.replace("hook pre-commit\n", "hook pre-commit  # ours\n")
+        )
         self.hook(RUNNER)
         for other in ("pre-push", "prepare-commit-msg"):  # doctor asks for these as well
             (self.root / HOOK).with_name(other).write_text("#!/bin/sh\n")
         self.agree(True, "the entry and the hook")
+        self.setUp()  # `init` begins with more when it is for Kiro, and when there is a pipeline
+        (self.root / CONFIG).write_text("repos: []\n")
+        (self.root / ".github/workflows").mkdir(parents=True)
+        (self.root / ".github/workflows/ci.yml").write_text(WORKFLOW)
+        said = self.init("--agents", "kiro")
+        self.assertIn(COMMITS, self.last(said))
+        for promise in SAFE:
+            self.assertNotIn(promise, said.partition("\n\n")[0], "card, N2")
 
     @until_built
     def test_n2_a_hook_without_clerk_is_named_by_both(self):
@@ -201,13 +250,14 @@ class CommitTests(Project):
         self.agree(False, "Husky, not set up")
         self.run_it("git", "config", "core.hooksPath", ".husky/_")
         self.assertIn(COMMITS, self.last(self.init()), "card, N2: Husky's folder is empty")
-        self.setUp()
-        (self.root / ".husky/_").mkdir(parents=True)
-        (self.root / ".husky/pre-commit").write_text("echo mine\n")
-        self.run_it("git", "config", "core.hooksPath", ".husky/_")
-        (self.root / ".husky/_/pre-commit").write_text("#!/bin/sh\nsh -e .husky/pre-commit\n")
-        (self.root / ".husky/_/pre-commit").chmod(0o755)
-        self.agree(True, "Husky, set up")
+        for mode in (0o644, 0o755):
+            self.setUp()
+            (self.root / ".husky/_").mkdir(parents=True)
+            (self.root / ".husky/pre-commit").write_text("echo mine\n")
+            self.run_it("git", "config", "core.hooksPath", ".husky/_")
+            (self.root / ".husky/_/pre-commit").write_text("#!/bin/sh\nsh -e .husky/pre-commit\n")
+            (self.root / ".husky/_/pre-commit").chmod(mode)
+            self.agree(mode == 0o755, f"Husky, set up, its hook with mode {mode:o}")
 
     @until_built
     def test_what_init_prints_can_be_pasted(self):
@@ -266,6 +316,7 @@ class MergeAndHookTests(Project):
             ("Jenkinsfile", "sh 'clerk check --base x'\n", True),
             ("Jenkinsfile", "// sh 'clerk check --base x'\n", False),
             (".github/workflows/ci.yml", "      - name: clerk check, not yet\n", False),
+            (".github/workflows/ci.yml", "      - run: make  # clerk check later\n", False),
             (".gitlab-ci.yml", "test: {script: [make]}\n", False),
             ("azure-pipelines.yml", "steps: []\n", False),
         ):
@@ -288,6 +339,12 @@ class MergeAndHookTests(Project):
                 self.assertNotIn(HEAD, said, "card: as short as today")
                 [unseen] = [ln for ln in doctor if "a failing check stops a merge" in ln]
                 self.assertRegex(unseen, "^info .*cannot see", "card: what Clerk cannot see")
+        (self.root / ".github/workflows").mkdir(parents=True)
+        (self.root / ".github/workflows/ci.yml").write_text(WORKFLOW)
+        (self.root / ".github/workflows/ci.yml").chmod(0)  # as root, it can still be read
+        code, said = self.run_it(str(self.clerk), "doctor")
+        self.assertEqual(code, 0, f"card, N3: doctor does not end either: {said}")
+        self.assertIn("a pipeline runs clerk", said)
 
     @until_built
     def test_n2_a_new_pipeline_is_not_called_enough(self):
@@ -344,7 +401,16 @@ class NothingWorseTests(Project):
         }
         for path, text in mine.items():
             (self.root / path).write_text(text, encoding="latin-1")
+        for tool in ("pre-commit", "prek"):  # there to be run, and to tell if it was
+            (self.clerk.parent / tool).write_text(f"#!/bin/sh\necho {tool} >>'{self.home}/ran'\n")
+            (self.clerk.parent / tool).chmod(0o755)
+        hooks = sorted(path.name for path in (self.root / HOOK).parent.iterdir())
+        self.assertNotIn(HEAD, self.init("--dry-run"), "card: --dry-run looks for no gap")
         self.init()
+        self.assertEqual(self.at_a_terminal("init", "--agents", "claude"), 0)
+        self.assertFalse((self.home / "ran").exists(), "card, N1: init ran the tool itself")
+        now = sorted(path.name for path in (self.root / HOOK).parent.iterdir())
+        self.assertEqual(now, hooks, "card, N1: git's hooks")
         for path, text in mine.items():
             now = (self.root / path).read_text(encoding="latin-1")
             self.assertEqual(now, text, f"card, N1: {path}")
