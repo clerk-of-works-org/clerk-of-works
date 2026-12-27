@@ -26,6 +26,7 @@ HERE = Path(__file__).parent.parent
 SITE = "https://clerk-of-works-org.github.io/clerk-of-works/how-to/"
 CONFIG, HOOK = ".pre-commit-config.yaml", ".git/hooks/pre-commit"
 HEAD, WORKS = "Not protected yet:", "works in the background"
+SAFE = ("before each commit", "Commit checks and CI")  # what `init` said at its start, always
 COMMITS, MERGES, HOOKS = "Commits may go unchecked", "Merges are not checked", "Agent hooks may"
 NOT_REQUIRED = "Merges are not stopped"
 ENTRY = "repos:\n" + pre_commit_yaml_block() + "\n"
@@ -155,6 +156,9 @@ class CommitTests(Project):
         self.assertEqual(COMMITS in points, not checked, f"card, N2, init, {name}: {said[-900:]}")
         self.assertEqual(bool(doctor), not checked, f"card, N2, doctor, {name}: {doctor}")
         self.assertEqual(WORKS in said, checked, f"card, N2, the third step, {name}")
+        for promise in () if checked else SAFE:
+            start = said.partition("\n\n")[0]
+            self.assertNotIn(promise, start, f"card, N2, what init begins with, {name}")
         self.assertEqual(self.key_refused(), checked, f"card: a real commit, {name}")
 
     @until_built
@@ -165,6 +169,8 @@ class CommitTests(Project):
             ("only the entry of another hook", ENTRY.replace("hook pre-commit", "hook x"), RUNNER),
             ("the framework's hook is not installed", ENTRY, ""),
             ("a hook that starts something else", ENTRY, "#!/bin/sh\necho mine\n"),
+            ("a hook that only names it", ENTRY, "#!/bin/sh\n# hook-impl\necho use pre-commit\n"),
+            ("a name and no entry", ENTRY.replace("entry: sh", "name: sh"), RUNNER),
         ):
             with self.subTest(name):
                 self.setUp()
@@ -172,6 +178,10 @@ class CommitTests(Project):
                 if hook:
                     self.hook(hook)
                 self.agree(False, name)
+        self.setUp()
+        (self.root / CONFIG).mkdir()
+        self.assertIn(COMMITS, self.last(self.init()), "card: init could not look")
+        self.assertTrue(self.bad(CONFIG), "card: doctor says so too, and does not end")
         self.setUp()
         (self.root / CONFIG).write_text(ENTRY)
         self.hook(RUNNER)
@@ -189,6 +199,8 @@ class CommitTests(Project):
         (self.root / ".husky/_").mkdir(parents=True)
         (self.root / ".husky/pre-commit").write_text("echo mine\n")
         self.agree(False, "Husky, not set up")
+        self.run_it("git", "config", "core.hooksPath", ".husky/_")
+        self.assertIn(COMMITS, self.last(self.init()), "card, N2: Husky's folder is empty")
         self.setUp()
         (self.root / ".husky/_").mkdir(parents=True)
         (self.root / ".husky/pre-commit").write_text("echo mine\n")
@@ -199,12 +211,12 @@ class CommitTests(Project):
 
     @until_built
     def test_what_init_prints_can_be_pasted(self):
-        for indent in ("", "  ", "    "):
-            with self.subTest(indent=len(indent)):
+        for indent, dash in (("", "- "), ("  ", "- "), ("    ", "- "), ("  ", "-   ")):
+            with self.subTest(indent=len(indent), dash=dash):
                 self.setUp()
-                mine = (
-                    f"repos:\n{indent}- repo: meta\n{indent}  hooks:\n{indent}    - id: identity\n"
-                )
+                inner = "\n" + indent + " " * len(dash)
+                first = f"# - repo: x\nrepos:\n{indent}{dash}repo: meta"
+                mine = f"{first}{inner}hooks:{inner}  - id: identity\n"
                 (self.root / CONFIG).write_text(mine)
                 self.install()
                 printed = self.init()
@@ -252,6 +264,10 @@ class MergeAndHookTests(Project):
             (".gitlab-ci.yml", gitlab, True),
             ("azure-pipelines.yml", "  - script: clerk check --base x\n", True),
             ("Jenkinsfile", "sh 'clerk check --base x'\n", True),
+            ("Jenkinsfile", "// sh 'clerk check --base x'\n", False),
+            (".github/workflows/ci.yml", "      - name: clerk check, not yet\n", False),
+            (".gitlab-ci.yml", "test: {script: [make]}\n", False),
+            ("azure-pipelines.yml", "steps: []\n", False),
         ):
             with self.subTest(path=path, text=text):
                 self.setUp()
@@ -263,7 +279,10 @@ class MergeAndHookTests(Project):
                 self.assertEqual(bool(self.bad("pipeline runs clerk")), not found, doctor)
                 self.assertIn(WORKS, said, "card: a missing pipeline leaves the third step")
                 if not found:
-                    self.assertIn("clerk init --ci", points[MERGES])
+                    host = {".gitlab-ci.yml": "gitlab", "azure-pipelines.yml": "azure"}
+                    want = f"clerk init --ci {host.get(path, 'github')}`"
+                    want = "`clerk check --base" if path == "Jenkinsfile" else want
+                    self.assertIn(want, points[MERGES], "card: a command that works here")
                     self.assertIn(f"{SITE}make-the-check-required/", points[MERGES])
                     continue
                 self.assertNotIn(HEAD, said, "card: as short as today")
@@ -282,6 +301,10 @@ class MergeAndHookTests(Project):
         (self.root / ".gitlab-ci.yml").write_text("test: {script: [make]}\n")
         points = self.last(self.init("--ci", "gitlab"))
         self.assertIn("include:", points.get(MERGES, ""), "card: written, but GitLab reads it not")
+        self.setUp()
+        (self.root / "azure-pipelines.yml").write_text("steps: []\n")
+        points = self.last(self.init("--ci", "azure"))
+        self.assertIn(".azure/clerk-pipeline.yml", points.get(NOT_REQUIRED, ""), "card: Azure")
 
     @until_built
     def test_n2_hooks_that_may_not_find_clerk_are_named_by_both(self):
@@ -330,6 +353,13 @@ class NothingWorseTests(Project):
                 self.setUp()
                 (self.root / path).mkdir()
                 self.init()
+        self.setUp()
+        (self.root / ".github/workflows").mkdir(parents=True)
+        workflow = self.root / ".github/workflows/ci.yml"
+        workflow.write_text(WORKFLOW)
+        workflow.chmod(0)  # nobody but root can read it: as root this shows nothing
+        self.init()
+        self.init("--ci", "github")
 
 
 class PageTests(unittest.TestCase):
