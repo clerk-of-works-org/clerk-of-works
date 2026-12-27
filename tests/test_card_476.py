@@ -39,6 +39,7 @@ sys.path.insert(0, "")
 sys.dont_write_bytecode = True
 good = bad = 0
 for file in sys.argv[1:] or sorted(map(str, pathlib.Path("tests").rglob("test_*.py"))):
+    sys.path.insert(0, str(pathlib.Path(file).parent))
     try:
         spec = importlib.util.spec_from_file_location(pathlib.Path(file).stem, file)
         module = importlib.util.module_from_spec(spec)
@@ -62,18 +63,19 @@ for file; do sh "$file" || { echo "bad: $file"; exit 1; }; n=$((n + 1)); done
 echo "$n scripts held"
 """
 # What each project holds on main, and what the branch adds: code, a test that needs it, and a test
-# that would have passed before.
+# that passes on main's code too, but only with the helper that the branch puts beside it.
 PROJECTS = {
     "pytest": {
         "main": {
             "app/__init__.py": "def one():\n    return 1\n",
             "tests/test_one.py": "from app import one\n\ndef test_one():\n    assert one() == 1\n",
-            "tests/help.py": "ONE = 1\n",
         },
         "branch": {
             "app/__init__.py": "def one():\n    return 1\n\n\ndef two():\n    return 2\n",
             "tests/test_two.py": "from app import two\n\ndef test_two():\n    assert two() == 2\n",
-            "tests/test_old.py": "from app import one\n\ndef test_old():\n    assert one() == 1\n",
+            "tests/test_old.py": "from app import one\nfrom more import ONE\n\n"
+            "def test_old():\n    assert one() == ONE\n",
+            "tests/more.py": "ONE = 1\n",
         },
         "tests": {"files": ["tests/**/test_*.py"], "beside": ["tests/**"],
                   "uncounted": ["tests/**"], "code": ["app", "tests"]},
@@ -89,7 +91,8 @@ PROJECTS = {
         "branch": {
             "lib/say.sh": "one() { echo 1; }\ntwo() { echo 2; }\n",
             "check/two.check.sh": '. ./lib/say.sh\n[ "$(two)" = 2 ]\n',
-            "check/old.check.sh": '. ./lib/say.sh\n[ "$(one)" = 1 ]\n',
+            "check/old.check.sh": '. ./lib/say.sh\n. ./check/more.sh\n[ "$(one)" = "$ONE" ]\n',
+            "check/more.sh": "ONE=1\n",
         },
         "tests": {"files": ["check/*.check.sh"], "beside": ["check/**"],
                   "uncounted": ["check/**"], "code": ["lib", "check"]},
@@ -204,6 +207,11 @@ class Card476(earlier.Tools):
             ("as it was measured", {}, 0),
             ("coverage passed", {"gates": block["gates"].replace("e=none", "e=pass")}, 1),
             ("lint is left out", {"gates": block["gates"].replace("lint=pass", "lint=none")}, 1),
+            (
+                "a step of its own is not named",
+                {"gates": block["gates"].replace(" types=pass", "")},
+                1,
+            ),
             ("a number for the base", {"fails-on-main": "1"}, 1),
         ):
             with self.subTest(name):
@@ -231,6 +239,7 @@ class Card476(earlier.Tools):
         checkout, settings = self.project("shell")
         for name, command, good in (
             ("it ran three", says("3 scripts held"), True),
+            ("it says so among its errors", "sh -c 'echo 3 scripts held >&2'", True),
             ("it ran none", says("0 scripts held"), False),
             ("it does not say", says("all fine"), False),
             ("the last count is what counts", says("3 scripts held\\n0 scripts held"), False),
@@ -245,6 +254,14 @@ class Card476(earlier.Tools):
                 text = self.step(tools, checkout, "text", *BRIEF).text
                 gate = "test=pass" if good else "test=fail"
                 self.assertIn(gate, self.block(text)["gates"], "N1: the block")
+        for name in ("types", "coverage"):
+            with self.subTest(name):
+                settings["steps"][name] = says("not good", 1)
+                tools = self.theirs(settings)
+                said = self.step(tools, checkout, name)
+                self.assertEqual(1, said.exit, f"N1: it failed. {said.text[-600:]}")
+                text = self.step(tools, checkout, "text", *BRIEF).text
+                self.assertIn(f"{name}=fail", self.block(text)["gates"], "N1: the block")
 
     @until_built
     def test_n1_the_base_step_judges_by_running_or_says_that_it_could_not(self):
@@ -354,7 +371,7 @@ class Card476(earlier.Tools):
             *((key, "steps", None) for key in ("lint", "check-branch", "coverage")),
             *((key, "tests", None) for key in settings["tests"]),
             ("lint", "steps", " "), ("lint", "steps", "it 's"), ("lint", "steps", 1),
-            ("task", "steps", "{task} lint"),
+            ("task", "steps", "{task} lint"), ("check-branch", "steps", "none"),
             ("size", "steps", "x"), ("text", "steps", "x"), ("a b", "steps", "x"),
             ("runner", "tests", "jest"), ("count", "tests", "[0-9]+"), ("count", "tests", "("),
             ("count", "tests", "([0-9]+)(x)"), ("files", "tests", []), ("code", "tests", "lib"),
