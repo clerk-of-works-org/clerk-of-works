@@ -2,7 +2,7 @@
 # project.py reads the copy beside it, which a session unpacks from main, so a branch cannot choose.
 # In another project, change this file, `owner` in gates.toml, and the guard's and main-check's
 # config.toml. The guard's `former_repositories` must be changed as well: a name left there still
-# leads here. Keep one key to a line.
+# leads here. settings.md goes through all of it, key by key. Keep one key to a line.
 
 repository = "clerk-of-works-org/clerk-of-works"
 
@@ -20,5 +20,26 @@ clerk = "/usr/local/bin/clerk"
 set-up = "mise install && mise run setup && mise run hooks"
 # What a reviewer runs in the folder that holds the pull request. It must install no hooks.
 review-set-up = "mise trust && mise run setup"
-# What comes before the name of a step, such as `lint`.
+# What `{task}` stands for in the steps below. It may go if none of them uses it.
 task = "mise run"
+
+# The commands that check this project, in the order they run. Each is one command, split as a shell
+# would, with no shell. "none" says that the project has no such step: a missing line stops the loop.
+# `lint`, `check-branch` and `coverage` must stand here. Any other name is a step of its own.
+[steps]
+lint = "{task} lint"
+check-branch = "{task} check:branch"
+evals = "{task} evals"
+coverage = "{task} coverage"
+
+# How its tests are run and found. `unittest` is for this repository only: another project says
+# "own", and adds `all`, `count` and `some`, which settings.md explains.
+[tests]
+runner = "unittest"
+# Path patterns: the test files, what goes with them when they are run on main's code, and what the
+# size leaves out.
+files = ["tests/**/test*.py"]
+beside = ["tests/**"]
+uncounted = ["tests/**", "evals/**"]
+# Folders in which an ignored file stops a step, as a test could see it and the commit lacks it.
+code = ["src", "tests", "tools", "evals"]

@@ -22,6 +22,7 @@ from pathlib import Path
 
 from tools.loop import evidence_runner as runner
 from tools.loop import project
+from tools.main_check.settings import matches
 
 from clerk_of_works import caught, config, gate, git
 
@@ -30,7 +31,6 @@ STOP_WAIT = 20  # seconds an interrupted `clerk mutate` has to clean up
 LEFT_RUNNING = "`clerk mutate` had to be killed, so its tests may still be running"
 MUTATE = ("-m", "clerk_of_works", "mutate")
 CLEAR = "clerk: changed lines are well tested"
-UNCOUNTED = ("tests/", "evals/")
 _RAN = re.compile(r"^(?:\[[^\]]*\] )?Ran (\d+) tests? in .*$", re.MULTILINE)
 _VERDICT = re.compile(r"^(?:\[[^\]]*\] )?(OK|FAILED|NO TESTS RAN)\b.*$", re.MULTILINE)
 _TRIED = re.compile(r"^clerk: (\d+) selected.*$", re.MULTILINE)
@@ -42,15 +42,12 @@ class StepFailed(Exception):
     """The step could not measure what it is for. The message says why."""
 
 
-def _is_test(path: str) -> bool:
-    return bool(re.fullmatch(r"tests/(.+/)?test[^/]*\.py", path))
-
-
 @dataclass(frozen=True)
 class Branch:
     root: Path
     commit: str
     base: str
+    checks: project.Checks
     deadline: float = float("inf")  # on the monotonic clock
 
     def left(self) -> float:
@@ -62,17 +59,22 @@ class Branch:
             raise StepFailed(f"the branch's changes could not be read ({unread[0]})")
         return found
 
+    def is_test(self, path: str) -> bool:
+        return matches(path, self.checks.files)
+
     def test_files(self) -> list[git.FileChange]:
         """The added and changed files that test discovery would load."""
-        return [c for c in self.changes() if not c.deleted and _is_test(c.path)]
+        return [c for c in self.changes() if not c.deleted and self.is_test(c.path)]
 
     def lost_test_files(self) -> list[str]:
         """A line for each test file that test discovery no longer finds."""
         lost = []
         for change in self.changes():
-            if change.deleted and _is_test(change.path):
+            if change.deleted and self.is_test(change.path):
                 lost.append(f"{change.path} was deleted.")
-            elif change.old_path and _is_test(change.old_path) and not _is_test(change.path):
+            elif not change.old_path or self.is_test(change.path):
+                continue
+            elif self.is_test(change.old_path):
                 lost.append(f"{change.old_path} is now {change.path}, which is not a test file.")
         return lost
 
@@ -122,17 +124,40 @@ def _shown(verdict: re.Match) -> str:
     return verdict[1] + (counts[0] if counts else "")
 
 
-def _task(name: str, most: int = KEEP) -> Callable[[Branch], Outcome]:
-    """A task of the project's. ``most`` is how many lines are worth keeping when it passes."""
+def _command(name: str, most: int = KEEP) -> Callable[[Branch], Outcome]:
+    """A command from the settings that only its exit code decides. ``most`` is how many lines are
+    worth keeping when it passes."""
 
     def step(branch: Branch) -> Outcome:
-        task = project.task()
-        done = _child((*shlex.split(task), name), branch.root, _environment(), branch.left())
+        command = branch.checks.steps[name]
+        done = _child(shlex.split(command), branch.root, _environment(), branch.left())
         why = f"exit code {done.returncode}" if done.returncode else ""
-        output = kept(f"{done.stdout.rstrip()}\n{done.stderr}", KEEP if why else most)
-        return Outcome(not done.returncode, f"{task} {name}", output, why)
+        return Outcome(not done.returncode, command, _printed(done, KEEP if why else most), why)
 
     return step
+
+
+def _printed(done: subprocess.CompletedProcess, most: int = KEEP) -> str:
+    return kept(f"{done.stdout.rstrip()}\n{done.stderr}", most)
+
+
+def _no_pass(checks: project.Checks, done: subprocess.CompletedProcess) -> str:
+    """Why a run of the project's own test command shows no pass, or an empty string if it does.
+    Some runners exit 0 when they found no test at all, so it has to say how many ran."""
+    if done.returncode:
+        return f"exit code {done.returncode}"
+    said = list(re.finditer(checks.count, f"{done.stdout}\n{done.stderr}", re.MULTILINE))
+    if not said or not (said[-1][1] or "").isdecimal():
+        return "it never said how many tests ran"
+    return "" if int(said[-1][1]) else "no tests ran"
+
+
+def all_tests(branch: Branch) -> Outcome:
+    """The project's own command for every test."""
+    command = branch.checks.all
+    done = _child(shlex.split(command), branch.root, _environment(), branch.left())
+    why = _no_pass(branch.checks, done)
+    return Outcome(not why, command, _printed(done), why)
 
 
 @contextlib.contextmanager
@@ -150,21 +175,22 @@ def _put_back(*paths: Path) -> Iterator[None]:
 
 
 def coverage(branch: Branch) -> Outcome:
-    """The whole suite under coverage, so this is the test result as well."""
-    root, task = branch.root, project.task()
-    command = f"{task} coverage"
+    """The whole suite under coverage, so this is the test result as well, but not with a test
+    runner of the project's own: `all_tests` gives it then."""
+    if branch.checks.own:
+        return _command("coverage")(branch)
+    root, command = branch.root, branch.checks.steps["coverage"]
     with _put_back(root / ".coverage", root / "coverage.xml"):
-        done = _child((*shlex.split(task), "coverage"), root, _environment(), branch.left())
+        done = _child(shlex.split(command), root, _environment(), branch.left())
     ran = list(_RAN.finditer(done.stderr))
     verdict = _VERDICT.search(done.stderr, ran[-1].end()) if ran else None
     if not verdict or not int(ran[-1][1]):
         why = "it never said how many tests ran" if not verdict else "no tests ran"
-        output = kept(f"{done.stdout.rstrip()}\n{done.stderr}")
-        return Outcome(False, command, output, why, {"test": "fail"})
+        return Outcome(False, command, _printed(done), why, {"test": "fail"})
     facts = {"test": "pass" if verdict[1] == "OK" else "fail"}
     if done.returncode or facts["test"] == "fail":
         why = f"exit code {done.returncode}, tests: {_shown(verdict)}"
-        return Outcome(False, command, kept(f"{done.stdout.rstrip()}\n{done.stderr}"), why, facts)
+        return Outcome(False, command, _printed(done), why, facts)
     # The tests print lines of their own first; a warning may be on any line, so then keep all.
     said = CLEAR if done.stdout.rstrip().endswith(CLEAR) else done.stdout
     return Outcome(True, command, kept(f"{ran[-1][0]}\n{_shown(verdict)}\n{said}"), "", facts)
@@ -238,9 +264,84 @@ def _new_tests(branch: Branch, files: list[git.FileChange]) -> tuple[list[list[s
     return tests, moved
 
 
+def _take_tests(branch: Branch, copy: Path) -> None:
+    """Put the branch's tests, and what stands beside them, in place of the copy's own."""
+    patterns = [*branch.checks.files, *branch.checks.beside]
+    listed = copy.parent / "paths"  # there may be more than a command line holds
+    words = (f"--pathspec-from-file={listed}", "--pathspec-file-nul")
+    for commit, act in ((branch.base, ("rm", "-q")), (branch.commit, ("checkout", branch.commit))):
+        found = git.run(branch.root, "ls-tree", "-r", "-z", "--name-only", commit).split("\0")
+        if paths := [path for path in found if path and matches(path, patterns)]:
+            listed.write_text("\0".join(paths), encoding="utf-8")
+            git.run(copy, "--literal-pathspecs", *act, *words)
+
+
+def shown(patterns: list[str]) -> str:
+    """Path patterns for a reader: a whole folder is its name."""
+    return ", ".join(it.removesuffix("**") if it.endswith("/**") else it for it in patterns)
+
+
+class _NotJudged(Exception):
+    """A run that says nothing about the new tests. Holds why, and what the run printed."""
+
+
+def _alone(branch: Branch, path: str, commit: str, take: bool = False) -> str:
+    """Run one test file in a copy of its own, so that nothing another left behind counts. With
+    ``take`` the branch's tests go in first. Why it did not pass, or an empty string."""
+    with _clone(branch, commit) as (copy, env):
+        if take:
+            _take_tests(branch, copy)
+        done = _child((*shlex.split(branch.checks.some), path), copy, env, branch.left())
+    why = _no_pass(branch.checks, done)
+    if why and not done.returncode:
+        raise _NotJudged(f"{path} was run, but {why}", _printed(done))
+    return f"{why}\n{_printed(done)}" if why else ""
+
+
+def _must_pass(branch: Branch, path: str, commit: str, where: str) -> None:
+    if said := _alone(branch, path, commit):
+        why, _, output = said.partition("\n")
+        raise _NotJudged(f"{path} does not pass {where} ({why})", output)
+
+
+def _there(branch: Branch, files: list[str]) -> list[str]:
+    """Those of the files that fail on the merge base's code. All must pass on the branch."""
+    for path in files:
+        _must_pass(branch, path, branch.commit, "in a fresh copy of the branch")
+    # With a runner that is missing there, every new test would look as if it failed.
+    listed = git.run(branch.root, "ls-tree", "-r", "-z", "--name-only", branch.base).split("\0")
+    if first := next((path for path in listed if path and branch.is_test(path)), ""):
+        _must_pass(branch, first, branch.base, "on the merge base itself")
+    return [path for path in files if _alone(branch, path, branch.base, take=True)]
+
+
+def _by_file(branch: Branch) -> Outcome:
+    """Each changed test file by itself, on the branch and then on the merge base's code. It counts
+    files, as the loop cannot see the tests that another runner finds in one."""
+    lost = branch.lost_test_files()
+    command = f"{branch.checks.some} <file>, with the merge base's copy of all but the tests"
+    files = [change.path for change in branch.test_files()]
+    if not files:
+        why = "nothing to do, because no test file added or changed"
+        return Outcome(True, command, "\n".join(lost), why, {"fails-on-main": "0"})
+    try:
+        failing = _there(branch, files)
+    except _NotJudged as error:
+        why, output = error.args
+        return Outcome(False, command, "\n".join([output, *lost]), f"could not judge: {why}")
+    lines = [f"{'fails' if path in failing else 'passes'} there: {path}" for path in files]
+    if not failing:
+        lines.append("None fails on the base. The standing instructions ask for at least one.")
+    lines += [f"Changed test files: {len(files)}. Files are counted, not the tests in them.", *lost]
+    return Outcome(True, command, "\n".join(lines), "", {"fails-on-main": str(len(failing))})
+
+
 def base(branch: Branch) -> Outcome:
     """The new tests, run on the merge base's code."""
-    command = "the new tests, with the merge base's copy of everything outside tests/"
+    if branch.checks.own:
+        return _by_file(branch)
+    beside = shown(branch.checks.beside)
+    command = f"the new tests, with the merge base's copy of everything outside {beside}"
     files = branch.test_files()
     tests, moved = _new_tests(branch, files)
     moved += branch.lost_test_files()
@@ -249,8 +350,7 @@ def base(branch: Branch) -> Outcome:
         why = why if files else "nothing to do, because no test file added or changed"
         return Outcome(True, command, "\n".join(moved), why, {"fails-on-main": _split(0, 0)})
     with _clone(branch, branch.base) as (copy, env):
-        git.run(copy, "rm", "-r", "-q", "--ignore-unmatch", "--", "tests")
-        git.run(copy, "checkout", branch.commit, "--", "tests")
+        _take_tests(branch, copy)
         question, answer = copy.parent / "tests.json", copy.parent / "answer.json"
         question.write_text(json.dumps(tests), encoding="utf-8")
         words = (_python(branch.root), "-P", runner.__file__, str(question), str(answer))
@@ -319,9 +419,15 @@ def _with_test_command(text: str, command: str) -> str:
 def mutation(branch: Branch) -> Outcome:
     """`clerk mutate` on the changed lines, with only the changed test files to notice."""
     command, python = f"clerk mutate --base {branch.base}", _python(branch.root)
-    modules = [change.path.removesuffix(".py").replace("/", ".") for change in branch.test_files()]
+    files = [change.path for change in branch.test_files()]
+    clerk = (python, *MUTATE)
+    modules = [path.removesuffix(".py").replace("/", ".") for path in files]
     tests = (python, "-m", "unittest", "--failfast", *modules)
-    if not modules:  # no test command: it fails, unless there is nothing to mutate either
+    if branch.checks.own:
+        # The loop's own Clerk: without -E and -P, a branch's folder of that name would run.
+        clerk = (sys.executable, "-E", "-P", *MUTATE)
+        tests = (*shlex.split(branch.checks.some), *files)
+    if not files:  # no test command: it fails, unless there is nothing to mutate either
         tests = (python, "-c", "raise SystemExit(1)")
     with _clone(branch, branch.commit) as (copy, env):
         file = copy / ".clerk" / "config.toml"
@@ -329,18 +435,18 @@ def mutation(branch: Branch) -> Outcome:
         text = file.read_text(encoding="utf-8") if file.is_file() else ""
         file.write_text(_with_test_command(text, _shell(tests)), encoding="utf-8")
         limit = config.load(copy).section("mutation")["max_mutants"]
-        done = _interruptible((python, *MUTATE, "--base", branch.base), copy, env, branch.left())
+        done = _interruptible((*clerk, "--base", branch.base), copy, env, branch.left())
     if "clerk: nothing to mutate in the changed code" in done.stdout.splitlines():
         why = "nothing to do, because no changed line holds anything `clerk mutate` can change"
         return Outcome(True, command, "", why)
     tried = _TRIED.search(done.stdout)
     if not tried:
         why = "no result from clerk mutate, or its tests failed before any change"
-        why = why if modules else "no test command: the branch changes code but no test file"
+        why = why if files else "no test command: the branch changes code but no test file"
         return Outcome(False, command, kept(f"{done.stdout}\n{done.stderr}"), why)
     head = "Not noticed by the changed test files; other tests may notice:\n"
     head = "" if "clerk: every mutant was caught" in done.stdout.splitlines() else head
-    foot = f"Tried: {tried[1]}. The limit is {limit}. Test files used: {len(modules)}."
+    foot = f"Tried: {tried[1]}. The limit is {limit}. Test files used: {len(files)}."
     missed = sum(int(count) for count in _MISSED.findall(tried[0]))
     why = f"{missed} of {tried[1]} not noticed"
     return Outcome(True, command, f"{head}{done.stdout.strip()}\n{foot}", why, ran_only=True)
@@ -377,13 +483,14 @@ def _interruptible(words: Sequence[str], cwd: Path, env: dict[str, str], limit: 
 
 def size(branch: Branch) -> Outcome:
     """Added and removed lines in source and docs. A file deleted whole is not counted."""
-    ours = [change for change in branch.changes() if not change.path.startswith(UNCOUNTED)]
+    uncounted = branch.checks.uncounted
+    ours = [change for change in branch.changes() if not matches(change.path, uncounted)]
     files = [change for change in ours if not change.deleted]
     added = sum(len(change.added) for change in files)
     removed = sum(len(change.removed) for change in files)
     output = (
         f"{added} added + {removed} removed = {added + removed} lines in {len(files)} files. "
-        f"Not counted: tests/, evals/ and {len(ours) - len(files)} files deleted whole."
+        f"Not counted: {shown(uncounted)} and {len(ours) - len(files)} files deleted whole."
     )
     return Outcome(True, "lines changed since the merge base, from git", output)
 
@@ -402,9 +509,9 @@ def catches(branch: Branch) -> Outcome:
 # endregion
 
 STEPS: dict[str, Callable[[Branch], Outcome]] = {
-    "lint": _task("lint"),
-    "check-branch": _task("check:branch"),
-    "evals": _task("evals", 6),
+    "lint": _command("lint"),
+    "check-branch": _command("check-branch"),
+    "evals": _command("evals", 6),
     "coverage": coverage,
     "base": base,
     "mutation": mutation,
@@ -423,3 +530,12 @@ LIMITS: dict[str, int] = {  # seconds, unless --limit says otherwise
     "size": SHORT,
     "catches": SHORT,
 }
+
+
+def find(name: str) -> Callable[[Branch], Outcome]:
+    """What runs a step: one of the above, or one that only another project has."""
+    return all_tests if name == "test" else STEPS.get(name) or _command(name)
+
+
+def limit(name: str) -> int:
+    return LIMITS["coverage"] if name == "test" else LIMITS.get(name, SHORT)
