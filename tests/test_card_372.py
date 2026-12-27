@@ -58,7 +58,6 @@ ABOUT = {
 LOW, MIDDLE, HIGH, TOP = "0-100000", "100001-200000", "200001-272000", "272001-up"
 
 posix_only = unittest.skipIf(os.name == "nt", "the stand-in for gh is a script; loops run on Linux")
-until_built = unittest.expectedFailure
 
 
 # --- the stand-in for `gh` -------------------------------------------------------------------
@@ -616,7 +615,6 @@ class CardTest(unittest.TestCase):
         return self.detail()
 
     @posix_only
-    @until_built
     def test_second_block_whole(self):
         lines = [route(), full("m1", (1, 20, 300, 4)), full("m2", (2, 30, 400, 5), hour=10)]
         rows = self.counted(TYPED, *lines, lines[1], full("m3", (0, 9, 0, 6), model="maker/new-9"))
@@ -634,7 +632,6 @@ class CardTest(unittest.TestCase):
             self.assertNotIn(DETAIL, self.written(RECORD, ISSUE)[0], "card, The second block")
 
     @posix_only
-    @until_built
     def test_n5_a_cache_write_of_unknown_length_says_so(self):
         keys = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
         cases = {
@@ -654,7 +651,6 @@ class CardTest(unittest.TestCase):
                 self.assertEqual(self.record()["complete"], "yes", "card N5: no token is missing")
 
     @posix_only
-    @until_built
     def test_size_of_each_request_with_what_came_from_the_cache(self):
         edges = {100_000: LOW, 100_001: MIDDLE, 200_000: MIDDLE, 200_001: HIGH}
         edges |= {272_000: HIGH, 272_001: TOP, 900_000: TOP}
@@ -683,7 +679,6 @@ class CardTest(unittest.TestCase):
             self.assertEqual(row["prompt"], UNSAID, "card N5: the size of each is not known")
 
     @posix_only
-    @until_built
     def test_settings_that_change_a_price_stand_apart(self):
         cases = {
             "speed": ("speed", ("standard", "fast"), ("fast", "fast")),
@@ -712,7 +707,6 @@ class CardTest(unittest.TestCase):
                 self.assertEqual(row["speed"], first, "card, What each word means: the first")
 
     @posix_only
-    @until_built
     def test_n5_the_provider_only_if_the_session_names_one(self):
         cases = {
             "one": ([route(), route()], "anthropic"),
@@ -734,7 +728,6 @@ class CardTest(unittest.TestCase):
             self.assertEqual(model, f"{UNSAID}/{OPUS}", "card N5: the provider")
 
     @posix_only
-    @until_built
     def test_n5_an_answer_whose_lines_differ_is_taken_at_its_highest(self):
         step = {"type": "message"}
         low, high = full("m1", (1, 10, 0, 1)), full("m1", (1, 20, 150_000, 50))
@@ -754,7 +747,6 @@ class CardTest(unittest.TestCase):
                 self.assertEqual(found, ["15", "5", "0"], "card N5: the other line's stands")
 
     @posix_only
-    @until_built
     def test_n6_no_text_comes_out_of_the_new_fields(self):
         for key in ("speed", "service_tier", "inference_geo", "cache_creation"):
             texts = (PRIVATE_TEXT, f"fast {PRIVATE_TEXT}", {PRIVATE_TEXT: 1}, [PRIVATE_TEXT])
@@ -765,7 +757,6 @@ class CardTest(unittest.TestCase):
                 self.assertNotIn(PRIVATE_TEXT, out, "card N6")
 
     @posix_only
-    @until_built
     def test_n7_an_old_record_is_never_spread_over_the_new_fields(self):
         self.session(route(), full("m1", (10, 200, 3000, 40)))
         self.run_it()
@@ -806,7 +797,6 @@ class CardTest(unittest.TestCase):
             self.assertEqual(self.rows()["Build", OPUS][:4], ["11", "201", "3,001", "41"])
 
     @posix_only
-    @until_built
     def test_n7_a_later_count_never_mixes_two_details(self):
         first = [route(), full("m1", (10, 200, 3000, 40)), full("m2", (0, 0, 150_000, 1))]
         kept = self.counted(*first)
@@ -900,7 +890,6 @@ class CardTest(unittest.TestCase):
                 self.assertNotIn(PART, cells[4], "card N7: no token is missing")
 
     @posix_only
-    @until_built
     def test_n4_a_cost_can_be_worked_out_and_none_is_shown(self):
         # Made-up rates for a million tokens: input, five minutes, an hour, cache read, output.
         rates, dearer = (400, 500, 800, 20, 2000), 5  # and above 100,000 tokens in one request

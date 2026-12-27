@@ -1,7 +1,8 @@
 """Count a Claude Code session from the files it keeps on its own machine.
 
-Those files hold everything that was said and printed in the session. Only numbers, times and
-models' names leave this module, and tokens.py shows a name only if it is on its list.
+Those files hold everything that was said and printed in the session. Only numbers, times, and the
+names of models, providers and settings leave this module, and tokens.py shows a name only if it
+is on its list, or on one of those below.
 """
 
 import json
@@ -18,12 +19,33 @@ _NUMBERS = (
     "cache_read_input_tokens",
     "output_tokens",
 )
+_LASTS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+_SETTINGS = ("speed", "service_tier", "inference_geo")  # as WORDS has them
 _MOST = 10**12  # no answer has this many tokens, so a larger number is not a count
 
+# What each count includes, as a record says it. The numbers of an answer never overlap.
+ABOUT = {
+    "reader": "claude-code",
+    "input-is": "neither read from a cache nor written to one",
+    "output-is": "with the model's thinking",
+    "prompt-is": "input, cache writes and cache reads of one request",
+    "not-here": "web searches, which are charged apart",
+}
+# The only words that may be shown, as this tool writes them.
+PROVIDERS = ("anthropic",)
+WORDS = {
+    "speed": ("standard", "fast"),
+    "tier": ("standard", "priority", "batch"),
+    "place": ("global", "us", "not_available"),
+}
 
-def read(environment: Mapping[str, str]) -> tuple[str, list[tuple], bool] | None:
-    """The session's id, its answers and whether nothing was left out, or None if this process is
-    not in a Claude Code session. An answer is its model, its time and its four numbers."""
+
+def read(environment: Mapping[str, str]) -> tuple[str, list[tuple], bool, object] | None:
+    """The session's id, its answers, whether nothing was left out, and the one provider that it
+    names, if it names one. None if this process is not in a Claude Code session.
+
+    An answer is its model, its time, its four numbers, how much of its cache write lasts five
+    minutes and an hour, whether it took more than one request, and a value for each of WORDS."""
     session = environment.get("CLAUDE_CODE_SESSION_ID", "")
     if not _ID.fullmatch(session):
         return None
@@ -39,13 +61,16 @@ def read(environment: Mapping[str, str]) -> tuple[str, list[tuple], bool] | None
     if not main:
         gaps.append("no main file")
     found: dict[str, tuple] = {}
+    providers: set[str] = set()
     for file in [*main, *agents]:
         for line in _lines(file, gaps):
             try:
-                _add(line, found)
+                _add(line, found, providers)
             except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
                 gaps.append(file)
-    return session, list(found.values()), not gaps
+    # Nothing ties a provider to an answer, so it is known only if every line names the same one.
+    provider = json.loads(*providers) if len(providers) == 1 else None
+    return session, list(found.values()), not gaps, provider
 
 
 def _listed(folder: str | Path | os.DirEntry, gaps: list) -> list[os.DirEntry]:
@@ -79,12 +104,14 @@ def _lines(file: os.DirEntry, gaps: list) -> list[bytes]:
         return []
 
 
-def _add(line: bytes, found: dict[str, tuple]) -> None:
-    """Add a line's answer, once for each id, with the highest of each number. Raises if
-    anything is left out: a line of another form fails by itself, on the way."""
+def _add(line: bytes, found: dict[str, tuple], providers: set[str]) -> None:
+    """Add a line's answer, once for each id, with the highest of each number, or the provider it
+    names. Raises if anything is left out: a line of another form fails by itself, on the way."""
     entry = json.loads(line.decode("utf-8"))
     if entry.get("type") == "system" and entry.get("subtype") == "compact_boundary":
         raise ValueError("summarised: the call that did it is not in the file")
+    if entry.get("type") == "api-request-route":
+        providers.add(json.dumps(entry.get("provider")))  # as written, whatever its type
     if entry.get("type") != "assistant":
         return
     message = entry.get("message")
@@ -97,7 +124,19 @@ def _add(line: bytes, found: dict[str, tuple]) -> None:
         if not name or not isinstance(name, str) or at.tzinfo is None:
             raise ValueError("no id, or a time with no zone")
         at = at.astimezone(UTC)
-        model, first, highest = found.get(name, (message.get("model"), at, numbers))
-        found[name] = model, min(first, at), tuple(map(max, highest, numbers))
+        steps, lasts = usage.get("iterations"), _lasts(usage.get("cache_creation"))
+        several = isinstance(steps, list) and len(steps) > 1
+        said = tuple(usage.get(setting) for setting in _SETTINGS)
+        new = message.get("model"), at, numbers, lasts, several, said
+        model, first, highest, longest, before, said = found.get(name, new)
+        highest, longest = tuple(map(max, highest, numbers)), tuple(map(max, longest, lasts))
+        found[name] = model, min(first, at), highest, longest, before or several, said
     if any(step.get("type") != "message" for step in usage.get("iterations") or []):
         raise ValueError("a step that the four numbers leave out")
+
+
+def _lasts(given: object) -> tuple[int, ...]:
+    """How much of a cache write lasts five minutes and an hour, or noughts if that is not said."""
+    numbers = [given.get(name) for name in _LASTS] if isinstance(given, dict) else [None]
+    good = all(type(number) is int and number >= 0 for number in numbers)
+    return tuple(numbers) if good else (0, 0)
