@@ -65,6 +65,7 @@ nav = [
   { "Explanation" = [
     "explanation/index.md",
     "explanation/how-it-works.md",
+    "explanation/threat-model.md",
     "explanation/design-principles.md",
     "explanation/how-the-checks-work.md",
     "explanation/runtime-guards.md",
