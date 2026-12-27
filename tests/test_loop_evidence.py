@@ -17,7 +17,17 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from tools.loop import cli, evidence, evidence_steps, project, roles, start, story, tokens
+from tools.loop import (
+    cli,
+    evidence,
+    evidence_steps,
+    project,
+    roles,
+    start,
+    story,
+    tokens,
+    tokens_claude_code,
+)
 from tools.loop_guard import rules
 
 from tests.helpers import TempRepo
@@ -523,7 +533,15 @@ class TokensTest(unittest.TestCase):
             "It is not a bill.\n\n"
             f"```loop-tokens\nissue: 5\npull: 6\nphase: build\nsession: {session}\n"
             "from: 2026-12-24T11:00Z\nas-of: 2026-12-24T22:01Z\ncomplete: yes\n"
-            "claude-opus-5-6: input=1000 cache-write=20 cache-read=300 output=4\n```"
+            "claude-opus-5-6: input=1000 cache-write=20 cache-read=300 output=4\n```\n\n"
+            "```loop-tokens-detail\nreader: claude-code\n"
+            "input-is: neither read from a cache nor written to one\n"
+            "output-is: with the model's thinking\n"
+            "prompt-is: input, cache writes and cache reads of one request\n"
+            "not-here: web searches, which are charged apart\n"
+            "line-1: not-recorded/claude-opus-5-6 prompt=0-100000 speed=not-recorded "
+            "tier=not-recorded place=not-recorded answers=1 input=1000 cache-write-5m=0 "
+            "cache-write-1h=0 cache-write-unknown=20 cache-read=300 output=4\n```"
         )
         self.assertEqual(self.hub.on(5), [record])
         missing = "not recorded | not recorded | not recorded | not recorded | not recorded"
@@ -579,6 +597,168 @@ class TokensTest(unittest.TestCase):
                 self.assertIsNone(tokens.parse(good.replace(old, new), 5, listed))
         session = hashlib.sha256(self.SESSION.encode()).hexdigest()[:12]
         self.assertIsNone(tokens.parse(good.replace(session, "none"), 5, listed), "no session")
+
+    def test_the_lines_of_the_second_block_have_one_order(self):
+        def said(name, numbers, model=None, **usage):
+            line = self.answer(name, numbers, model=model)
+            line["message"]["usage"] |= {"speed": "standard"} | usage
+            return line
+
+        step = {"type": "message"}
+        self.session(
+            said("m1", (0, 0, 0, 1), "maker/new-9"),
+            said("m2", (0, 0, 0, 2), iterations=[step, step]),
+            said("m3", (300_000, 0, 0, 3)),
+            said("m4", (150_000, 0, 0, 4)),
+            said("m5", (0, 0, 0, 5)),
+            said("m6", (0, 0, 0, 6), speed="fast"),
+            said("m7", (0, 0, 0, 7), "claude-fable-5-2"),
+        )
+        self.call()
+        lines = re.findall(
+            r"line-(\d): \S+/(\S+) prompt=(\S+) speed=(\S+) .*output=(\d)", self.hub.on(5)[0]
+        )
+        opus = "claude-opus-5-6"
+        wanted = [
+            ("1", "claude-fable-5-2", "0-100000", "standard", "7"),
+            ("2", opus, "0-100000", "fast", "6"),
+            ("3", opus, "0-100000", "standard", "5"),
+            ("4", opus, "100001-200000", "standard", "4"),
+            ("5", opus, "272001-up", "standard", "3"),
+            ("6", opus, "not-recorded", "standard", "2"),
+            ("7", "unknown-model", "0-100000", "standard", "1"),
+        ]
+        self.assertEqual(lines, wanted)
+
+    def test_only_a_second_block_in_the_exact_form_is_used(self):
+        big = self.answer("m2", (0, 0, 150_000, 1))
+        big["message"]["usage"] |= {"speed": "fast", "inference_geo": "not_available"}
+        self.session({"type": "api-request-route", "provider": "anthropic"}, self.answer(), big)
+        self.call()
+        (good,) = self.hub.on(5)
+        self.assertEqual(good.count("\nline-"), 2)
+        listed, readers = ["claude-opus-5-6"], [tokens_claude_code]
+        for body in (good, good.replace("\n", "\r\n"), f"{good}\n\nmore"):
+            whole = tokens.parse(body, 5, listed, readers)
+            self.assertEqual(f"{tokens.block(whole)}{tokens.detail(whole)}", good.split("\n", 3)[3])
+        self.assertEqual(tokens.parse(good, 5, listed).lines, {}, "no reader knows it")
+        second = "line-2: anthropic/claude-opus-5-6 prompt=100001-200000"
+        for old, new in (
+            ("reader: claude-code", "reader: other"),
+            ("not-here: web searches, which are charged apart\n", ""),
+            ("not-here: web searches", "not-here: some searches"),
+            ("line-2", "line-3"),
+            ("line-2", "line-1"),
+            (second, "line-2: anthropic/claude-fable-5-2 prompt=100001-200000"),
+            (second, "line-2: elsewhere/claude-opus-5-6 prompt=100001-200000"),
+            ("100001-200000", "100001-20000"),
+            ("100001-200000", "0100001-200000"),
+            ("100001-200000", "100001-0200000"),
+            ("100001-200000", "0-up"),
+            ("100001-200000", "words"),
+            ("0-100000", "300000-up"),
+            ("speed=fast", "speed=slow"),
+            ("place=not-available", "place=not_available"),
+            ("place=not-available ", ""),
+            ("cache-read=150000 output=1", "cache-read=150001 output=1"),
+            ("answers=1 input=0", "answers=0 input=0"),
+            ("answers=1 input=0", f"answers={10**15} input=0"),
+            ("answers=1 input=0", "answers=1  input=0"),
+            (
+                "output=1\n",
+                "output=1\nline-3: anthropic/claude-opus-5-6 prompt=272001-up speed=fast "
+                "tier=standard place=global answers=1 input=0 cache-write-5m=0 cache-write-1h=0 "
+                "cache-write-unknown=0 cache-read=0 output=0\n",
+            ),
+            ("answers=1 input=0", "answers=1 words=0"),
+            ("cache-read=150000 output=1\n", "cache-read=150000\n"),
+            (second, "line-2:"),
+            ("\n\n```loop-tokens-detail", "\n```loop-tokens-detail"),
+            ("```loop-tokens-detail", "```loop-tokens-details"),
+            ("\n```loop-tokens-detail", "\n```loop-tokens-detail\n```\n```loop-tokens-detail"),
+        ):
+            with self.subTest(old=old, new=new):
+                self.assertIn(old, good)
+                found = tokens.parse(good.replace(old, new), 5, listed, readers)
+                self.assertEqual((found.lines, found.about), ({}, {}))
+                self.assertEqual(found.models, {listed[0]: (1, 20, 150_300, 5)})
+
+        block = good[good.index("\n\n```loop-tokens-detail") :]
+        found = tokens.parse(good + block, 5, listed, readers)
+        self.assertEqual(found.lines, {}, "two second blocks, both good")
+
+    def lines(self):
+        """The lines of the second block of the record on the issue: speed, answers and input."""
+        found = r"speed=(\S+) .*answers=(\S+) input=(\d+) "
+        return re.findall(found, self.hub.on(5)[0].partition("loop-tokens-detail")[2])
+
+    def fast(self, name, numbers, speed="fast"):
+        line = self.answer(name, numbers)
+        line["message"]["usage"]["speed"] = speed
+        return line
+
+    def test_a_detail_outlives_two_smaller_counts(self):
+        for speed, shown in (("fast", "fast"), ("a new word", "other")):
+            with self.subTest(speed):
+                self.hub.comments.clear()
+                self.session(self.fast("m1", (100, 0, 0, 0), speed))
+                self.call()
+                # The second count leaves a line with no detail, which the third must read.
+                self.session(self.fast("m2", (2, 0, 0, 50), "standard"))
+                self.call()
+                wanted = [(shown, "1", "100"), ("not-recorded", "not-recorded", "0")]
+                self.assertEqual(self.lines(), wanted)
+                self.session(self.fast("m3", (1, 0, 0, 1), "standard"))
+                self.call()
+                self.assertEqual(self.lines(), wanted)
+
+    def test_more_answers_do_not_make_a_count_hold_more(self):
+        self.session(*(self.fast(f"m{n}", (1, 0, 0, 0)) for n in range(5)))
+        self.call()
+        self.session(self.fast("m9", (6, 0, 0, 0), "standard"))
+        self.call()
+        self.assertEqual(self.lines(), [("standard", "1", "6")])
+
+    def test_a_first_count_with_no_numbers_loses_no_later_detail(self):
+        self.session()
+        self.call()
+        self.assertNotIn("loop-tokens-detail", self.hub.on(5)[0])
+        self.session(self.fast("m1", (7, 0, 0, 1)))
+        self.call()
+        self.assertEqual(self.lines(), [("fast", "1", "7")])
+
+    def test_a_split_that_holds_more_than_the_write_is_not_used(self):
+        names = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+        for split in ((20, 20), (True, 0)):
+            with self.subTest(split=split):
+                self.hub.comments.clear()
+                line = self.answer(numbers=(1, max(split), 0, 1))
+                line["message"]["usage"]["cache_creation_input_tokens"] = int(max(split))
+                line["message"]["usage"]["cache_creation"] = dict(zip(names, split, strict=True))
+                self.session(line)
+                self.call()
+                wanted = f"5m=0 cache-write-1h=0 cache-write-unknown={int(max(split))} "
+                self.assertIn(wanted, self.hub.on(5)[0])
+
+    def test_bands_that_cannot_be_used_stop_the_count(self):
+        self.session(self.answer())
+        file = Path(tokens.__file__).with_name("tokens.toml")
+        settings = tomllib.loads(file.read_text(encoding="utf-8"))
+        options = argparse.Namespace(issue=5, pull=6, phase="build")
+        for bands in ([], [5, 5], [6, 5], [0, 5], [-1, 5], [5.0], [True], ["5"]):
+            with self.subTest(bands=bands), self.assertRaises(tokens.Failed):
+                tokens.count(settings | {"bands": bands}, options, self.hub.now)
+
+    def test_steps_of_no_known_form_lose_no_number(self):
+        for steps in (5, "ab", {"a": 1, "b": 2}):
+            with self.subTest(steps=steps):
+                self.hub.comments.clear()
+                line = self.answer()
+                line["message"]["usage"]["iterations"] = steps
+                self.session(line)
+                self.call()
+                self.assertIn("complete: part\nclaude-opus-5-6: input=1 ", self.hub.on(5)[0])
+                self.assertIn(" prompt=0-100000 ", self.hub.on(5)[0], "no list: one request")
 
     def test_the_limit_is_for_all_calls_together(self):
         self.session(self.answer())
