@@ -15,7 +15,7 @@ On its own, the clerk warns and shows. It does not stop a merge. Your code host'
 
 AI models get better, but some problems do not go away:
 
-- **Agents can bypass their own instructions.** The clerk's checks are code, not instructions, so they give the same answer whatever the agent says. CI looks again at what the branch adds, and your code host's rules enforce the result.
+- **Agents can bypass their own instructions.** The clerk's checks are code, not instructions, so they give the same answer whatever the agent says. Once you turn them on, CI looks again at what the branch adds, and your code host's rules enforce the result.
 - **Secrets, protected files and safety checks need firmer rules.** Nobody can accept a red line with `clerk accept`, and a branch cannot relax one for CI in its own config.
 - **Evidence and accountability matter.** Every accepted finding is recorded with a reason. Commits record AI assistance and the accountable person. Accepting findings and approving shared-core changes is for people, and `clerk` refuses an agent that it sees running those commands.
 - **Not every team runs frontier models.** The checks are deterministic code, not model calls, so they work the same with any model, any agent, and make no model calls.
@@ -26,16 +26,16 @@ The clerk only looks at what changes, so existing code never blocks you. Add it 
 
 The clerk works alongside the agent through a whole piece of work, not just at the end:
 
-| When                                                      | What happens                                                                                                                 |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| The agent commits a secret or a `.env` file               | Blocked. Red line: `clerk accept` refuses it                                                                                 |
-| The agent edits protected files (clerk config, CI, hooks) | Edit tool: blocked. Shell command: reported after it ran, and named at commit and in CI                                      |
+| When                                                      | What happens                                                                                                                  |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| The agent commits a secret or a `.env` file               | Blocked. Red line: `clerk accept` refuses it                                                                                  |
+| The agent edits protected files (clerk config, CI, hooks) | Edit tool: blocked. Shell command: reported after it ran, and named at commit and in CI                                       |
 | The agent tries to skip hooks or weaken safety checks     | Commits made with hooks skipped are reported, if `require_checked` is on. A force push is left to your platform's branch rule |
-| The agent edits files outside the task scope              | Blocked, with instructions to ask a person to widen it                                                                       |
-| A finding is wrong                                        | A person can accept it once, on record. An agent seen running the command is refused                                         |
-| The change gets too big to review                         | Warned, then blocked, with a suggestion to split                                                                             |
-| The agent tries to install a package that does not exist  | Blocked. Invented names are a supply-chain risk whether the model meant to or not                                            |
-| The agent deletes assertions to make tests pass           | Flagged: change tests only when the spec changed                                                                             |
+| The agent edits files outside the task scope              | Blocked, with instructions to ask a person to widen it                                                                        |
+| A finding is wrong                                        | A person can accept it once, on record. An agent seen running the command is refused                                          |
+| The change gets too big to review                         | Warned, then blocked, with a suggestion to split                                                                              |
+| The agent tries to install a package that does not exist  | Blocked. Invented names are a supply-chain risk whether the model meant to or not                                             |
+| The agent deletes assertions to make tests pass           | Flagged: change tests only when the spec changed                                                                              |
 
 What the agent sees is short and says how to fix it:
 
@@ -45,11 +45,11 @@ config.py:14 [block] secrets: possible AWS access key (value withheld) | fix: re
 tests/test_refund.py [warn] test-weakening: 2 assertions removed and not replaced | fix: do not weaken tests to make code pass; change tests only when the spec changed
 ```
 
-Checks run inside the agent as it works, before each commit and, once you add it with `clerk init --ci`, in CI. **[Try it in 10 minutes →](https://clerk-of-works-org.github.io/clerk-of-works/tutorials/try-it-in-10-minutes/)**
+Checks run inside the agent as it works, before each commit and, once you add it, in CI: `clerk init --ci github` does that for GitHub. **[Try it in 10 minutes →](https://clerk-of-works-org.github.io/clerk-of-works/tutorials/try-it-in-10-minutes/)**
 
 ## How people use it
 
-**Most people never type a clerk command.** You install it, run `clerk init`, and from then on it works in the background: checking agent actions as they happen and what each commit adds. `clerk init --ci` adds the same look in CI.
+**Most people never type a clerk command.** You install it, run `clerk init`, and from then on it works in the background: checking agent actions as they happen and what each commit adds. CI can look at each branch too, once you add it.
 
 1. **Set it and forget it.** Install, init, commit the generated files. The hooks do the rest, and so does CI if you added it. You only notice the clerk when it catches something.
 
@@ -75,9 +75,9 @@ New to it? **[Try it in 10 minutes](https://clerk-of-works-org.github.io/clerk-o
 
 All checks are deterministic code, not model calls, so they are fast, predictable and make no model calls. They work the same in C, C++, C#, Dart, Go, Java, JavaScript, Kotlin, PHP, Python, Ruby, Rust, Scala, Swift and TypeScript, and in Terraform for infrastructure.
 
-**Red lines (`clerk accept` refuses them):** secrets, forbidden files such as `.env` and Terraform state, protected clerk and CI files, and hook bypasses. A secret or a forbidden file is refused at commit and fails the check in CI, unless the change itself holds a visible exception: a comment that allows the secret, or a file listed in the config, which counts in CI only once the base branch has it. A protected file is refused to an agent's edit tools. A shell command that changes one runs, and is [reported afterwards](docs/explanation/runtime-guards.md#changes-to-protected-files-and-git-hooks); at commit and in CI the change is named, not refused.
+**Red lines (`clerk accept` refuses them):** secrets, forbidden files such as `.env` and Terraform state, protected clerk and CI files, and hook bypasses. A secret that the clerk recognises, or a forbidden file, is refused at commit and fails the check in CI, if you added it. Two things let one through: a comment that allows the secret, which the check names, and a file listed in the config, which counts in CI only once the base branch has it. CI judges what the branch adds up to, so it may not name a key that is already taken out. A protected file is refused to an agent's edit tools. A shell command that changes one runs, and is [reported afterwards](docs/explanation/runtime-guards.md#changes-to-protected-files-and-git-hooks); at commit and in CI the change is named, not refused.
 
-**People stay in charge:** approving edits to shared files, widening a task's scope and accepting a wrong finding (other than a red line) are for a person, and `clerk` refuses them in an agent's shell. Each acceptance is recorded in the commit with a reason, for the person who approves the pull request. [What this does not stop](docs/explanation/runtime-guards.md#people-only-commands).
+**People stay in charge:** approving edits to shared files, widening a task's scope and accepting a wrong finding (other than a red line) are for a person, and `clerk` refuses them in a shell that it can see an agent started. Each acceptance is recorded in the commit with a reason, for the person who approves the pull request. [What this does not stop](docs/explanation/runtime-guards.md#people-only-commands).
 
 **Security and supply chain:** a Semgrep scan of changed code, new packages and Terraform modules checked against their registry for invented or brand-new names, and unpinned dependencies.
 
@@ -119,7 +119,7 @@ The full [command reference](https://clerk-of-works-org.github.io/clerk-of-works
 | Claude Code                                | `.claude/settings.json` hooks, `CLAUDE.md` imports `AGENTS.md`, skill in `.claude/skills/` | Built to the documented hook format and covered by tests                 |
 | GitHub Copilot (CLI, cloud agent, VS Code) | `.github/hooks/clerk.json`, reads `AGENTS.md` and skills                                   | Built to the documented hook format; not yet tested in a live session    |
 | Kiro                                       | `.kiro/hooks/clerk.json`, reads `AGENTS.md`, steering file                                 | Hook payload fields are not documented; not yet tested in a live session |
-| Any other agent                            | Git pre-commit hook and CI                                                                 | No agent hooks: checks run at commit and in CI                           |
+| Any other agent                            | Git pre-commit hook and CI                                                                 | No agent hooks: checks run at commit, and in CI once you add it          |
 
 What a change adds is checked before each commit, and in CI once you add it. Agent hooks are early feedback and best effort: a missing or crashed clerk never blocks work. Your code host's rules are the enforcement layer. (Exception: Kiro Crew fails closed on any hook error or timeout, so run `clerk doctor` before enabling hooks there; see [#49](https://github.com/clerk-of-works-org/clerk-of-works/issues/49) for a known gap in that check.)
 

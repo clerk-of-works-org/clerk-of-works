@@ -4,7 +4,7 @@ description: "What the clerk protects, whom it trusts, and what it does not clai
 icon: lucide/shield
 ---
 
-On its own, the clerk warns and shows. It does not stop a merge. Only your code host's rules do that.
+On its own, the clerk warns and shows. It does not stop a merge.
 
 Each statement below ends with how it is known:
 
@@ -14,13 +14,13 @@ Each statement below ends with how it is known:
 
 ## What is protected
 
-| What                             | What the clerk does                                                                                | Where that ends                                                                                      |
-| -------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| **Main branch**                  | In CI, it judges what a pull request adds.                                                         | It shows a failed check. Your code host's rules decide what is merged. (read)                        |
-| **Secrets**                      | A commit that adds a key is refused. If the hook did not run, the check of the branch fails.       | A line with a comment that allows it passes, and is named. (tried)                                   |
-| **Files that govern the checks** | An agent's edit tool is refused the clerk's config.                                                | A shell command is not refused. A branch that changes its CI workflow passes, with a notice. (tried) |
-| **Your machine**                 | Agent hooks refuse some actions before they run, such as installing a package that does not exist. | They are not a sandbox, and they do not see what a program does by itself. (read)                    |
-| **Record of who did what**       | A line that names the accountable person stays in the commit.                                      | It is recorded, not protected: anybody can type such a line, and it passes. (tried)                  |
+| What                             | What the clerk does                                                                                        | Where that ends                                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Main branch**                  | In CI, it judges what a pull request adds.                                                                 | It shows a failed check. Your code host's rules decide what is merged. (read)                                    |
+| **Secrets**                      | A commit that adds a key it recognises is refused. If the hook did not run, the check of the branch fails. | A key that a later commit took out passes. So does a line with a comment that allows it, which is named. (tried) |
+| **Files that govern the checks** | An agent's edit tool is refused the clerk's config.                                                        | A shell command is not refused. A branch that changes its CI workflow passes, with a notice. (tried)             |
+| **Your machine**                 | Agent hooks refuse some actions before they run, such as installing a package that does not exist.         | They are not a sandbox, and they do not see what a program does by itself. (read)                                |
+| **Record of who did what**       | A line that names the accountable person stays in the commit.                                              | It is recorded, not protected: anybody can type such a line, and it passes. (tried)                              |
 
 ## Who is trusted
 
@@ -52,9 +52,9 @@ Each statement below ends with how it is known:
 
 ## What you must set up
 
-- **Turn CI on.** Plain `clerk init` adds no pipeline, and says so. `clerk init --ci` adds one. (read)
+- **Turn CI on.** Plain `clerk init` adds no pipeline, and says so. `clerk init --ci`, with your code host's name after it, adds one. (read)
 - **Give agents an account of their own.** It is no administrator, and may not approve. (not tried)
 - **Turn on merge rules** for the main branch: a pull request, a person's approval, and no force push or deletion. (read)
 - **Ask for code owner review** of the CI files and the clerk's config, because the CI job comes from the branch. (read)
-- **Make the clerk a required check.** Without that, a failing check is only a report. The steps are in [Make the check required](../how-to/make-the-check-required.md). (read)
+- **Make the clerk a required check.** Without that, a failing check is only a report. See [Make the check required](../how-to/make-the-check-required.md). (read)
 - **Keep secrets away from branch jobs.** A branch's job can read the secrets it is given. That includes the key that the clerk's template takes for a private copy: make it read-only, and let it open nothing else. (not tried)

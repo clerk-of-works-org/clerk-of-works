@@ -8,13 +8,13 @@ The clerk is a set of deterministic checks that run in three places: inside the 
 
 ## Three layers, one set of checks
 
-The same checks run in each layer. Each catches what the one before it missed.
+Most checks run in every layer. Each catches what the one before it missed.
 
-| Layer           | When it runs                                                           | What it is for                                                             | If it is missing                                                          |
-| --------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| **Agent hooks** | Before and after each agent action, and when the agent says it is done | Early feedback, so the agent fixes problems while it still has the context | The agent works without guardrails; commits and CI still check everything |
-| **Git hooks**   | On each commit, push and commit message                                | A person's last check before work is shared                                | CI still checks everything                                                |
-| **CI**          | On every pull request                                                  | Shows whether what the branch adds passes                                  | Nothing shows what the hooks missed                                       |
+| Layer           | When it runs                                                           | What it is for                                                             | If it is missing                                                                                    |
+| --------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Agent hooks** | Before and after each agent action, and when the agent says it is done | Early feedback, so the agent fixes problems while it still has the context | The agent works without guardrails; commits, and CI if you added it, still check what a change adds |
+| **Git hooks**   | On each commit, push and commit message                                | A person's last check before work is shared                                | CI, if you added it, still checks what the branch adds                                              |
+| **CI**          | On every pull request                                                  | Shows whether what the branch adds passes                                  | Nothing shows what the hooks missed                                                                 |
 
 Agent hooks and git hooks **fail open**: if the clerk is not installed, or has a bug, they say so and let you carry on. A teammate who has not installed the clerk is never locked out. CI does not depend on anyone's machine, so set it up first if you can only do one thing.
 
@@ -24,9 +24,9 @@ A change to a tracked file is read the same way at commit, in CI, by `clerk chec
 
 ## Red lines
 
-A few rules are red lines, which nobody can accept with `clerk accept`: secrets, forbidden files (such as `.env`), protected paths (the clerk's own config and your CI files) and hook bypasses such as an agent accepting its own finding. While an agent works, its edit tools are refused a protected path, and a shell command that changes one is [reported after it ran](runtime-guards.md#changes-to-protected-files-and-git-hooks). At commit and in CI a change to one is [named for a person to review](../reference/checks.md#changes-to-what-judges-a-change), whoever made it. Their exceptions are always visible in the change itself, such as a `clerk:allow-secret` comment. A force push to main is not one of these rules: your hosting platform's branch rule refuses it, if you have turned the rule on.
+A few rules are red lines, which nobody can accept with `clerk accept`: secrets, forbidden files (such as `.env`), protected paths (the clerk's own config and your CI files) and hook bypasses such as an agent accepting its own finding. While an agent works, its edit tools are refused a protected path, and a shell command that changes one is [reported after it ran](runtime-guards.md#changes-to-protected-files-and-git-hooks). At commit and in CI a change to one is [named for a person to review](../reference/checks.md#changes-to-what-judges-a-change), whoever made it. An exception is a `clerk:allow-secret` comment in the change, or a file listed in the clerk's config. A force push to main is not one of these rules: your hosting platform's branch rule refuses it, if you have turned the rule on.
 
-Everything else can be tuned in `.clerk/config.toml`, and a person can accept a wrong finding once, on record, with `clerk accept <id>`. An agent that runs it is refused. [Why exceptions work this way](exceptions.md) explains the reasoning.
+Everything else can be tuned in `.clerk/config.toml`, and a person can accept a wrong finding once, on record, with `clerk accept <id>`. An agent seen running it is refused. [Why exceptions work this way](exceptions.md) explains the reasoning.
 
 ## Only what changes
 
