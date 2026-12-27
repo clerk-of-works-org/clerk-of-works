@@ -103,7 +103,13 @@ def _add_task_parser(sub: argparse._SubParsersAction) -> None:
     note = task_sub.add_parser("log", help="add a progress note")
     note.add_argument("task_id")
     note.add_argument("note")
-    task_sub.add_parser("status", help="list tasks")
+    task_status = task_sub.add_parser("status", help="list open tasks")
+    task_status.add_argument("--all", action="store_true", help="also those that are not open here")
+    clear = task_sub.add_parser(
+        "clear-notes", help="put a finished task's notes away, so that merging leaves none"
+    )
+    clear.add_argument("task_id")
+    clear.add_argument("--base", help="base branch (default: [team] base)")
     task_summary = task_sub.add_parser("summary", help="markdown summary for CI or review")
     task_summary.add_argument("task_id", nargs="?", default="", help="task id (optional)")
     task_summary.add_argument("--base", help="base branch (default: [team] base)")
@@ -596,7 +602,28 @@ def _feature(args: argparse.Namespace, root: Path) -> None:
     print(f"clerk: feature {args.value} marked {'passing' if done else 'not passing'}")
 
 
+def _task_base(root: Path) -> str:
+    """The branch that tasks are compared with, or "" where there is none."""
+    try:
+        return team.resolve_base(root, None, load(root))
+    except git.GitError:
+        return ""
+
+
+def _refuse_if_away(args: argparse.Namespace, root: Path) -> None:
+    writes = args.task_command in ("start", "log", "feature", "scope")
+    if writes and (base := _task_base(root)):
+        ref = args.base if getattr(args, "worktree", False) else ""
+        tasks.refuse_if_away(root, args.task_id, base, ref)
+
+
+def _task_status(args: argparse.Namespace, root: Path) -> None:
+    lines = tasks.status(root) if args.all else tasks.open_status(root, _task_base(root))
+    print("\n".join(lines) if lines else "clerk: no tasks yet")
+
+
 def _task(args: argparse.Namespace, root: Path) -> int:
+    _refuse_if_away(args, root)
     if args.task_command == "start":
         _start(args, root)
     elif args.task_command == "finish":
@@ -622,9 +649,11 @@ def _task(args: argparse.Namespace, root: Path) -> int:
         base = args.base or team.resolve_base(root, None, config)
         task_id = args.task_id or tasks.detect_task(root, base)
         print(tasks.summary(root, task_id, base))
+    elif args.task_command == "clear-notes":
+        base = team.resolve_base(root, args.base, load(root))
+        print(tasks.clear_notes(root, args.task_id, base))
     else:
-        lines = tasks.status(root)
-        print("\n".join(lines) if lines else "clerk: no tasks yet")
+        _task_status(args, root)
     return 0
 
 

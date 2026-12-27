@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 OURS = ("CLAUDE", "CLERK", "GIT_", *people.MARKERS)  # what an agent's shell or a hook adds
 FILES = ["feature-list.json", "open-questions.md", "progress.md", "scope.json"]
 WAY = r"(?m)241: notes put away; `git (checkout \w+ -- \S+)` brings them back$"
-until_built = unittest.expectedFailure
 
 
 def clerk(repo: TempRepo, *args: str, given: str = "") -> tuple[int, str]:
@@ -88,7 +87,6 @@ class CardTests(unittest.TestCase):
 
     # What is true afterwards
 
-    @until_built
     def test_t1_a_merged_task_leaves_no_notes_on_main(self):
         self.begin()
         path = self.repo.root / ".clerk/state/241/open-questions.md"
@@ -104,7 +102,6 @@ class CardTests(unittest.TestCase):
         save(self.repo, "squashed")
         self.assertFalse((self.repo.root / ".clerk/state/241").exists())
 
-    @until_built
     def test_t2_status_shows_open_work_only(self):
         self.land("7", "8")
         self.assertEqual(self.ok("task", "status"), "clerk: no open tasks\n" + self.more(2))
@@ -130,7 +127,6 @@ class CardTests(unittest.TestCase):
             " `clerk task status --all` lists them"
         )
 
-    @until_built
     def test_t3_a_session_that_takes_over_finds_the_notes(self):
         self.begin()
         before = notes(self.repo, "241")
@@ -167,7 +163,6 @@ class CardTests(unittest.TestCase):
 
     # Must never happen
 
-    @until_built
     def test_n1_notes_of_unfinished_work_stay(self):
         self.begin()
         progress = self.repo.root / ".clerk/state/241/progress.md"
@@ -215,7 +210,6 @@ class CardTests(unittest.TestCase):
             self.bring_back(self.repo)
             self.assertIn("a late note", progress.read_text(encoding="utf-8"))
 
-    @until_built
     def test_n1_status_never_hides_work_that_may_be_open(self):
         self.land("5", "6", "7", "8")
         self.ok("task", "feature", "7", "add", "left for later")
@@ -233,7 +227,6 @@ class CardTests(unittest.TestCase):
             self.repo.git("branch", "-q", "-m", "main", "trunk")
             self.assertRegex(self.ok("task", "status"), r"(?m)^5: Old 5")
 
-    @until_built
     def test_n2_only_the_tasks_own_new_notes_go(self):
         self.land("7", "241")
         landed = notes(self.repo, "241")
@@ -265,7 +258,6 @@ class CardTests(unittest.TestCase):
                 self.assertIn(f"this branch brings no notes of task {task} to origin/main", said)
             self.assertEqual(sorted(notes(self.repo, "7")), FILES)
 
-    @until_built
     @unittest.skipIf(SH is None, "a git hook needs a shell")
     def test_n2_a_refused_commit_changes_nothing(self):
         self.begin()
@@ -278,7 +270,6 @@ class CardTests(unittest.TestCase):
         self.assertEqual(notes(self.repo, "241"), before)
         self.assertEqual(self.repo.git("status", "--porcelain"), "")
 
-    @until_built
     def test_n3_ci_still_knows_the_task_and_says_when_notes_come_along(self):
         self.land("241")  # an earlier part of the same issue, whose title must not be shown
         (self.repo.root / ".clerk/state/241/progress.md").write_text(
@@ -308,7 +299,6 @@ class CardTests(unittest.TestCase):
         self.repo.git("checkout", "-q", branch)
         return said
 
-    @until_built
     def test_n3_others_are_still_warned_and_nobody_is_told_to_log(self):
         self.land("7")  # without a task folder there is no reminder at all
         self.repo.write("src/pay/a.py", "a = 1\n")
@@ -331,7 +321,6 @@ class CardTests(unittest.TestCase):
         said = self.ok("task", "start", "9", "Mine", "--scope", "src/pay/a.py", repo=bob)
         self.assertIn('branch "origin/work-241" also declared scope covering', said)
 
-    @until_built
     def test_the_documents_name_the_command(self):
         texts = {
             "docs/reference/commands.md": (

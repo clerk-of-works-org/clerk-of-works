@@ -78,7 +78,9 @@ These take `--base REF` (default: `[team] base`) to compare with a branch. `cove
 | `clerk task feature <id> add "<description>"` | Adds a feature to the task's definition of done                                                                           |
 | `clerk task feature <id> done\|undo <n>`      | Marks feature `n` done, or not done                                                                                       |
 | `clerk task feature <id> list`                | Lists the task's features                                                                                                 |
-| `clerk task status`                           | Lists tasks                                                                                                               |
+| `clerk task status`                           | Lists open tasks, and counts those that came from the base branch and are not open here                                   |
+| `clerk task status --all`                     | Lists every task with a folder here, open or not                                                                          |
+| `clerk task clear-notes <id> [--base REF]`    | Puts a finished task's notes away in a commit, so that merging leaves none, and prints them                               |
 | `clerk task summary [id] [--base REF]`        | Writes a Markdown summary of task progress, AI-assisted share, notices and accepted findings, for CI or review            |
 | `clerk task finish <id>`                      | Removes the task's worktree, if any, and clears its scope. The branch is kept. `--force` works even with uncommitted work |
 

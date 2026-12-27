@@ -635,7 +635,7 @@ def _log_reminder(config: Config, state: SessionState) -> str:
     if not _uses_tasks(config.root):
         return ""
     task_id, _ = guards.active_scope(config.root)
-    if not task_id:
+    if not task_id or not (config.root / tasks.STATE_DIR / task_id).is_dir():  # put away
         return ""
     head = git.head(config.root)
     if not head or head == state.session_start_head:

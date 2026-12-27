@@ -21,7 +21,7 @@ from clerk_of_works import git, trailers
 from clerk_of_works.config import Config
 from clerk_of_works.findings import Finding
 from clerk_of_works.paths import matches_any
-from clerk_of_works.tasks import TaskError, changed_task_ids, task_dir
+from clerk_of_works.tasks import TaskError, changed_task_ids, put_away, task_dir
 
 SLOTS_FILE = "clerk-slots.json"
 DECISIONS = ".clerk/decisions.md"
@@ -756,9 +756,14 @@ def scope_overlap(view: TeamView, my_scope: list[str]) -> list[str]:
 
     warnings: list[str] = []
     for branch in view.branches:
-        if not branch.task_ids:
+        if branch.name == view.current:
             continue
-        other_scope = _read_remote_scope(view.root, branch.ref, branch.task_ids)
+        away = put_away(view.root, view.base, branch.ref)
+        # A task whose notes are away may still have a folder: an earlier part's, or other files.
+        there = tuple(task_id for task_id in branch.task_ids or () if task_id not in away)
+        other_scope = _read_remote_scope(view.root, branch.ref, there)
+        for task_id, commit in away.items():
+            other_scope += _read_remote_scope(view.root, commit, (task_id,))
         if not other_scope:
             continue
         other_files = _expand_globs(view.root, other_scope)
