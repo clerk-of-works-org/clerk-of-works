@@ -694,6 +694,9 @@ class CardTest(unittest.TestCase):
             "speed, not given": ("speed", ("standard",), (None, UNSAID)),
             "speed, a new word": ("speed", ("standard",), (PRIVATE_TEXT, "other")),
             "place, no word": ("inference_geo", ("global",), ([PRIVATE_TEXT], "other")),
+            "speed, an empty word": ("speed", ("standard",), ("", "other")),
+            "tier, nought": ("service_tier", ("standard",), (0, "other")),
+            "place, false": ("inference_geo", ("global",), (False, "other")),
         }
         for name, (key, _, (given, shown)) in cases.items():
             with self.subTest(name):
@@ -702,6 +705,11 @@ class CardTest(unittest.TestCase):
                 usual = "global" if word == "place" else "standard"
                 found = {row[word]: row["output"] for _, row in rows}
                 self.assertEqual(found, {usual: "4", shown: "2"}, "card, The second block")
+        for first, last in (("fast", "standard"), ("standard", "fast")):
+            with self.subTest("an answer's lines differ", first=first):
+                both = [full("m1", speed=word) for word in (first, last)]
+                ((_, row),) = self.counted(route(), *both)
+                self.assertEqual(row["speed"], first, "card, What each word means: the first")
 
     @posix_only
     @until_built
@@ -738,6 +746,12 @@ class CardTest(unittest.TestCase):
                 wanted = {MIDDLE: ("1", "0", "20", "0", "150000", "50")}
                 wanted[UNSAID] = ("1", "0", "0", "0", "0", "1")
                 self.assertEqual(found, wanted, "card N5: the highest of an answer's lines")
+        good, bad = full("m1", hour=5), full("m1", cache_creation=PRIVATE_TEXT)
+        for lines in ((good, bad), (bad, good)):
+            with self.subTest("one line has no good split", first=lines[0] is good):
+                ((_, row),) = self.counted(route(), *lines)
+                found = [row[kind] for kind in SPLIT[1:4]]
+                self.assertEqual(found, ["15", "5", "0"], "card N5: the other line's stands")
 
     @posix_only
     @until_built
@@ -813,6 +827,23 @@ class CardTest(unittest.TestCase):
                 whole = [row for _, row in rows if row["answers"] != UNSAID]
                 found = {(row["prompt"], row["speed"]) for row in whole}
                 self.assertEqual(found, wanted, "card N7: the count whose lines hold more")
+        with self.subTest("equal: the newer count's"):
+            self.counted(route(), full("m1", speed="fast"))
+            self.session(route(), full("m1"))
+            self.run_it()
+            ((_, row),) = self.detail()
+            self.assertEqual(row["speed"], usual, "card N7: the newer's if equal")
+        with self.subTest("each model by itself"):
+            for much, little in ((900, 20), (20, 900)):  # whichever count holds more in all
+                old = (full("m1", (much, 0, 0, 1)), full("m2", (1, 0, 0, 1), model=FABLE))
+                self.counted(route(), *old)
+                new = (full("m1", (1, 0, 0, 1)), full("m2", (little, 0, 0, 1), model=FABLE))
+                for line in new:
+                    line["message"]["usage"]["speed"] = "fast"
+                self.session(route(), *new)
+                self.run_it()
+                found = {n.partition("/")[2]: row["speed"] for n, row in self.detail()}
+                self.assertEqual(found, {OPUS: usual, FABLE: "fast"}, "card N7: for each model")
         with self.subTest("a model that is not on the list: always the newer count's"):
             self.counted(route(), full("m1", (5, 5, 5, 5), model="maker/new-9"), full("m2"))
             self.session(route(), full("m1", (3, 3, 3, 3), model="maker/new-9"), full("m2"))
