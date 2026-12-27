@@ -60,6 +60,23 @@ Run `clerk approve --revoke "db/migrations/**"` afterwards.
 - **AI-assisted commits.** Nothing to do: commits made soon after an agent was active get `AI-Assisted-By` and `Accountable-Human` trailers. Commits made without the clerk's hooks are not labelled.
 - **Task summary.** `clerk task summary` (or `clerk task summary PAY-12 --base origin/main`) writes task progress, AI-assisted share, what a person should review and accepted findings as Markdown, for CI or review. The AI-assisted count comes from the `AI-Assisted-By` line the clerk adds to commit messages, and is still read after a squash merge moves it out of the trailer block. Commits made without the clerk's hooks are not counted, and neither is a squash merge that kept only the title. Any line that starts with `AI-Assisted-By:` counts, so a commit that shows one as an example in its message, or uses one as its subject, is counted too.
 
+## Tidy up before the review
+
+A task's notes are for the people and agents who work on its branch. Once the work is ready, and before you ask for a review, put them away so that the merge doesn't bring them to main:
+
+```sh
+git fetch origin
+clerk task clear-notes PAY-12
+```
+
+Fetch first: with an old copy of main, the clerk can take newer notes of main for your branch's own, and merging would then delete them there.
+
+It makes one commit that removes the notes your branch added, and puts back those that were there before. Other files in the folder stay. It refuses while a feature is not done or a note is not committed. Put what it prints in the pull request: the title, features, open questions and last note, and the commit that still holds the notes. If you clear them after a review, that commit may need a new review. The clerk doesn't sign it, so sign it yourself if your branch rules ask for signed commits.
+
+To carry on with the task later, run `clerk task status` on the branch: it gives the `git checkout` command that brings the notes back. Run it in the repository's top folder. Until you run it, `clerk task start`, `log`, `feature` and `scope` refuse, so that new notes don't hide the old ones. A rebase that drops the commit with the notes loses them.
+
+`clerk task status` lists open work: tasks whose notes your branch changes, the task active on this machine, and any with a feature left. It only counts the others. If you work straight on main, tasks you have pushed are in that count too: `clerk task status --all` lists them.
+
 ## Tidy up after merging
 
 ```sh

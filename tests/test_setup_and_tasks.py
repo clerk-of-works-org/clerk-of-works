@@ -1,12 +1,14 @@
 import io
 import json
+import re
 import subprocess
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from clerk_of_works import adapters, cli, setup, stacks, tasks
-from tests.helpers import TempRepo, sh_without_clerk
+from clerk_of_works import adapters, cli, setup, stacks, tasks, team
+from clerk_of_works.config import load
+from tests.helpers import SH, TeamRepos, TempRepo, sh_without_clerk
 
 
 def _init(repo, agents=("claude", "kiro"), ci=None, init_git=False):
@@ -533,6 +535,217 @@ class TaskStateTests(unittest.TestCase):
             tasks.start(repo.root, "T1", "x")
             with self.assertRaises(tasks.TaskError):
                 tasks.start(repo.root, "T1", "x")
+
+
+class PutAwayNotesTests(unittest.TestCase):
+    """What the card's own tests (tests/test_card_241.py) do not reach."""
+
+    maxDiff = None
+
+    def setUp(self):
+        self.team = TeamRepos()
+        self.addCleanup(self.team.__exit__)
+        self.repo = self.team.alice
+        self.repo.write(".git/info/exclude", ".clerk/local/\n")
+
+    def commit(self, message="work", repo=None):
+        repo = repo or self.repo
+        repo.git("add", "-A")
+        repo.git("commit", "-q", "-m", message)
+        return repo.git("rev-parse", "HEAD").strip()
+
+    def begin(self, task="T1", note="built"):
+        """A finished task, committed on a branch of its own."""
+        self.repo.git("checkout", "-q", "-B", f"work-{task}")
+        if not (self.repo.root / ".clerk/state" / task).exists():
+            tasks.start(self.repo.root, task, f"Title {task}")
+            tasks.write_scope(self.repo.root, task, [])
+        tasks.log(self.repo.root, task, note)
+        return self.commit()
+
+    def clear(self, task="T1"):
+        return tasks.clear_notes(self.repo.root, task, "origin/main")
+
+    def on_main(self, task, note):
+        """A colleague brings notes to main, and this branch merges it."""
+        bob = self.team.bob
+        if not (bob.root / ".clerk/state" / task).exists():
+            tasks.start(bob.root, task, f"Title {task}")
+        tasks.log(bob.root, task, note)
+        self.commit(repo=bob)
+        bob.git("push", "-q", "origin", "main")
+        self.repo.git("fetch", "-q")
+
+    def test_the_printed_handover_is_exact(self):
+        self.repo.git("checkout", "-q", "-b", "work")
+        tasks.start(self.repo.root, "T1", "Refunds")
+        tasks.add_feature(self.repo.root, "T1", "it refunds")
+        tasks.set_passing(self.repo.root, "T1", 1)
+        tasks.log(self.repo.root, "T1", "first")
+        tasks.log(self.repo.root, "T1", "last, in\n- two lines")
+        self.repo.write(".clerk/state/T1/open-questions.md", "# Open questions\n\nWho pays?\n")
+        held = self.commit()
+        said = re.sub(r"(?m)^\d{4}-\d\d-\d\d \d\d:\d\d UTC", "<time>", self.clear())
+        self.assertEqual(
+            said,
+            "T1: Refunds\n"
+            f"notes put away; commit {held} still holds them\n"
+            "features:\n[x] 1. it refunds\nopen questions:\nWho pays?\n"
+            "last note:\n<time>: last, in\n- two lines",
+        )
+
+    def test_main_brought_in_does_not_pass_for_notes_put_away(self):
+        self.on_main("T1", "part one")
+        self.on_main("OTHER", "one")
+        self.repo.git("merge", "-q", "origin/main")
+        held = self.begin()
+        self.clear()
+        for turn in ("two", "three"):  # main's notes of both tasks move on, and come in
+            self.on_main("T1", turn)
+            self.on_main("OTHER", turn)
+            self.repo.git("merge", "-q", "--no-edit", "origin/main")
+        self.assertEqual(tasks.put_away(self.repo.root, "origin/main"), {"T1": held})
+
+    def test_notes_settled_in_a_merge_are_found_in_the_merge(self):
+        self.begin()
+        self.repo.git("branch", "-q", "other")
+        self.begin(note="mine")
+        self.repo.git("checkout", "-q", "other")
+        tasks.log(self.repo.root, "T1", "theirs")
+        self.commit()
+        self.repo.git("checkout", "-q", "work-T1")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.repo.git("merge", "-q", "other")
+        self.repo.write(".clerk/state/T1/progress.md", "# T1: Title T1\n\n- mine and theirs\n")
+        held = self.commit("settled")
+        self.clear()
+        self.assertEqual(tasks.put_away(self.repo.root, "origin/main"), {"T1": held})
+
+    def test_two_peoples_notes_that_merge_cleanly_all_come_back(self):
+        self.begin()
+        self.repo.git("branch", "-q", "other")
+        self.begin(note="IMPORTANT last note")
+        self.repo.git("checkout", "-q", "other")
+        self.repo.write(".clerk/state/T1/open-questions.md", "Who pays?\n")
+        self.commit()
+        self.repo.git("checkout", "-q", "work-T1")
+        self.repo.git("merge", "-q", "--no-edit", "other")
+        held = self.repo.git("rev-parse", "HEAD").strip()
+        self.assertIn(held, self.clear())
+        self.assertEqual(tasks.put_away(self.repo.root, "origin/main"), {"T1": held})
+
+    def test_what_git_says_of_signatures_is_not_read_as_a_commit(self):
+        self.repo.git("config", "log.showSignature", "true")
+        self.begin()
+        # A signature nobody can check, as a commit made with somebody else's key has.
+        raw = self.repo.git("cat-file", "commit", "HEAD").replace(
+            "\n\n",
+            "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n",
+            1,
+        )
+        held = self.repo.git("hash-object", "-t", "commit", "-w", "--stdin", data=raw).strip()
+        self.repo.git("reset", "-q", "--hard", held)
+        self.clear()
+        self.assertEqual(tasks.put_away(self.repo.root, "origin/main"), {"T1": held})
+
+    @unittest.skipIf(SH is None, "a git hook needs a shell")
+    def test_a_hook_that_changes_the_notes_in_the_commit_is_told(self):
+        self.on_main("T1", "part one")
+        self.repo.git("merge", "-q", "origin/main")
+        self.begin()
+        path = ".clerk/state/T1/progress.md"
+        hook = self.repo.write(
+            ".git/hooks/pre-commit", f"#!/bin/sh\necho x >>{path}\ngit add {path}\n"
+        )
+        hook.chmod(0o755)
+        with self.assertRaisesRegex(tasks.TaskError, "a git hook changed the notes"):
+            self.clear()
+
+    def test_a_task_whose_file_looks_moved_to_another_is_still_open(self):
+        self.on_main("OLD", "done")
+        self.repo.git("merge", "-q", "origin/main")
+        self.repo.git("checkout", "-q", "-b", "work")
+        folder = self.repo.root / ".clerk/state"
+        (folder / "NEW").mkdir()
+        (folder / "OLD/progress.md").rename(folder / "NEW/progress.md")
+        self.commit()
+        self.assertEqual(tasks._tasks_brought(self.repo.root, "origin/main"), {"OLD", "NEW"})
+        shown = [ln.split(":")[0] for ln in tasks.open_status(self.repo.root, "origin/main")]
+        self.assertEqual([s for s in shown if not s.startswith(" ")], ["NEW", "OLD"])
+
+    def test_status_counts_a_list_without_features_and_leaves_out_other_folders(self):
+        self.repo.write(".clerk/state/A/feature-list.json", '{"task": "A", "title": "x"}\n')
+        self.repo.write(".clerk/state/B/design.md", "ours\n")
+        self.commit()
+        self.repo.git("push", "-q", "origin", "main")
+        more = (
+            "clerk: 1 more came from origin/main and are not open here;"
+            " `clerk task status --all` lists them"
+        )
+        said = _cli(self.repo, "task", "status")[1].splitlines()
+        self.assertEqual(said, ["clerk: no open tasks", more])
+        self.assertIn("B: (unreadable", _cli(self.repo, "task", "status", "--all")[1])
+
+    def test_a_refused_commit_in_the_middle_of_a_merge_puts_everything_back(self):
+        self.begin()
+        self.on_main("OTHER", "one")
+        self.repo.git("merge", "-q", "--no-commit", "--no-ff", "origin/main")
+        before = self.repo.git("status", "--porcelain")
+        with self.assertRaisesRegex(tasks.TaskError, "the notes are back where they were"):
+            self.clear()
+        self.assertEqual(self.repo.git("status", "--porcelain"), before)
+
+    def test_a_worktree_is_asked_about_the_branch_it_starts_from(self):
+        held = self.begin()
+        self.clear()
+        root = self.repo.root
+        tasks.refuse_if_away(root, "T1", "origin/main", "origin/main")
+        for ref in ("", "HEAD"):
+            with self.assertRaises(tasks.TaskError) as caught:
+                tasks.refuse_if_away(root, "T1", "origin/main", ref)
+            self.assertEqual(str(caught.exception), tasks._way_back("T1", held))
+        self.repo.git("checkout", held, "--", ".clerk/state/T1")
+        tasks.refuse_if_away(root, "T1", "origin/main")
+        with self.assertRaises(tasks.TaskError):  # a new worktree would not have them
+            tasks.refuse_if_away(root, "T1", "origin/main", "HEAD")
+
+    def test_nobody_is_warned_of_their_own_branch_or_of_an_earlier_parts_scope(self):
+        root = self.repo.root
+        tasks.start(root, "T1", "Part one")
+        tasks.write_scope(root, "T1", ["old/**"])
+        self.commit()
+        self.repo.git("push", "-q", "origin", "main")
+        self.repo.git("checkout", "-q", "-b", "work")
+        tasks.write_scope(root, "T1", ["new/**"])
+        self.commit()
+        self.clear()
+        self.repo.write(".clerk/state/T1/design.md", "ours\n")
+        self.commit()
+        self.repo.git("push", "-q", "origin", "work")
+
+        def warned(repo, scope):
+            return team.scope_overlap(team.team_view(repo.root, load(repo.root)), [scope])
+
+        self.assertEqual(warned(self.repo, "new/a.py"), [])
+        self.team.bob.git("fetch", "-q")
+        self.assertEqual(len(warned(self.team.bob, "new/a.py")), 1)
+        self.assertEqual(warned(self.team.bob, "old/a.py"), [])
+
+    def test_summary_names_every_task_that_comes_along(self):
+        self.begin("T1")
+        self.begin("T2")
+        said = tasks.summary(self.repo.root, "", "origin/main").splitlines()
+        named = [ln.split("`")[1] for ln in said if ln.startswith("- merging brings")]
+        self.assertEqual(named, [".clerk/state/T1/", ".clerk/state/T2/"])
+
+    def test_summary_does_not_say_that_deleted_notes_come_along(self):
+        self.on_main("OLD", "done")
+        self.repo.git("merge", "-q", "origin/main")
+        self.repo.git("checkout", "-q", "-b", "tidy")
+        self.repo.git("rm", "-rq", ".clerk/state/OLD")
+        self.commit()
+        said = tasks.summary(self.repo.root, "OLD", "origin/main")
+        self.assertNotIn("merging brings", said)
 
 
 if __name__ == "__main__":

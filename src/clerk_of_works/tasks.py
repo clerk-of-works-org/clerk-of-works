@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 STATE_DIR = Path(".clerk") / "state"
+# The files `clerk task` writes. Any other file in a task's folder is the project's own.
+NOTES = ("feature-list.json", "open-questions.md", "progress.md", "scope.json")
 _TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -50,31 +52,80 @@ def log(root: Path, task_id: str, note: str) -> Path:
     return folder / "progress.md"
 
 
-def status(root: Path) -> list[str]:
+def _folders(root: Path) -> list[Path]:
     base = root / STATE_DIR
-    if not base.exists():
-        return []
-    lines = []
-    for folder in sorted(p for p in base.iterdir() if p.is_dir()):
-        features = []
-        try:
-            data = _load(folder / "feature-list.json")
-            features = data.get("features", [])
-            title = data.get("title", "")
-        except TaskError:
-            title = "(unreadable feature list)"
-        passing = sum(1 for f in features if f.get("passes"))
-        lines.append(f"{folder.name}: {title} ({passing}/{len(features)} features passing)")
-        progress = folder / "progress.md"
-        has_entries = progress.exists() and any(
-            ln.startswith("- ") for ln in progress.read_text(encoding="utf-8").splitlines()
+    return sorted(p for p in base.iterdir() if p.is_dir()) if base.exists() else []
+
+
+def _status_lines(folder: Path) -> list[str]:
+    features = []
+    try:
+        data = _load(folder / "feature-list.json")
+        features = data.get("features", [])
+        title = data.get("title", "")
+    except TaskError:
+        title = "(unreadable feature list)"
+    passing = sum(1 for f in features if f.get("passes"))
+    lines = [f"{folder.name}: {title} ({passing}/{len(features)} features passing)"]
+    progress = folder / "progress.md"
+    has_entries = progress.exists() and any(
+        ln.startswith("- ") for ln in progress.read_text(encoding="utf-8").splitlines()
+    )
+    if not features and has_entries:
+        lines.append(
+            f"  hint: no features tracked for {folder.name};"
+            f' consider `clerk task feature {folder.name} add "..."`'
         )
-        if not features and has_entries:
-            lines.append(
-                f"  hint: no features tracked for {folder.name};"
-                f' consider `clerk task feature {folder.name} add "..."`'
-            )
     return lines
+
+
+def status(root: Path) -> list[str]:
+    """Every task with a folder here, open or not."""
+    return [line for folder in _folders(root) for line in _status_lines(folder)]
+
+
+def open_status(root: Path, base: str) -> list[str]:
+    """The open tasks, those whose notes this branch put away, and a count of the rest, which
+    came from ``base``. Every task when there is nothing to compare with."""
+    from clerk_of_works import guards
+
+    differing = _differing_here(root, base)
+    if differing is None:
+        return status(root)
+    away = {task: commit for task, commit in put_away(root, base).items() if task not in differing}
+    active = guards.active_scope(root)[0]
+    lines: list[str] = []
+    hidden = 0
+    for name in sorted({folder.name for folder in _folders(root)} | set(away)):
+        folder = root / STATE_DIR / name
+        if name in away:
+            lines.append(_way_back(name, away[name]))
+        elif not has_notes(root, name):
+            continue
+        elif name in differing or name == active or _unfinished(folder):
+            lines += _status_lines(folder)
+        else:
+            hidden += 1
+    if hidden:
+        lines = lines or ["clerk: no open tasks"]
+        lines.append(
+            f"clerk: {hidden} more came from {base} and are not open here;"
+            " `clerk task status --all` lists them"
+        )
+    return lines
+
+
+def has_notes(root: Path, task_id: str) -> bool:
+    return any((root / STATE_DIR / task_id / name).is_file() for name in NOTES)
+
+
+def _unfinished(folder: Path) -> bool:
+    """A feature is left, or nobody can tell."""
+    try:
+        features = _load(folder / "feature-list.json").get("features", [])
+    except TaskError:
+        return True
+    return any(not f.get("passes") for f in features)
 
 
 def _features_file(root: Path, task_id: str) -> Path:
@@ -88,8 +139,16 @@ def _load(path: Path) -> dict:
     """The feature list, or a TaskError when it cannot be read or has the wrong shape, so
     that no caller goes on to rewrite a file it did not understand."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError) as exc:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        raise TaskError(f"cannot read {path.name}: {exc}") from exc
+    return _parse(text, path)
+
+
+def _parse(text: str, path: Path) -> dict:
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError) as exc:
         raise TaskError(f"cannot read {path.name}: {exc}") from exc
     features = data.get("features", []) if isinstance(data, dict) else None
     if not isinstance(features, list) or not all(isinstance(f, dict) for f in features):
@@ -201,12 +260,15 @@ def _commit_stats(root: Path, base: str) -> dict[str, int]:
     }
 
 
+def _heading(progress: str) -> str:
+    return progress.split("\n", 1)[0].lstrip("# ").strip()
+
+
 def _task_title(root: Path, task_id: str) -> str:
     try:
         progress = task_dir(root, task_id) / "progress.md"
         if progress.exists():
-            first = progress.read_text(encoding="utf-8").split("\n", 1)[0]
-            return first.lstrip("# ").strip()
+            return _heading(progress.read_text(encoding="utf-8"))
     except TaskError:
         pass
     return ""
@@ -268,28 +330,240 @@ def changed_task_ids(root: Path, base: str, ref: str = "HEAD") -> tuple[str, ...
     return tuple(sorted(ids))
 
 
+# --- notes that a branch brings, and notes it put away --------------------------
+
+_COMMIT = "commit:"
+
+
+def _note_paths(task_id: str) -> list[str]:
+    return [(STATE_DIR / task_id / name).as_posix() for name in NOTES]
+
+
+def _task_of(path: str) -> str:
+    """The task one of whose notes ``path`` is, or "" for any other file."""
+    folder, _, name = path.rpartition("/")
+    state, _, task_id = folder.rpartition("/")
+    return task_id if name in NOTES and state == STATE_DIR.as_posix() else ""
+
+
+def _tasks_listed(root: Path, *args: str) -> set[str] | None:
+    """The tasks whose notes a git command lists, or None when it cannot run."""
+    from clerk_of_works import git
+
+    code, out = git.run_with_code(root, *args, "--", f"{STATE_DIR.as_posix()}/")
+    return {t for t in map(_task_of, out.split("\0")) if t} if code == 0 else None
+
+
+def _tasks_brought(root: Path, base: str, ref: str = "HEAD") -> set[str] | None:
+    """The tasks whose notes merging ``ref`` into ``base`` changes there."""
+    # Without --no-renames, git lists one task's file as moved to another's and leaves out the old.
+    return _tasks_listed(root, "diff", "--no-renames", "--name-only", "-z", f"{base}...{ref}")
+
+
+def _differing(root: Path, commit: str) -> set[str] | None:
+    """The tasks whose notes here, committed or not, ignored or not, are not as in ``commit``."""
+    diff = ("diff", "--no-renames", "--name-only", "-z")
+    found: set[str] = set()
+    for args in ((*diff, commit, "HEAD"), (*diff, "--cached", commit), (*diff, commit),
+                 ("ls-files", "-z", "--others")):  # fmt: skip
+        listed = _tasks_listed(root, *args)
+        if listed is None:
+            return None
+        found |= listed
+    return found
+
+
+def _differing_here(root: Path, base: str) -> set[str] | None:
+    from clerk_of_works import git
+
+    start = git.run(root, "merge-base", base, "HEAD", check=False).strip() if base else ""
+    return _differing(root, start) if start else None
+
+
+def _notes_in(root: Path, commit: str, task_id: str) -> dict[str, str]:
+    """The path of each of the task's notes in ``commit``, with its mode and object id."""
+    from clerk_of_works import git
+
+    out = git.run(root, "ls-tree", "-z", commit, "--", *_note_paths(task_id))
+    entries = (line.partition("\t") for line in out.split("\0") if line)
+    return {path: entry for entry, _, path in entries}
+
+
+def _holds_notes(root: Path, base: str, commit: str, task_id: str) -> bool:
+    """Whether ``commit`` has notes that are not simply those it started from. It is compared
+    with its own merge base: main may have got newer notes of the same task since."""
+    from clerk_of_works import git
+
+    notes = _notes_in(root, commit, task_id)
+    start = git.run(root, "merge-base", base, commit, check=False).strip()
+    return bool(notes) and notes != (_notes_in(root, start, task_id) if start else {})
+
+
+def put_away(root: Path, base: str, ref: str = "HEAD") -> dict[str, str]:
+    """The tasks whose notes the commits of ``ref`` hold but merging it would not bring, each
+    with the newest commit that holds them. The task touched last comes first."""
+    from clerk_of_works import git
+
+    brought = _tasks_brought(root, base, ref)
+    # --full-history: git leaves out the side of a merge that changed nothing in the end, which
+    # is where the notes are. -m: only a merge may hold the notes of both its sides.
+    code, out = git.run_with_code(
+        root, "log", "--full-history", "--date-order", "-m", "--no-show-signature",
+        "--no-renames", "--name-only", "-z", f"--format={_COMMIT}%H",
+        f"{base}..{ref}", "--", f"{STATE_DIR.as_posix()}/",
+    )  # fmt: skip
+    if brought is None or code != 0:
+        return {}
+    touched: dict[str, dict[str, None]] = {}  # each task's commits, newest first
+    commit = ""
+    for word in (w.strip("\n") for w in out.split("\0")):
+        if word.startswith(_COMMIT):
+            commit = word.removeprefix(_COMMIT)
+        elif (task_id := _task_of(word)) and _TASK_ID.fullmatch(task_id):
+            touched.setdefault(task_id, {})[commit] = None
+    found = {
+        task_id: next((c for c in commits if _holds_notes(root, base, c, task_id)), "")
+        for task_id, commits in touched.items()
+        if task_id not in brought
+    }
+    return {task_id: commit for task_id, commit in found.items() if commit}
+
+
+def _way_back(task_id: str, commit: str) -> str:
+    return (
+        f"{task_id}: notes put away; `git checkout {commit} -- {(STATE_DIR / task_id).as_posix()}`"
+        " brings them back"
+    )
+
+
+def refuse_if_away(root: Path, task_id: str, base: str, ref: str = "") -> None:
+    """No new notes over those that were put away, which they would hide. With ``ref``, the
+    question is asked of a new worktree made from it, which has no uncommitted notes."""
+    if not ref and task_id in (_differing_here(root, base) or ()):
+        return
+    if commit := put_away(root, base, ref or "HEAD").get(task_id):
+        raise TaskError(_way_back(task_id, commit))
+
+
+def clear_notes(root: Path, task_id: str, base: str) -> str:
+    """Put the task's notes back as they were where the branch started, in a commit of their
+    own. Returns what they said, and which commit still holds them."""
+    from clerk_of_works import git
+
+    folder = task_dir(root, task_id)
+    head, start = git.head(root), git.merge_base(root, base, "HEAD")
+    held, before = _notes_in(root, head, task_id), _notes_in(root, start, task_id)
+    changed = sorted(p for p in {*held, *before} if held.get(p) != before.get(p))
+    if not held or not changed:
+        raise TaskError(f"this branch brings no notes of task {task_id} to {base}")
+    if task_id in (_differing(root, head) or ()):
+        raise TaskError(f"{folder.relative_to(root).as_posix()} has uncommitted notes")
+    features = _load(folder / "feature-list.json").get("features", [])
+    left = [str(f.get("description", "")) for f in features if not f.get("passes")]
+    if left:
+        raise TaskError(f"task {task_id} is not finished ({left[0]}); its notes stay")
+    said = _handover(folder, head)
+    _commit_notes_of(root, start, changed, f"chore: put away the notes of task {task_id}")
+    if _notes_in(root, "HEAD", task_id) != before:
+        raise TaskError("a git hook changed the notes in the commit, so some still come along")
+    notes = _note_paths(task_id)
+    rest = sorted(p.relative_to(root).as_posix() for p in folder.rglob("*") if not p.is_dir())
+    if kept := [path for path in rest if path not in notes]:
+        said += f"\nclerk: kept, as clerk did not write it: {', '.join(kept)}"
+    return said
+
+
+def _commit_notes_of(root: Path, commit: str, paths: list[str], message: str) -> None:
+    """Commit these files, and no others, as they are in ``commit``: all of it or nothing."""
+    from clerk_of_works import git
+
+    def put(source: str) -> None:
+        git.run(root, "restore", f"--source={source}", "--staged", "--worktree", "--", *paths)
+
+    head, done = git.head(root), False
+    try:
+        put(commit)
+        # The project's hooks run here, and may take as long as its tests do.
+        git.run(root, "commit", "-q", "-m", message, "--", *paths, timeout=3600)
+        done = True
+    except git.GitError as exc:
+        why = f"git refused the commit, so the notes are back where they were: {exc}"
+        raise TaskError(why) from exc
+    finally:
+        if not done:
+            put(head)
+
+
+def _handover(folder: Path, commit: str) -> str:
+    """What the notes say, for the pull request, as nobody finds them on main."""
+    root, task_id = folder.parents[2], folder.name
+
+    def read(name: str) -> str:
+        path = folder / name
+        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+    # A note may run over several lines, so the last one starts at the last time stamp.
+    entries = re.split(r"(?m)^- (?=\d{4}-\d\d-\d\d )", read("progress.md"))[1:]
+    questions = [ln for ln in read("open-questions.md").splitlines() if ln.strip()]
+    asked = [ln for ln in questions if not ln.startswith("# ")]
+    return "\n".join(
+        [
+            _heading(read("progress.md")) or task_id,
+            f"notes put away; commit {commit} still holds them",
+            "features:",
+            *(list_features(root, task_id) or ["none"]),
+            "open questions:",
+            *(asked or ["none"]),
+            "last note:",
+            entries[-1].strip() if entries else "none",
+        ]
+    )
+
+
+# --- summary -------------------------------------------------------------------
+
+
 def detect_task(root: Path, base: str) -> str:
-    """Work out the task id from the branch's own .clerk/state/ changes."""
-    ids = changed_task_ids(root, base)
-    if ids and len(ids) == 1:
-        return ids[0]
-    return ""
+    """Work out the task id from the notes the branch brings, else from those it put away."""
+    brought = _tasks_brought(root, base)
+    if brought:
+        return next(iter(brought)) if len(brought) == 1 else ""
+    return next(iter(put_away(root, base)), "")
+
+
+def _progress(root: Path, task_id: str, base: str) -> tuple[str, int, int]:
+    """The task's title, and its features passing and in all. Of notes that were put away,
+    from the commit that holds them: the folder may hold those of an earlier part."""
+    from clerk_of_works import git
+
+    commit = put_away(root, base).get(task_id)
+    if not commit:
+        return _task_title(root, task_id), *feature_counts(root, task_id)
+
+    def read(name: str) -> str:
+        path = (STATE_DIR / task_id / name).as_posix()
+        return git.run(root, "cat-file", "blob", f"{commit}:{path}", check=False)
+
+    try:
+        name = "feature-list.json"
+        features = _parse(read(name), Path(name)).get("features", [])
+    except TaskError:
+        features = []
+    return _heading(read("progress.md")), sum(1 for f in features if f.get("passes")), len(features)
 
 
 def summary(root: Path, task_id: str, base: str) -> str:
     """Markdown summary for CI job output or local review."""
     lines: list[str] = []
-    title = _task_title(root, task_id) if task_id else ""
+    title, passing, total = _progress(root, task_id, base) if task_id else ("", 0, 0)
     header = f"## Clerk: task {task_id}" if task_id else "## Clerk: branch summary"
     if title:
         header += f" -- {title}"
     lines.append(header)
     lines.append("")
 
-    if task_id:
-        passing, total = feature_counts(root, task_id)
-        if total:
-            lines.append(f"- {passing}/{total} features passing")
+    if total:
+        lines.append(f"- {passing}/{total} features passing")
 
     stats = _commit_stats(root, base)
     plural = "s" if stats["total_commits"] != 1 else ""
@@ -305,4 +579,10 @@ def summary(root: Path, task_id: str, base: str) -> str:
         )
 
     lines.extend(_summary_extras(root, base))
+    lines.extend(
+        f"- merging brings `{STATE_DIR.as_posix()}/{name}/` along; when the work is ready for"
+        f" review, run `clerk task clear-notes {name}`"
+        for name in sorted(_tasks_brought(root, base) or ())
+        if _TASK_ID.fullmatch(name) and _notes_in(root, "HEAD", name)
+    )
     return "\n".join(lines)
