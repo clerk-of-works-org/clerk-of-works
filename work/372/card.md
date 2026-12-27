@@ -1,62 +1,70 @@
-# Card for #372: tokens for each phase
-**Outcome.** Each build's pull request shows, in one comment, what its plan, plan review, build and build review used in tokens. No agent takes an extra step for it.
+# Card for #372, second version: enough in the record to work a cost out later
+**Outcome.** From a session's record on the issue and published rates, anybody can work out what its tokens would cost, but for the gaps in decision 2. No price is kept or shown.
 
 Start: when merged
 Merge: Ryan
-## What you would see
-| Phase | Model | Input | Cache write | Cache read | Output | As of (UTC) |
-| --- | --- | --- | --- | --- | --- | --- |
-| Plan (#396) | claude-opus-5-6 | 165 | 470,331 | 22,246,117 | 124,071 | 24 Dec 17:27 |
-| Plan review (#396) | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| Build | claude-opus-5-6 | 18 | 112,454 | 978,338 | 24,391 | 24 Dec 22:01; part not recorded |
+## Now, and after
+| In the record | Now | After |
+| --- | --- | --- |
+| How long a cache write lasts | One number for both | Five minutes, an hour or unknown |
+| Size of each request | Nothing | In four bands |
+| Fast mode, service tier, place | Nothing | Each apart |
+| Provider | Nothing | Beside the model |
+| What each count includes | Nothing | Said in the record |
 
-*An example; only the first row's numbers are real.* Cache reads are text read again, cheaply: here 97% of the tokens, 42% of the cost. A card's pull request shows its plan rows only.
+The table on the pull request stays as it is. So does all that the first version promised (`d019eac:work/372/card.md`).
 ## Must never happen
-- **N1.** A missing number reads as none, or a known part as the whole. `test_n1_*`
-- **N2.** Any text from a session's files leaves the machine. Only counts, times, listed model names and a scrambled session id do. `test_n2_*`
-- **N3.** A failed count stops a hand-over or a review. `test_n3_*`
+- **N4.** A price, or a list of prices, is kept or shown.
+- **N5.** What the tool did not say is guessed. It reads `not-recorded` or `unknown`.
+- **N6.** Any text from a session's files comes out through the new fields.
+- **N7.** An old record is read wrongly, or the new lines do not add up to the old numbers.
 ## Decisions for Ryan
-1. **Show a price?** (a) No. **Advice: a.** You pay a subscription, and prices change. (b) List prices: easier to compare, but someone must keep them right, and it can look like a bill.
-2. **Where?** (a) One comment that updates itself, fed by a small one on the issue for each session. Each can notify you once. **Advice: a.** (b) The description: at the top, but it misses the newest review.
-3. **One session does two builds, as #368's did.** (a) The second shows the whole session and says `includes #397`. **Advice: a.** (b) Subtract the first: tidier, but work between them lands on the wrong one.
+1. **Where are requests cut by size?** Some models charge more for a long one.
+   - (a) **At 100,000, 200,000 and 272,000 tokens. Advice.** Today's limits at Anthropic, Google and OpenAI, the last two only from search results. A new limit needs a change in the settings, and older records cannot be priced exactly for that model.
+   - (b) No sizes. Haiku 5.5 already cannot be priced then.
+2. **What will still be missing?**
+   - Web searches cost extra: the files count none.
+   - A model not on our list has no name. Whatever reads `not-recorded`, `unknown` or `other` has no exact price: older records, lost files, new settings, two providers.
+   - **A sub-agent names no provider: we take its session's.**
+   - (a) **Accept, and list them in the docs. Advice.** (b) Wait.
+3. **Show the new numbers on the pull request too?** (a) **No. Advice:** the table is long enough for a phone, and the record has them. That record gets ten lines longer or more. (b) Yes: two rows or more for most models.
 
 **Merging takes the advice in all three.**
 ## What this cannot do
-- **It is no bill and no proof.** Each agent counts itself; nothing outside checks it.
-- **Numbers are a little low.** Small background calls are not in the files.
-- **Your chat with the interface session is not here.** It belongs to no pull request, so it waits for a later card.
-- **Only Claude Code can be counted.** Others say `not recorded` until someone adds a reader.
-- **The table can miss** that a session ended before its first count, or worked on another issue too.
+It proves nothing: each agent still counts itself. Only Claude Code can be counted, until #217 adds another. The record of each whole loop, the rest of #372, is not here.
 
 ## For the engineer
 ```loop-build
-engineer: anthropic/claude-opus-5-6
-reviewer: anthropic/claude-fable-5-2
-size: warn 420, block 520
-first-line: Refs #372 (tokens for each phase; the record of each loop follows)
-files: tools/loop/tokens.py, tools/loop/tokens_claude_code.py, tools/loop/tokens.toml, tools/loop/evidence.py, tools/loop/engineer.md, tools/loop/reviewer.md, docs/how-to/record-what-the-work-took.md, tests/test_loop_evidence.py, tests/test_card_372.py, .gitignore, .clerk/state/372/
+engineer: settings
+reviewer: settings
+size: warn 300, block 400
+first-line: Refs #372 (enough to work a cost out later; the record of each loop follows)
+files: tools/loop/tokens.py, tools/loop/tokens_claude_code.py, tools/loop/tokens.toml, docs/how-to/record-what-the-work-took.md, tests/test_loop_evidence.py, tests/test_card_372.py, .clerk/state/372/
 ```
-Size counts source and documents, never tests. My trial version was 365 lines in the three new files and about 10 elsewhere. If the whole would pass 520, ask Ryan for a split; never join lines to fit. In `tests/test_card_372.py` only the marks change. Any other file: stop and ask. Names of people, accounts, products and models go in settings. Reuse `wait.Reader`, `rules.blocks_in`, `rules.model_of` and `agent_authors`. Structure and other words are yours; list anything this card does not say.
-### The command: `python3 -m tools.loop.tokens --issue <n> --pull <n> --phase plan|plan-review|build|build-review [--repo <owner/name>] [--post]`
-- **It always exits 0,** wrong arguments and unknown faults included, and gives up on GitHub after 60 seconds. The first line it prints is `recorded: <the record's link>`, `would record:` (no `--post`: it then shows the record and the table, and writes nothing), or `not recorded: <reason>`: `no session`, `no numbers`, `could not read GitHub`, `could not write to GitHub`, or fixed words of yours. No error's own text is shown, nor `gh`'s, and nothing goes to stderr. The limit is `seconds = 60` in `tokens.toml`.
-- **In order:** count; read the issue's comments, the pull request's, and when the phase began, every page; write the record, then the table. If any read fails, write nothing. With no number, still write a record that says so, and the table; the first line then gives the count's reason. Writes are `gh api --method POST|PATCH <path> --input -`, on issue comments only.
-### The count, for Claude Code (`tokens_claude_code.py`)
-- **Files.** `CLAUDE_CODE_SESSION_ID`, only if it has a UUID's form, names the session; without it, `no session`. In `projects/` of `CLAUDE_CONFIG_DIR`, or of `~/.claude`: `*/<id>.jsonl`, and every `.jsonl` at any depth in `*/<id>/`, where sub-agents are. Never another session's, and never the newest file as a guess.
-- **Lines.** Only `type: assistant` counts: `message.id`, `message.model`, `timestamp`, and from `message.usage` `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens`. One answer has several lines, and may be in two files: count each id once, with the highest of each number. An answer whose four numbers are all 0 is the tool's own message: leave it out. What follows the last line break is still being written: leave it out.
-- **`part`,** never a guess and never a stop, when anything is left out: no main file though there are sub-agents' files; a file that cannot be opened; a broken line; an answer with no id, or a time that is missing or cannot be read or converted; a number that is missing, negative or not whole; a `usage.iterations` entry whose `type` is not `message`; a line with `type: system` and `subtype: compact_boundary` (the session was summarised). No answers at all: `no numbers`.
-- **Models.** Compare by `rules.model_of` with the list in `tokens.toml`, and print the list's spelling. Any other is `unknown-model`, with its numbers. Never the file's own words.
-- **Another maker's agent:** one module per tool, `tokens_<name>.py`, named in `tokens.toml`. Each says whether the session is its own, and gives each answer's model, time and four numbers, and whether anything was left out. None fits: `no session`.
-### The record: one comment on the issue for each session, phase and pull request, rewritten in place
-- It starts `<!-- loop-tokens -->`, says it is self-reported and not a bill, and has one `loop-tokens` block with, in order: `issue`, `pull`, `phase`, `session` (the first 12 of the id's SHA-256, or `none`), `from` (the first answer's time, or `none`) and `as-of` (both `2026-12-24T21:57Z`), `complete: yes|part|none`, then for each model `<model>: input=1 cache-write=2 cache-read=3 output=4`.
-- **A new count of the same session replaces the old, but never goes down.** Keep the highest of each number and the earliest `from`; but `unknown-model` is always the newest count's, as that model may be on the list by now. If any number fell, or `from` got later, files were lost: `part`. Once `part`, always `part`. A count with no numbers leaves an older one that has some as it was.
-- **`part` too** if `from` is later than the pull request's opening (for a review phase: than the first `loop-review` there by `agent_authors`): an earlier session began this phase.
-- Read only records by `agent_authors`, and only whole ones in exactly this form. One of theirs that cannot be read may belong to any phase, so every row with numbers says `part not recorded`.
-### The table: one comment on the pull request, starting `<!-- loop-tokens-table -->`, rewritten each time from the records
-- If there are two, as both roles may post their first at once, rewrite both with the same text. The same for two copies of a record, which count once.
-- The columns are those above; numbers have commas; one row for each phase and model. `As of` is the newest count, `24 Dec 22:01`, then, each after `; `, `part not recorded` and `includes #<n>`.
-- On a build: both `Plan (#<n>)` and `Plan review (#<n>)` for each card's pull request that has any record on this issue (`Plan` and `Plan review` if none has), and `Build` and `Build review` of this pull request only. On a card: `Plan` and `Plan review` of this one. A phase with no numbers has one row, with `not recorded` in every cell. Sessions of one phase are added, but those with the same `from` count once, with the highest of each number: a session carried on under a new id may repeat the old answers. More than one session always says `part not recorded`. `includes #<n>`: a session of this row has a record for that other pull request; `includes Plan` (or another phase's name): for that phase of this one.
-- Below it, in your words: each agent counted on its own machine, it is `not a bill`, small background calls are missing, and the owner's own chat is not in it.
+Size counts source and docs, never tests. My trial changed 210 lines, without the docs, and a stranger's from this card 206. In `tests/test_card_372.py` only the marks and `until_built` come off. Any other file: stop and ask. If Ryan chose anything but (a), stop and ask: the tests hold (a).
+### The second block
+- **The first block, `loop-tokens`, does not change by one byte.** *Why:* open sessions keep the tools they began with, and those must go on reading new records. The old tests of this card hold it.
+- **A second fenced block, `loop-tokens-detail`, follows it in the same comment,** after one empty line, when the record has numbers and any detail. No numbers, or an old record that gained none: no second block.
+- **Five lines open it,** the reader's own fixed words, so that whoever has only the record knows what each count includes: `reader: claude-code`, `input-is: neither read from a cache nor written to one`, `output-is: with the model's thinking`, `prompt-is: input, cache writes and cache reads of one request`, `not-here: web searches, which are charged apart`.
+- **Then one line for each different set of model, provider, band and settings,** numbered from 1, also without `--post`. Order: model (`unknown-model` last), provider, band from the lowest (`not-recorded` last), settings as they stand. In the record this is one line:
+  `line-1: anthropic/claude-opus-5-6 prompt=0-100000 speed=standard tier=standard place=global answers=5`
+  `input=9 cache-write-5m=0 cache-write-1h=56532 cache-write-unknown=0 cache-read=217983 output=4308`
+- **For each model the lines add up to the first block.** What has no detail gets one line more, after all lines of all models, `not-recorded/<model>`, with `not-recorded` for the band, the settings and `answers`, and its cache write under `cache-write-unknown`. Work it out each time; never keep it.
+### What each word means
+- **`prompt`:** the band of one answer's input, cache writes and cache reads together. `bands = [100_000, 200_000, 272_000]` in `tokens.toml`, and an edge belongs below: `0-100000`, `100001-200000`, `200001-272000`, `272001-up`. An answer with more than one entry in `usage.iterations`, on any of its lines: `not-recorded`, as the sizes are not known apart. None or no list: one request. A list of limits that is empty, or not whole and rising, may stop the count, in any words of ours that start `not recorded: `.
+- **`answers`:** how many answers the line holds.
+- **Cache writes:** `usage.cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`, highest of an answer's lines, like the four numbers and before the band is chosen. A line where either is not a whole number, or is below nought, gives none. Unless the two add up to `cache_creation_input_tokens`, all of that is `cache-write-unknown`. That is not `part`: no token is missing.
+- **Settings:** `speed` (`standard`, `fast`), `tier` from `usage.service_tier` (`standard`, `priority`, `batch`), `place` from `usage.inference_geo` (`global`, `us`, `not_available`, shown with a dash). Missing or null: `not-recorded`. Anything else, of any type: `other`. Never the file's own word. If an answer's lines differ, the first counts, as for its model.
+- **Provider:** lines of `type: api-request-route` hold `provider`, but nothing ties one to an answer. Sub-agents' files have none. So, for the whole session and its sub-agents: the one that all such lines name, else `not-recorded`, also if one line names none. Compare them as written, before any becomes `other`: that is one name that is not on the list (today `anthropic`), or no word at all. A `provider` that is missing or null names none. Never taken from the model's name.
+- **The reader's module holds its word lists and its five lines.** Another maker's gives the same things, and hands over numbers that do not overlap: if a tool's input holds its cached tokens, the reader takes them out.
+### A later count of the same session
+- **Two counts' lines are never mixed,** as together they could hold more than the totals. For each model: the lines of the count whose lines hold more tokens in all, the `not-recorded` one left out, and the newer's if equal. *Why:* the newer may have lost files, or be all there is of a session carried on. A count without numbers leaves both blocks as they were. `unknown-model`: always the newer's.
+- **An old record has no second block and stays readable.** Nothing is spread over the new fields. Another session's record is never rewritten.
+- **A second block is used only if it is in exactly this form,** with `\r\n` read as `\n`, every setting and provider is a word that the reader knows, and no model's lines hold more than its first block. Any band in the right form will do, as the limits may have changed since. If not, only the first block counts, and the row does not say `part` for it.
 ### The other files
-- **Role files:** once there is a pull request, the count goes before every `tools.loop.wait`, in the same call: `(cd <folder> && { python3 -m tools.loop.tokens … --post; python3 -m tools.loop.wait …; })`. The `;` keeps the wait's exit code, and the braces keep the wait from running in the wrong folder. That covers each hand-over, each review and leaving, with no extra call. Say this once, under "How to wait", with both of the role's phases in backquotes; that it is allowed where the file says to post nothing; never to repeat it, or make a call only for it; and that an event about a tokens comment is no reason to run anything. The engineer's block says `tokens: in the tokens comment`; `evidence.py` writes that line, and `test_loop_evidence.py` expects it. The how-to page says where the numbers are.
+- `test_loop_evidence.py`: `test_the_whole_record_and_table` compares the whole comment, so its record gains the second block. Its table stays. No other test there or of the first version changes. Add tests in process for what coverage cannot see, as the first build did. Show one real record of your own session in the pull request, with no price beside it.
+- The how-to page: what the record now holds and what it lacks, how to work out a cost from it, and that no price is kept. `tokens.py`'s docstring: the first version's card is at `d019eac:work/372/card.md`, this one on main.
 ### Known, and how
-Tried in the planner's own session (Claude Code 2.1.358): a sub-agent has its own file, and its own model; every line of one answer held the same numbers. Comments start no workflow here. Not tried: a summarised session, one carried on elsewhere, and `iterations` of another type (each says `part` when seen), and whether an edited comment wakes a session that watches the pull request. All tests but the role files' skip Windows, as `gh` is a script there. Whichever other change to the loop's tools lands first, what is written here must be true after yours.
+- Ran on Claude Code 2.1.358, in my own session: the split always added up, each answer had one step, thinking was within output, one provider was named, and requests fell in more than one band. A sub-agent's cache writes were all of five minutes, the session's own all of an hour. Read on Anthropic's price page, 27 December: 100,000, and that a prompt's size counts what came from the cache. Relayed, from search results that quote Google's and OpenAI's pages, which I could not open: 200,000 and 272,000, and that OpenAI's counts cached input. If a page says otherwise when you build, ask Ryan. Not tried: fast mode, another tier or place, and a second provider in real files; whether `usage.fallback_credit` or `web_fetch_requests` changes a price.
+- #452 (PR #459) changes `tokens.py` and `tokens.toml` too. What is written here must be true whichever lands first.
+- No test shows that the docs are right, or a real priced bill. The new tests skip Windows, as `gh` is a script there.

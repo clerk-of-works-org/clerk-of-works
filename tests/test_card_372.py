@@ -5,7 +5,11 @@ The command runs as its own process, in a made-up home folder that holds a sessi
 stand-in for `gh` first on its path. The stand-in is this same file: it answers from a small
 made-up GitHub, writes down every request, and keeps what is written. Nothing reaches the network,
 and nothing here imports the code under test. The files have the form that Claude Code 2.1.358
-wrote on 24 December 2026, with made-up numbers."""
+wrote on 24 December 2026, with made-up numbers.
+
+The card's second version adds a second block to the record, and the tests from "the second block"
+on. Those that are marked fail today because the record has no such block. The tests above them
+are the first version's, unchanged: the first block and the table stay as they are."""
 
 import json
 import os
@@ -38,6 +42,20 @@ KINDS = ("input", "cache-write", "cache-read", "output")
 OPUS, FABLE, HAIKU = "claude-opus-5-6", "claude-fable-5-2", "claude-haiku-5-5"
 ONE, TWO, OTHER = (f"{n}a950dde-ff1f-5d47-a610-41e409056836" for n in (1, 2, 3))
 PRIVATE_TEXT = "-".join(("made", "up", "words"))  # what must never come out, built as it runs
+
+# The second block of a record: the words of its lines, in order.
+DETAIL = "```loop-tokens-detail\n"
+SETTINGS = ("prompt", "speed", "tier", "place")
+SPLIT = ("input", "cache-write-5m", "cache-write-1h", "cache-write-unknown", "cache-read", "output")
+UNSAID = "not-recorded"
+ABOUT = {
+    "reader": "claude-code",
+    "input-is": "neither read from a cache nor written to one",
+    "output-is": "with the model's thinking",
+    "prompt-is": "input, cache writes and cache reads of one request",
+    "not-here": "web searches, which are charged apart",
+}
+LOW, MIDDLE, HIGH, TOP = "0-100000", "100001-200000", "200001-272000", "272001-up"
 
 posix_only = unittest.skipIf(os.name == "nt", "the stand-in for gh is a script; loops run on Linux")
 until_built = unittest.expectedFailure
@@ -114,6 +132,20 @@ def answer(name, numbers=(1, 20, 300, 4), model=OPUS, at=EARLY, **more) -> dict:
     usage["iterations"] = [{"type": "message", **usage}]
     message = {"id": name, "model": model, "role": "assistant", "usage": usage, "content": []}
     return {"type": "assistant", "timestamp": at, "sessionId": ONE, "message": message} | more
+
+
+def full(name, numbers=(1, 20, 300, 4), hour=None, model=OPUS, at=EARLY, **usage) -> dict:
+    """An answer as Claude Code 2.1.358 writes it, with how long its cache write lasts."""
+    line = answer(name, numbers, model, at)
+    hour = numbers[1] if hour is None else hour
+    lasts = {"ephemeral_1h_input_tokens": hour, "ephemeral_5m_input_tokens": numbers[1] - hour}
+    said = {"speed": "standard", "service_tier": "standard", "inference_geo": "global"}
+    line["message"]["usage"] |= {"cache_creation": lasts} | said | usage
+    return line
+
+
+def route(provider="anthropic") -> dict:
+    return {"type": "api-request-route", "provider": provider, "credential": "login"}
 
 
 TYPED = {"type": "user", "timestamp": EARLY, "message": {"role": "user", "content": PRIVATE_TEXT}}
@@ -549,6 +581,348 @@ class CardTest(unittest.TestCase):
             said = self.written(marker, number)[-1].lower()
             self.assertIn("not a bill", said, "card, The record and The table")
             self.assertIn("itself" if marker == RECORD else "its own machine", said, "card")
+
+    # --- the second block: enough to work a cost out ----------------------------------------------
+
+    def detail(self, at: int = -1) -> list[tuple[str, dict[str, str]]]:
+        """The lines of a record's second block: each its provider/model, and its words. They must
+        add up to the first block, which is checked each time."""
+        body = self.written(RECORD, ISSUE)[at]
+        self.assertEqual(body.count(DETAIL), 1, "card, The second block: the record has one")
+        self.assertLess(body.index("```loop-tokens\n"), body.index(DETAIL), "card: it is second")
+        block = body.partition(DETAIL)[2].partition("\n```")[0]
+        fields = [line.split(": ", 1) for line in block.splitlines()]
+        self.about = dict(fields[: len(ABOUT)])
+        rows, totals = [], {}
+        for number, (key, text) in enumerate(fields[len(ABOUT) :], 1):
+            self.assertEqual(key, f"line-{number}", "card, The second block")
+            name, *words = text.split(" ")
+            row = dict(word.split("=", 1) for word in words)
+            self.assertEqual(tuple(row), (*SETTINGS, "answers", *SPLIT), "card, The second block")
+            rows.append((name, row))
+            n = [int(row[kind]) for kind in SPLIT]
+            self.assertGreaterEqual(min(n), 0, "card N7: no number is below nought")
+            four = (n[0], sum(n[1:4]), n[4], n[5])
+            model = name.partition("/")[2]
+            totals[model] = tuple(map(sum, zip(totals.get(model, (0,) * 4), four, strict=True)))
+        self.assert_counts(totals, self.record(at), "card N7: the lines add up to the first block")
+        return rows
+
+    def counted(self, *lines, **how) -> list[tuple[str, dict[str, str]]]:
+        """Count this session afresh, and give the lines of its second block."""
+        self.fresh()
+        self.session(*lines, **how)
+        self.assertTrue(self.run_it().startswith(RECORDED), "card N3")
+        return self.detail()
+
+    @posix_only
+    @until_built
+    def test_second_block_whole(self):
+        lines = [route(), full("m1", (1, 20, 300, 4)), full("m2", (2, 30, 400, 5), hour=10)]
+        rows = self.counted(TYPED, *lines, lines[1], full("m3", (0, 9, 0, 6), model="maker/new-9"))
+        words = {"prompt": LOW, "speed": "standard", "tier": "standard", "place": "global"}
+        first = dict(zip(("answers", *SPLIT), ("2", "3", "20", "30", "0", "700", "9"), strict=True))
+        other = dict(zip(("answers", *SPLIT), ("1", "0", "0", "9", "0", "0", "6"), strict=True))
+        wanted = [(f"anthropic/{OPUS}", words | first), (f"anthropic/{UNKNOWN}", words | other)]
+        self.assertEqual(rows, wanted, "card, The second block")
+        self.assertEqual(self.about, ABOUT, "card, The second block: what each count includes")
+        self.assertEqual(self.record()["complete"], "yes", "card, The second block")
+        with self.subTest("no numbers, no second block"):
+            self.fresh()
+            self.session(TYPED)
+            self.assertEqual(self.run_it(), NO_NUMBERS)
+            self.assertNotIn(DETAIL, self.written(RECORD, ISSUE)[0], "card, The second block")
+
+    @posix_only
+    @until_built
+    def test_n5_a_cache_write_of_unknown_length_says_so(self):
+        keys = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+        cases = {
+            "not given": None,
+            "no form of ours": [20],
+            "one of the two": {keys[1]: 20},
+            "they do not add up": dict(zip(keys, (5, 5), strict=True)),
+            "below nought": dict(zip(keys, (-5, 25), strict=True)),
+            "text": dict(zip(keys, ("0", 20), strict=True)),
+            "not whole": dict(zip(keys, (0.0, 20.0), strict=True)),
+        }
+        for name, given in cases.items():
+            with self.subTest(name):
+                ((_, row),) = self.counted(route(), full("m1"), full("m2", cache_creation=given))
+                found = [row[kind] for kind in SPLIT[1:4]]
+                self.assertEqual(found, ["0", "20", "20"], "card N5: never put with either length")
+                self.assertEqual(self.record()["complete"], "yes", "card N5: no token is missing")
+
+    @posix_only
+    @until_built
+    def test_size_of_each_request_with_what_came_from_the_cache(self):
+        edges = {100_000: LOW, 100_001: MIDDLE, 200_000: MIDDLE, 200_001: HIGH}
+        edges |= {272_000: HIGH, 272_001: TOP, 900_000: TOP}
+        shapes = {
+            "all new": lambda size: (size, 0, 0),
+            "all written to the cache": lambda size: (0, size, 0),
+            "all from the cache": lambda size: (0, 0, size),
+            "some of each": lambda size: (size - 7, 3, 4),
+        }
+        wanted = dict.fromkeys(edges.values(), 0)
+        for at, band in enumerate(edges.values()):
+            wanted[band] += 10**at  # so that the output says which requests a line holds
+        for name, shape in shapes.items():
+            with self.subTest(name):
+                lines = [full(f"m{at}", (*shape(size), 10**at)) for at, size in enumerate(edges)]
+                rows = self.counted(route(), *lines)
+                found = {row["prompt"]: int(row["output"]) for _, row in rows}
+                self.assertEqual(found, wanted, "card, The second block: the bands")
+        many = [full(f"m{n}", (0, 0, 60_000, 1)) for n in range(5)]
+        with self.subTest("five small requests are not one large one"):
+            ((_, row),) = self.counted(route(), *many)
+            self.assertEqual((row["prompt"], row["answers"]), (LOW, "5"), "card: each request")
+        with self.subTest("an answer of two steps"):
+            step = {"type": "message"}
+            ((_, row),) = self.counted(route(), full("m1", iterations=[step, step]))
+            self.assertEqual(row["prompt"], UNSAID, "card N5: the size of each is not known")
+
+    @posix_only
+    @until_built
+    def test_settings_that_change_a_price_stand_apart(self):
+        cases = {
+            "speed": ("speed", ("standard", "fast"), ("fast", "fast")),
+            "tier": ("service_tier", ("standard", "batch"), ("batch", "batch")),
+            "tier, first": ("service_tier", ("standard", "priority"), ("priority", "priority")),
+            "place": ("inference_geo", ("global", "us"), ("us", "us")),
+            "place, older": ("inference_geo", ("global",), ("not_available", "not-available")),
+            "speed, not given": ("speed", ("standard",), (None, UNSAID)),
+            "speed, a new word": ("speed", ("standard",), (PRIVATE_TEXT, "other")),
+            "place, no word": ("inference_geo", ("global",), ([PRIVATE_TEXT], "other")),
+            "speed, an empty word": ("speed", ("standard",), ("", "other")),
+            "tier, nought": ("service_tier", ("standard",), (0, "other")),
+            "place, false": ("inference_geo", ("global",), (False, "other")),
+        }
+        for name, (key, _, (given, shown)) in cases.items():
+            with self.subTest(name):
+                rows = self.counted(route(), full("m1"), full("m2", (2, 2, 2, 2), **{key: given}))
+                word = name.partition(",")[0]
+                usual = "global" if word == "place" else "standard"
+                found = {row[word]: row["output"] for _, row in rows}
+                self.assertEqual(found, {usual: "4", shown: "2"}, "card, The second block")
+        for first, last in (("fast", "standard"), ("standard", "fast")):
+            with self.subTest("an answer's lines differ", first=first):
+                both = [full("m1", speed=word) for word in (first, last)]
+                ((_, row),) = self.counted(route(), *both)
+                self.assertEqual(row["speed"], first, "card, What each word means: the first")
+
+    @posix_only
+    @until_built
+    def test_n5_the_provider_only_if_the_session_names_one(self):
+        cases = {
+            "one": ([route(), route()], "anthropic"),
+            "none": ([], UNSAID),
+            "a line without it": ([{"type": "api-request-route"}], UNSAID),
+            "two": ([route(), route("elsewhere")], UNSAID),
+            "one, and a line without it": ([route(), {"type": "api-request-route"}], UNSAID),
+            "one we do not know": ([route(PRIVATE_TEXT)], "other"),
+            "two we do not know": ([route("one"), route("two")], UNSAID),
+            "no word at all": ([route([PRIVATE_TEXT])], "other"),
+        }
+        for name, (lines, wanted) in cases.items():
+            with self.subTest(name):
+                ((model, _),) = self.counted(*lines, full("m1"))
+                self.assertEqual(model, f"{wanted}/{OPUS}", "card N5: the provider")
+        with self.subTest("a sub-agent's file names another"):
+            agents = {"agent-a.jsonl": [route("elsewhere"), full("s1")]}
+            ((model, _),) = self.counted(route(), full("m1"), agents=agents)
+            self.assertEqual(model, f"{UNSAID}/{OPUS}", "card N5: the provider")
+
+    @posix_only
+    @until_built
+    def test_n5_an_answer_whose_lines_differ_is_taken_at_its_highest(self):
+        step = {"type": "message"}
+        low, high = full("m1", (1, 10, 0, 1)), full("m1", (1, 20, 150_000, 50))
+        one, two = full("m2", (1, 0, 0, 1)), full("m2", (1, 0, 0, 1), iterations=[step, step])
+        for lines in ((low, high, one, two), (two, one, high, low)):
+            with self.subTest(first=lines[0]["message"]["usage"]):
+                rows = self.counted(route(), *lines)
+                found = {row["prompt"]: tuple(row[kind] for kind in SPLIT) for _, row in rows}
+                wanted = {MIDDLE: ("1", "0", "20", "0", "150000", "50")}
+                wanted[UNSAID] = ("1", "0", "0", "0", "0", "1")
+                self.assertEqual(found, wanted, "card N5: the highest of an answer's lines")
+        good, bad = full("m1", hour=5), full("m1", cache_creation=PRIVATE_TEXT)
+        for lines in ((good, bad), (bad, good)):
+            with self.subTest("one line has no good split", first=lines[0] is good):
+                ((_, row),) = self.counted(route(), *lines)
+                found = [row[kind] for kind in SPLIT[1:4]]
+                self.assertEqual(found, ["15", "5", "0"], "card N5: the other line's stands")
+
+    @posix_only
+    @until_built
+    def test_n6_no_text_comes_out_of_the_new_fields(self):
+        for key in ("speed", "service_tier", "inference_geo", "cache_creation"):
+            texts = (PRIVATE_TEXT, f"fast {PRIVATE_TEXT}", {PRIVATE_TEXT: 1}, [PRIVATE_TEXT])
+            with self.subTest(key):
+                lines = [full(f"m{at}", **{key: text}) for at, text in enumerate(texts)]
+                self.counted(route(PRIVATE_TEXT), *lines)
+                out = self.said + json.dumps([self.world()["asked"], self.world()["comments"]])
+                self.assertNotIn(PRIVATE_TEXT, out, "card N6")
+
+    @posix_only
+    @until_built
+    def test_n7_an_old_record_is_never_spread_over_the_new_fields(self):
+        self.session(route(), full("m1", (10, 200, 3000, 40)))
+        self.run_it()
+        old = self.written(RECORD, ISSUE)[0].partition("\n\n" + DETAIL)[0]
+        cases = {  # what the files still hold, and what of the old count has no detail
+            "all of it": ((10, 200, 3000, 40), None),
+            "less": ((4, 200, 1000, 40), ("6", "0", "0", "0", "2000", "0")),
+            "less, writes too": ((10, 150, 3000, 40), ("0", "0", "0", "50", "0", "0")),
+        }
+        for name, (numbers, left) in cases.items():
+            with self.subTest(name):
+                self.fresh()
+                world = self.world()
+                comment(world, ISSUE, old)
+                self.keep(world)
+                self.session(route(), full("m1", numbers))
+                self.run_it()
+                rows = self.detail()
+                self.assert_counts({OPUS: (10, 200, 3000, 40)}, self.record(), "card N7")
+                rest = [(n, row) for n, row in rows if row["answers"] == UNSAID]
+                self.assertEqual(len(rows) - len(rest), 1, "card N7")
+                if left is None:
+                    self.assertEqual(rest, [], "card N7")
+                    continue
+                ((model, row),) = rest
+                self.assertEqual(model, f"{UNSAID}/{OPUS}", "card N7")
+                self.assertEqual({row[one] for one in SETTINGS}, {UNSAID}, "card N7")
+                self.assertEqual(tuple(row[kind] for kind in SPLIT), left, "card N7")
+        with self.subTest("another session's old record is read, and not touched"):
+            self.run_it(session=OTHER)
+            world = self.world()
+            world["comments"] = [c for c in world["comments"] if c["number"] != ISSUE]
+            comment(world, ISSUE, old)
+            self.keep(world)
+            self.session(route(), full("m2", (1, 1, 1, 1), at=LATE), name=TWO)
+            self.run_it(session=TWO)
+            self.assertEqual(self.written(RECORD, ISSUE)[0], old, "card N7")
+            self.assertEqual(self.rows()["Build", OPUS][:4], ["11", "201", "3,001", "41"])
+
+    @posix_only
+    @until_built
+    def test_n7_a_later_count_never_mixes_two_details(self):
+        first = [route(), full("m1", (10, 200, 3000, 40)), full("m2", (0, 0, 150_000, 1))]
+        kept = self.counted(*first)
+        with self.subTest("its files are gone"):
+            self.forget()
+            self.assertEqual(self.run_it(), NO_NUMBERS)
+            self.assertEqual(self.detail(), kept, "card N7: the detail stays")
+        usual = "standard"
+        for name, numbers, highest, wanted in (
+            ("fewer", (11, 5, 5, 5), (11, 200, 153_000, 41), {(LOW, usual), (MIDDLE, usual)}),
+            ("then more", (9, 5, 250_000, 5), (11, 200, 250_000, 41), {(HIGH, "fast")}),
+        ):
+            with self.subTest("other answers", name=name):
+                self.session(route(), full("m9", numbers, at=LATE, speed="fast"))
+                self.run_it()
+                rows = self.detail()  # its lines add up, which is checked there
+                self.assert_counts({OPUS: highest}, self.record(), "card N7")
+                whole = [row for _, row in rows if row["answers"] != UNSAID]
+                found = {(row["prompt"], row["speed"]) for row in whole}
+                self.assertEqual(found, wanted, "card N7: the count whose lines hold more")
+        with self.subTest("equal: the newer count's"):
+            self.counted(route(), full("m1", speed="fast"))
+            self.session(route(), full("m1"))
+            self.run_it()
+            ((_, row),) = self.detail()
+            self.assertEqual(row["speed"], usual, "card N7: the newer's if equal")
+        with self.subTest("each model by itself"):
+            for much, little in ((900, 20), (20, 900)):  # whichever count holds more in all
+                old = (full("m1", (much, 0, 0, 1)), full("m2", (1, 0, 0, 1), model=FABLE))
+                self.counted(route(), *old)
+                new = (full("m1", (1, 0, 0, 1)), full("m2", (little, 0, 0, 1), model=FABLE))
+                for line in new:
+                    line["message"]["usage"]["speed"] = "fast"
+                self.session(route(), *new)
+                self.run_it()
+                found = {n.partition("/")[2]: row["speed"] for n, row in self.detail()}
+                self.assertEqual(found, {OPUS: usual, FABLE: "fast"}, "card N7: for each model")
+        with self.subTest("a model that is not on the list: always the newer count's"):
+            self.counted(route(), full("m1", (5, 5, 5, 5), model="maker/new-9"), full("m2"))
+            self.session(route(), full("m1", (3, 3, 3, 3), model="maker/new-9"), full("m2"))
+            self.run_it()
+            found = {name: row["input"] for name, row in self.detail()}
+            self.assertEqual(found, {f"anthropic/{OPUS}": "1", f"anthropic/{UNKNOWN}": "3"})
+        with self.subTest("a copy of the record without its second block"):
+            kept = self.counted(*first)
+            world = self.world()
+            body = self.written(RECORD, ISSUE)[0]
+            comment(world, ISSUE, body.partition("\n\n" + DETAIL)[0])
+            self.keep(world)
+            self.forget()
+            self.run_it()
+            self.assertEqual([self.detail(0), self.detail(1)], [kept, kept], "card N7")
+        for name, old, new in (
+            ("line breaks of Windows", "\n", "\r\n"),
+            ("a band that is no longer in the settings", MIDDLE, "100001-300000"),
+        ):
+            with self.subTest("a second block that can be read", name=name):
+                self.counted(*first)
+                world = self.world()
+                for one in world["comments"]:
+                    one["body"] = one["body"].replace(old, new)
+                self.keep(world)
+                self.forget()
+                self.run_it()
+                self.assertEqual(len(self.detail()), 2, "card N7: it stays")
+        with self.subTest("more answers"):
+            self.counted(*first)
+            self.session(*first, full("m3", (0, 0, 0, 7), speed="fast"))
+            self.run_it()
+            self.assertEqual({row["speed"] for _, row in self.detail()}, {"standard", "fast"})
+        for old, new in (
+            ("speed=standard", f"speed={PRIVATE_TEXT}"),
+            ("answers=1", "answers="),
+            ("answers=1", "answers=-7"),
+            ("reader: claude-code", f"reader: {PRIVATE_TEXT}"),
+            ("answers=1 input=0", "answers=1 input=1"),
+        ):
+            with self.subTest("a second block that cannot be read", new=new):
+                self.counted(*first)
+                world = self.world()
+                for one in world["comments"]:
+                    one["body"] = one["body"].replace(old, new)
+                self.keep(world)
+                self.forget()
+                self.run_it()
+                self.assertNotIn(PRIVATE_TEXT, self.written(RECORD, ISSUE)[0], "card N6")
+                self.assertNotIn(DETAIL, self.written(RECORD, ISSUE)[0], "card N7: not used")
+                self.assert_counts({OPUS: (10, 200, 153_000, 41)}, self.record(), "card N7")
+                cells = self.rows()["Build", OPUS]
+                self.assertEqual(cells[:4], ["10", "200", "153,000", "41"], "card N7")
+                self.assertNotIn(PART, cells[4], "card N7: no token is missing")
+
+    @posix_only
+    @until_built
+    def test_n4_a_cost_can_be_worked_out_and_none_is_shown(self):
+        # Made-up rates for a million tokens: input, five minutes, an hour, cache read, output.
+        rates, dearer = (400, 500, 800, 20, 2000), 5  # and above 100,000 tokens in one request
+        rows = self.counted(
+            route(),
+            full("m1", (7, 3_000, 90_000, 500), hour=1_000),
+            full("m2", (9, 50_000, 60_000, 700)),
+            full("m3", (2, 0, 99_998, 300), speed="fast"),
+        )
+        cost = 0
+        for _, row in rows:
+            numbers = [int(row[kind]) for kind in SPLIT if kind != "cache-write-unknown"]
+            more = 1 if row["prompt"] == LOW else dearer
+            more *= 2 if row["speed"] == "fast" else 1
+            cost += more * sum(map(int.__mul__, numbers, rates))
+        first = 7 * 400 + 2_000 * 500 + 1_000 * 800 + 90_000 * 20 + 500 * 2000
+        second = 5 * (9 * 400 + 50_000 * 800 + 60_000 * 20 + 700 * 2000)
+        third = 2 * (2 * 400 + 99_998 * 20 + 300 * 2000)
+        self.assertEqual(cost, first + second + third, "card, Outcome: from the record alone")
+        settings = (ROOT / "tools" / "loop" / "tokens.toml").read_text(encoding="utf-8")
+        shown = self.said + settings + "".join(one["body"] for one in self.world()["comments"])
+        self.assertNotRegex(shown, r"(?i)[$€£]|\busd\b|per million|\bmtok", "card N4")
 
     # --- the role files, on every system --------------------------------------------------------
 
