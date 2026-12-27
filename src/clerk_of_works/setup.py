@@ -14,7 +14,9 @@ import re
 import shlex
 import shutil
 import subprocess
+import textwrap
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -52,6 +54,8 @@ GITIGNORE_PROBES = (
     ".clerk/local/probe", ".env", ".env.probe", "probe.pem", "probe.key",
     "clerk-probe/.env", "clerk-probe/.env.probe", "clerk-probe/probe.pem", "clerk-probe/probe.key",
 )  # fmt: skip
+FRAMEWORK = ".pre-commit-config.yaml"
+PAGES = "https://clerk-of-works-org.github.io/clerk-of-works/how-to/"
 PRE_COMMIT_LINE = f"sh {adapters.LAUNCHER_PATH} pre-commit"
 PRE_COMMIT_INSTALL_HINT = (
     "add `default_install_hook_types:"
@@ -126,11 +130,16 @@ def hook_script(name: str, old: bool = False) -> str:
     return f"#!/bin/sh\n# clerk-of-works: {GIT_HOOKS[name][1]}\n{_block(name, old)}"
 
 
+# The launcher does not know `commit-msg`. The tool starts no shell, and puts the file last.
+COMMIT_MSG_ENTRY = f"sh -c 'sh {adapters.LAUNCHER_PATH} prepare-commit-msg \"$0\" commit-msg'"
+OLD_COMMIT_MSG_ENTRY = f"sh {adapters.LAUNCHER_PATH} commit-msg"  # up to 0.9.0
+
+
 def pre_commit_yaml_block() -> str:
     """The ``repo: local`` YAML block for ``.pre-commit-config.yaml``."""
     lines = ["- repo: local", "  hooks:"]
     for name, (_, purpose) in GIT_HOOKS.items():
-        entry = f"sh {adapters.LAUNCHER_PATH} {name}"
+        entry = COMMIT_MSG_ENTRY if name == "commit-msg" else f"sh {adapters.LAUNCHER_PATH} {name}"
         lines.append(f"    - id: clerk-{name}")
         lines.append(f"      name: clerk {name} ({purpose})")
         lines.append(f"      entry: {entry}")
@@ -171,7 +180,8 @@ class Action:
             "skip": "leave",
             "run": "run",
         }
-        note = f" ({self.note})" if self.note else ""
+        first, newline, rest = self.note.partition("\n")  # a block to paste ends as it is
+        note = f" ({first}){newline}{rest}" if self.note else ""
         return f"{verbs[self.kind]:<7} {self.path}{note}"
 
 
@@ -184,8 +194,8 @@ def detect_profile(root: Path) -> tuple[str, str]:
         return "C", "no git repository yet"
     found = [name for name, rel in CI_FILES.items() if (root / rel).exists()]
     if found:
-        return "A", f"uses {', '.join(found)}; the clerk adds checks and leaves your CI alone"
-    return "B", "no CI found; checks run in agent hooks and before each commit"
+        return "A", f"uses {', '.join(found)}; your CI is left alone"
+    return "B", "no CI found"
 
 
 def detect_agents(root: Path) -> list[str]:
@@ -476,6 +486,9 @@ def _cannot_add(path: Path, rel: str, name: str, text: str) -> str:
     return ""
 
 
+NOT_THERE = "Clerk is not installed there: "
+
+
 def _git_hook(root: Path, name: str = "pre-commit", husky: bool | None = None) -> Action:
     purpose = GIT_HOOKS[name][1]
     husky = (root / ".husky").is_dir() if husky is None else husky
@@ -490,7 +503,7 @@ def _git_hook(root: Path, name: str = "pre-commit", husky: bool | None = None) -
         note = "older clerk hook upgraded"
         return Action(rel, "update", note, hook_script(name), executable=True, exact=True)
     if reason := _cannot_add(path, rel, name, current):
-        return Action(rel, "skip", f"Clerk is not installed there: {reason}")
+        return Action(rel, "skip", f"{NOT_THERE}{reason}")
     text = _with_clerk(name, current)
     if text == current:
         return Action(rel, "skip", "already runs the clerk")
@@ -525,14 +538,34 @@ def old_git_hook(root: Path) -> str:
     )
 
 
+_ENTRY = re.compile(r"\s*(?:-\s+)?entry:\s+(.+)")
+
+
+def _has_entry(config: str, command: str) -> bool:
+    """Whether a line `entry:` of the pre-commit tool's config, no comment, ends in ``command``."""
+    entries = [m[1] for line in config.splitlines() if (m := _ENTRY.match(line))]
+    return any(re.sub(r"\s+#.*", "", e).strip(" \t'\"").endswith(command) for e in entries)
+
+
+def _block_for(config: str) -> str:
+    """The clerk's block, indented as the first `- repo:` of the project's own config."""
+    first = re.search(r"^([ \t]*)-[ \t]+repo:", config, re.M)
+    return textwrap.indent(pre_commit_yaml_block(), first[1] if first else "")
+
+
 def _git_hooks(root: Path) -> list[Action]:
-    if (root / ".pre-commit-config.yaml").exists():
-        block = pre_commit_yaml_block()
+    if (root / FRAMEWORK).exists():
+        try:
+            config = (root / FRAMEWORK).read_text(encoding="utf-8", errors="replace")
+        except OSError:  # `commit_gap` says so
+            config = ""
+        if _has_entry(config, PRE_COMMIT_LINE):
+            return [Action(FRAMEWORK, "skip", "it has the clerk's entry already")]
         instructions = (
-            f"you use pre-commit; add this under `repos:` in your config,"
-            f" then {PRE_COMMIT_INSTALL_HINT}:\n{block}"
+            f"you use pre-commit; add the block below under `repos:` in your config,"
+            f" then {PRE_COMMIT_INSTALL_HINT}\n{_block_for(config)}"
         )
-        return [Action(".pre-commit-config.yaml", "skip", instructions)]
+        return [Action(FRAMEWORK, "skip", instructions)]
     return [_git_hook(root, name) for name in GIT_HOOKS] + _beside_husky(root)
 
 
@@ -692,9 +725,13 @@ _CI_FILES = (".github/workflows/*.y*ml", ".gitlab-ci.yml", "azure-pipelines*.yml
              ".circleci/config.yml", "bitbucket-pipelines.yml")  # fmt: skip
 
 
+def _pipelines(root: Path) -> list[Path]:
+    return [p for pattern in _CI_FILES for p in root.glob(pattern) if p.is_file()]
+
+
 def lint_in_ci(root: Path) -> bool | None:
     """Whether the project's pipelines run a linter or type checker; None without any."""
-    files = [p for pattern in _CI_FILES for p in root.glob(pattern) if p.is_file()]
+    files = _pipelines(root)
     own = root / ".github" / "workflows" / "clerk.yml"
     texts = [p.read_text(errors="replace") for p in files if p != own]
     if not texts:
@@ -846,71 +883,277 @@ def _commands(text: str) -> list[str]:
     return [line for line in lines if line and not line.startswith("#")]
 
 
-def _reaches_clerk(root: Path, name: str) -> bool:
+def _starts_clerk(hook: Path, name: str) -> bool:
     """Whether the clerk's block is the first thing a hook runs. One that runs the launcher does
     not count: whoever empties that file switches the hook off.
 
     Reads the hook and never runs it: a person's own hook can have side effects.
     """
-    git_hook = _hook_path(root, name)
-    for hook in (git_hook, root / ".husky" / name):
-        text = _read_hook(hook)
-        if text is None or _not_shell(text) or (hook == git_hook and _ignored_by_git(hook)):
-            continue
-        commands, block = _commands(text), _commands(_block(name))
-        if commands[: len(block)] == block:
-            return True
-    return False
+    text = _read_hook(hook)
+    if text is None or _not_shell(text):
+        return False
+    block = _commands(_block(name))
+    return _commands(text)[: len(block)] == block
 
 
-def _git_hook_status(root: Path, setup_hint: str) -> list[str]:
+def _git_starts_clerk(root: Path, name: str) -> bool:
+    hook = _hook_path(root, name)
+    return _starts_clerk(hook, name) and not _ignored_by_git(hook)
+
+
+def _reaches_clerk(root: Path, name: str) -> bool:
+    return _git_starts_clerk(root, name) or _starts_clerk(root / ".husky" / name, name)
+
+
+# --- what is not protected yet -------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Gap:
+    """Something that is not protected yet. `init` and `doctor` ask the same functions for it."""
+
+    what: str  # as `init` names it
+    label: str  # as `doctor` names it
+    why: str
+    then: str  # the one thing to do next
+    hint: str = ""  # what `doctor` says, if not `why` and `then`
+
+    def point(self) -> str:
+        return f"  - {self.what}: {self.why}. Next: {self.then}"
+
+    def status(self, level: str = "fix") -> str:
+        return _status(False, self.label, level, self.hint or f"{self.why}; {self.then}")
+
+
+COMMITS, MERGES = "Commits may go unchecked", "Merges are not checked"
+HOOKS = "Agent hooks may not find Clerk"
+BEFORE_COMMIT, IN_FRAMEWORK = "checks run before each commit", f"clerk hooks in {FRAMEWORK}"
+PIPELINE, CAN_FIND = "a pipeline runs clerk", "hooks can find clerk"
+
+
+def _look(root: Path, ask: Callable[[Path], Gap | None], what: str, label: str) -> Gap | None:
+    """What ``ask`` finds. An error while looking is a gap too, and never ends the command."""
+    try:
+        return ask(root)
+    except Exception as exc:
+        why = f"Clerk could not look ({type(exc).__name__})"
+        return Gap(what, label, why, "mend that, then run `clerk doctor`")
+
+
+def commit_gap(root: Path) -> Gap | None:
+    """Why a commit may go unchecked; None when git's hook reaches the clerk."""
+    if os.path.exists(root / FRAMEWORK):
+        return _look(root, _framework_gap, COMMITS, IN_FRAMEWORK)
+    return _look(root, _hook_gap, COMMITS, BEFORE_COMMIT)
+
+
+def merge_gap(root: Path, asked: str | None = None) -> Gap | None:
+    """Why no pipeline checks a merge; None when one of the files runs the clerk. ``asked`` is
+    the host that a person gave to `init --ci`."""
+    return _look(root, lambda root: _pipeline_gap(root, asked), MERGES, PIPELINE)
+
+
+def find_gap(root: Path) -> Gap | None:
+    """Why the agent's hooks may not find the clerk; None when they do."""
+    return _look(root, _find_gap, HOOKS, CAN_FIND)
+
+
+def gaps(root: Path, ci: str | None) -> list[Gap]:
+    """What `clerk init` ends with: the first fault in commits, in merges and in hooks."""
+    merges = merge_gap(root, ci)
+    if ci and not merges:
+        merges = _not_required(root)
+    return [gap for gap in (commit_gap(root), merges, find_gap(root)) if gap]
+
+
+# The tool at the start of a command, for all its hooks: `run fmt` runs only one of them.
+_RUNS_TOOL = re.compile(
+    r"\s*((?!echo|printf)([\w./+-]+|!|\w+=[^\s\"']*)\s+)*[\"']?([^\s\"']*/)?"
+    r"(pre-commit|pre_commit|prek)(\.exe)?[\"']?\s+(-\S+\s+)*run(?=\s*$|\s+[-\"$>\d])"
+)
+_OTHER_CONFIG = re.compile(rf"--config[= ](?![\"']?{re.escape(FRAMEWORK)})|\|\|\s*(true|:|exit 0)")
+
+
+def _runs_tool(text: str) -> bool:
+    """Whether a git hook runs pre-commit or prek, and stops when that fails. Naming the tool is
+    not running it."""
+    lines = [re.sub(r"\s#.*", "", line) for line in _commands(text)]
+    lines = [line for line in lines if not _OTHER_CONFIG.search(line)]
+    if any("hook-impl" in ln and not re.match(r"(echo|printf)\b", ln) for ln in lines):
+        return True
+    return any(_RUNS_TOOL.match(part) for ln in lines for part in re.split(r"[;&|]+", ln))
+
+
+def _install_step(root: Path) -> str:
+    """The tool refuses to install its hooks while git is told to look for them elsewhere."""
+    elsewhere = git.run(root, "config", "--get", "core.hooksPath", check=False).strip()
+    first = "`git config --unset-all core.hooksPath`, then " if elsewhere else ""
+    return f"run {first}`pre-commit install`"
+
+
+def _not_installed(root: Path, name: str) -> bool:
+    hook = _hook_path(root, name)
+    return not hook.exists() or (name == "pre-commit" and _ignored_by_git(hook))
+
+
+def _framework_gap(root: Path) -> Gap | None:
+    """Why a commit may go unchecked in a project that uses the pre-commit tool."""
+    config = (root / FRAMEWORK).read_text(encoding="utf-8", errors="replace")
+    page = f"{PAGES}set-up-a-project/#the-pre-commit-framework"
+    if _has_entry(config, OLD_COMMIT_MSG_ENTRY):
+        why = f"`entry: {OLD_COMMIT_MSG_ENTRY}` refuses every commit once its hook is installed"
+        then = f"in {FRAMEWORK}, put this line in its place: `entry: {COMMIT_MSG_ENTRY}`"
+        return Gap(COMMITS, IN_FRAMEWORK, why, then)
+    if not _has_entry(config, PRE_COMMIT_LINE):
+        hint = f"add this under `repos:` in {FRAMEWORK}, then {PRE_COMMIT_INSTALL_HINT}"
+        why = f"{FRAMEWORK} does not run Clerk"
+        then = f"paste the block above into it and run `pre-commit install`, as in {page}"
+        return Gap(COMMITS, IN_FRAMEWORK, why, then, f"{hint}:\n{_block_for(config)}")
+    if _not_installed(root, "pre-commit"):
+        label = "pre-commit hook not installed"
+        why = "git's pre-commit hook is not installed, or not executable"
+        return Gap(COMMITS, label, why, f"{_install_step(root)}, as in {page}")
+    if not _runs_tool(_read_hook(_hook_path(root, "pre-commit")) or ""):
+        why = f"git's pre-commit hook does not run the tool that {FRAMEWORK} is for"
+        return Gap(COMMITS, why, why, _install_step(root), _install_step(root))
+    return None
+
+
+def _hook_gap(root: Path) -> Gap | None:
+    """Why a commit may go unchecked where git's or Husky's own hook runs the clerk."""
+
+    def gap(why: str, then: str, hint: str = "") -> Gap:
+        return Gap(COMMITS, BEFORE_COMMIT, why, then, hint)
+
+    again = "run `clerk init`"
+    if reason := _hooks_outside(root):
+        return gap("git runs hooks from outside this repository", "run `clerk doctor`", reason)
+    if old_git_hook(root):
+        return gap("git's hooks are from an older clerk", again, again)
+    if _git_starts_clerk(root, "pre-commit"):
+        return None
+    if not _reaches_clerk(root, "pre-commit"):
+        action = _git_hook(root)
+        if not action.note.startswith(NOT_THERE):
+            return gap("git's pre-commit hook does not start Clerk", again, again)
+        why, _, then = action.note.removeprefix(NOT_THERE).partition("; ")
+        return gap(f"{action.path} does not start Clerk: {why}", then)
+    # Only Husky's file has the clerk's block: git must run Husky.
+    hook = _hook_path(root, "pre-commit")
+    if not (hook.is_file() and _inside([os.path.realpath(root / ".husky")], hook)):
+        then = "install your packages, so that Husky sets itself up"
+        return gap("Husky is not set up in this clone, so git does not run its hooks", then)
+    if _ignored_by_git(hook):
+        rel = os.path.relpath(hook, root)
+        return gap(f"{rel} is not executable, so git ignores it", f"run `chmod +x {rel}`")
+    return None
+
+
+_RUNS_CLERK = re.compile(
+    r"(?<![\w-])clerk(_of_works|\.exe)?(\s+--root[ =]\S+)?\s+check(?![\w-])|clerk\.gitlab-ci\.yml"
+)
+_RUNS_NOTHING = re.compile(r"\s*(#|//|(-\s+)?[\"']?(name|displayName|description)[\"']?:)")
+_SAYS = re.compile(r"\s#.*|\bstage\s*\([^)]*\)|\b(echo|printf)\s[^;&|]*")
+AZURE_OWN, GITLAB_OWN = ".azure/clerk-pipeline.yml", ".gitlab/clerk.gitlab-ci.yml"
+
+
+def _runs_clerk(text: str) -> bool:
+    lines = (_SAYS.sub("", ln) for ln in text.splitlines() if not _RUNS_NOTHING.match(ln))
+    return any(_RUNS_CLERK.search(line) for line in lines)
+
+
+def _pipeline_gap(root: Path, asked: str | None) -> Gap | None:
+    files = _pipelines(root)
+    own = [root / AZURE_OWN] if (root / AZURE_OWN).is_file() else []
+    if any(_runs_clerk(p.read_text(encoding="utf-8", errors="replace")) for p in files + own):
+        return None
+    first = files[0].relative_to(root).as_posix() if files else ""
+    hosts = {".gitlab-ci.yml": "gitlab", "azure": "azure", ".github": "github"}
+    ci = asked or next((ci for start, ci in hosts.items() if first.startswith(start)), None)
+    if ci is None and not first:
+        ci = "gitlab" if (root / GITLAB_OWN).exists() else "github"
+    # `init --ci` never changes a file that is there, so it would not help with one of these.
+    there = {"github": CI_TEMPLATES["github"][1], "azure": AZURE_OWN}.get(ci or "", "")
+    if ci == "gitlab" and (root / GITLAB_OWN).exists():
+        then = CI_TEMPLATES["gitlab"][3]
+    elif ci is None or (there and (root / there).exists()):
+        then = f"add `clerk check --base <your main branch>` to {there or first}"
+    else:
+        then = f"run `clerk init --ci {ci}`"
+    then += f", then make the check required: {PAGES}make-the-check-required/"
+    return Gap(MERGES, PIPELINE, "no pipeline here runs `clerk check`", then)
+
+
+def _not_required(root: Path) -> Gap:
+    """What stays open after `init --ci`, as the clerk cannot see the code host."""
+    first = f"{CI_TEMPLATES['azure'][3]}, then " if (root / AZURE_OWN).exists() else ""
+    then = f"{first}make the check required: {PAGES}make-the-check-required/"
+    why = "Clerk cannot see whether your code host requires the check"
+    return Gap("Merges may not be stopped", PIPELINE, why, then)
+
+
+def _find_gap(root: Path) -> Gap | None:
+    # Only the current launcher has the probe; the launcher line of `doctor` covers the rest.
+    if _launcher_is_old(root) or _hook_can_find_clerk(root):
+        return None
+    why = "hooks started without your shell's PATH can't find clerk"
+    then = "install with pipx, uv tool or mise, or into .venv"
+    return Gap(HOOKS, CAN_FIND, why, f"{then}: {PAGES}install/", f"{why}: {then}")
+
+
+def _launcher_is_old(root: Path) -> bool:
+    return _owned(root, adapters.LAUNCHER_PATH, adapters.LAUNCHER).kind != "skip"
+
+
+def _framework_status(root: Path) -> list[str]:
+    gap = commit_gap(root)
+    if gap and gap.label == IN_FRAMEWORK:
+        return [gap.status()]
+    lines = [_status(True, IN_FRAMEWORK)]
+    names = ("pre-commit", "pre-push", "prepare-commit-msg")
+    if missing := " and ".join(n for n in names if _not_installed(root, n)):
+        label = f"{missing} hook not installed"
+        elsewhere = f"; {_install_step(root)}" if "--unset" in _install_step(root) else ""
+        lines.append(_status(False, label, "fix", PRE_COMMIT_INSTALL_HINT + elsewhere))
+    if gap and not _not_installed(root, "pre-commit"):
+        lines.append(gap.status())
+    return lines
+
+
+def _git_hook_status(root: Path) -> list[str]:
     if not git.is_repo(root):
         return []
-    pre_commit_cfg = root / ".pre-commit-config.yaml"
-    if pre_commit_cfg.exists():
-        text = pre_commit_cfg.read_text(errors="replace")
-        if adapters.LAUNCHER_PATH in text:
-            missing = [
-                n for n in ("pre-push", "prepare-commit-msg") if not _hook_path(root, n).exists()
-            ]
-            if missing:
-                names = " and ".join(missing)
-                return [
-                    _status(True, "clerk hooks in .pre-commit-config.yaml"),
-                    _status(
-                        False,
-                        f"{names} hook not installed",
-                        "fix",
-                        PRE_COMMIT_INSTALL_HINT,
-                    ),
-                ]
-            return [_status(True, "clerk hooks in .pre-commit-config.yaml")]
-        block = pre_commit_yaml_block()
-        return [
-            _status(
-                False,
-                "clerk hooks in .pre-commit-config.yaml",
-                "fix",
-                f"add this under `repos:` in .pre-commit-config.yaml,"
-                f" then {PRE_COMMIT_INSTALL_HINT}:\n{block}",
-            )
-        ]
-    if reason := _hooks_outside(root):
-        return [_status(False, "checks run before each commit", "fix", reason)]
-    ours = _reaches_clerk(root, "pre-commit") and not old_git_hook(root)
-    extra = [n for n in ("pre-push", "prepare-commit-msg") if _reaches_clerk(root, n)]
+    if (root / FRAMEWORK).exists():
+        return _framework_status(root)
+    gap = commit_gap(root)
+    lines = [gap.status() if gap else _status(True, BEFORE_COMMIT)]
+    try:
+        if _hooks_outside(root):
+            return lines
+        extra = [n for n in ("pre-push", "prepare-commit-msg") if _reaches_clerk(root, n)]
+    except OSError:  # `commit_gap` says so
+        return lines
+    hint = "run `clerk init` again to add them"
     return [
-        _status(ours, "checks run before each commit", "fix", setup_hint),
-        _status(
-            len(extra) == 2,
-            "overlap warning before push and AI commit labels",
-            hint="run `clerk init` again to add them",
-        ),
+        *lines,
+        _status(len(extra) == 2, "overlap warning before push and AI commit labels", hint=hint),
     ]
 
 
+def _pipeline_status(root: Path) -> list[str]:
+    if not git.is_repo(root):
+        return []
+    if gap := merge_gap(root):
+        return [gap.status("warn")]
+    hint = f"Clerk cannot see that; look on your code host: {PAGES}make-the-check-required/"
+    return [_status(True, PIPELINE), _status(False, "a failing check stops a merge", hint=hint)]
+
+
 def _lint_status(root: Path) -> list[str]:
-    linted = lint_in_ci(root)
+    try:
+        linted = lint_in_ci(root)
+    except OSError:  # `_pipeline_status` says so
+        return []
     if linted is None:
         return []
     found = stacks.detect(root)
@@ -948,17 +1191,10 @@ def _hook_can_find_clerk(root: Path) -> bool:
 
 def _setup_status(root: Path, config: Config, setup_hint: str) -> list[str]:
     lines: list[str] = []
-    # Only the current launcher has the probe; the launcher line covers the rest.
-    if _owned(root, adapters.LAUNCHER_PATH, adapters.LAUNCHER).kind == "skip":
-        lines.append(
-            _status(
-                _hook_can_find_clerk(root),
-                "hooks can find clerk",
-                "fix",
-                "hooks started without your shell's PATH can't find clerk:"
-                " install with pipx, uv tool or mise, or into .venv",
-            )
-        )
+    if gap := find_gap(root):
+        lines.append(gap.status())
+    elif not _launcher_is_old(root):
+        lines.append(_status(True, CAN_FIND))
     lines.extend(f"warn {shown(w)}" for w in config.warnings)
     packs = config.data.get("packs", [])
     lines.append(
@@ -983,7 +1219,8 @@ def _setup_status(root: Path, config: Config, setup_hint: str) -> list[str]:
         _status(path.exists(), label, hint=f"not set up ({hint})")
         for label, (path, hint) in expected.items()
     )
-    lines.extend(_git_hook_status(root, setup_hint))
+    lines.extend(_git_hook_status(root))
+    lines.extend(_pipeline_status(root))
     return lines
 
 

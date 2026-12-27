@@ -152,6 +152,8 @@ Git's hooks look for Clerk themselves, so a commit is still checked whatever bec
 - **A clone set up before this change.** Its git hooks run the launcher until someone runs `clerk init` there once. Each commit asks for it, but only while the launcher is whole.
 - **The agent, until its next commit.** The commit's message is how it hears that its hooks are off.
 
+**Clerk cannot stop an agent deleting `.git`.** With it go the hooks, and every commit that was never pushed. Clerk cannot bring it back. Push often: work that was pushed is safe.
+
 Two limits to know:
 
 - An agent that runs `clerk init` to upgrade is told that a git hook changed, as at earlier upgrades.
