@@ -423,7 +423,8 @@ class ExistingHookTests(_Case):
         hook = self.root / ".git/hooks/pre-commit"
         hook.write_text(hook.read_text().replace("run check --staged", "true"))
         report = "\n".join(setup.uninstall(self.root))
-        self.assertIn("left a line in .git/hooks/pre-commit that calls the clerk", report)
+        shown = os.path.join(".git", "hooks", "pre-commit")
+        self.assertIn(f"left a line in {shown} that calls the clerk", report)
 
     def test_hook_that_only_mentions_the_clerk_is_kept(self):
         text = "#!/bin/sh\n# see clerk-of-works\necho mine\nexit 0\n"
