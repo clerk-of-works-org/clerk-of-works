@@ -70,6 +70,12 @@ Steps for a specific job, for when you already know what you want to do.
 
     Show findings in GitHub, GitLab, Azure DevOps and Jenkins.
 
+-   :lucide-lock:{ .lg .middle } **[Make the check required](make-the-check-required.md)**
+
+    ---
+
+    Stop a merge when Clerk's check fails, on GitHub, GitLab and Azure DevOps.
+
 -   :lucide-chart-line:{ .lg .middle } **[Record what the work took](record-what-the-work-took.md)**
 
     ---

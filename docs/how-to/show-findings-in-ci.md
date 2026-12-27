@@ -4,7 +4,7 @@ description: "Show findings in GitHub, GitLab, Azure DevOps and Jenkins."
 icon: lucide/git-pull-request
 ---
 
-The clerk only needs git, so it works the same on any hosting platform. Only the way findings are displayed differs. Start with `clerk init --ci <platform>`, which writes a ready-made pipeline that runs `clerk check` and `clerk scan` on every pull request.
+The clerk only needs git, so it works the same on any hosting platform. Only the way findings are displayed differs. Start with `clerk init --ci <platform>`, which writes a ready-made pipeline that runs `clerk check` and `clerk scan` on every pull request. A failing check stops a merge only once you [make it required](make-the-check-required.md).
 
 ## GitHub
 

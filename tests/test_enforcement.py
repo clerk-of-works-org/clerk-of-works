@@ -319,7 +319,8 @@ class ProjectLintTests(unittest.TestCase):
         with TempRepo() as repo:
             repo.write(
                 ".pre-commit-config.yaml",
-                f"repos:\n- repo: local\n  hooks:\n  - entry: sh {adapters.LAUNCHER_PATH}\n",
+                "repos:\n- repo: local\n  hooks:\n"
+                f"  - entry: sh {adapters.LAUNCHER_PATH} pre-commit\n",
             )
             # Install both hook files so doctor is fully happy.
             for name in ("pre-push", "prepare-commit-msg"):
@@ -336,7 +337,8 @@ class ProjectLintTests(unittest.TestCase):
         with TempRepo() as repo:
             repo.write(
                 ".pre-commit-config.yaml",
-                f"repos:\n- repo: local\n  hooks:\n  - entry: sh {adapters.LAUNCHER_PATH}\n",
+                "repos:\n- repo: local\n  hooks:\n"
+                f"  - entry: sh {adapters.LAUNCHER_PATH} pre-commit\n",
             )
             lines = setup.doctor(repo.root)
             combined = "\n".join(lines)
