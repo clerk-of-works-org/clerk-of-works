@@ -100,7 +100,7 @@ An owner is an account in `trusted_authors` that is not in `agent_authors`. This
 
 - **A dismissed request with a pasted block is not seen as a request.** GitHub no longer says it was one, so it is read like any other review with a block, and it starts no owner round.
 - **The commit test uses the commit GitHub records for the request.** If the owner asked on an older commit than the head, a review of the head already under way can still give `loop:ready`.
-- **It cannot tell who reviewed.** While engineer and reviewer share the `ryxn-agent` account, an engineer's session can post a review that counts.
+- **It cannot tell who reviewed.** While engineer and reviewer share one account, an engineer's session can post a review that counts.
 - **The model is the session's own claim.** The guard only compares what the blocks say.
 - **An edited review leaves no trace.** The guard reads the text as it is now. Changing `changes` to `ready` removes the round.
 - **`loop:ready` is advice. Never make it a condition for merging.**

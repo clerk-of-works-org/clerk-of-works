@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from tools.loop import cli, wait
+from tools.loop import cli, project, wait
 from tools.loop_guard import guard, roles, rules
 
 RECORD, TABLE = "<!-- loop-tokens -->", "<!-- loop-tokens-table -->"
@@ -329,7 +329,7 @@ class _Parser(argparse.ArgumentParser):
         raise Failed("wrong arguments")
 
 
-def _parser(repository: str) -> argparse.ArgumentParser:
+def _parser(repository: str | None = None) -> argparse.ArgumentParser:
     parser = _Parser(description=__doc__.partition("\n")[0], allow_abbrev=False)
     parser.add_argument("--issue", type=cli._whole, required=True, help="where the count is kept")
     parser.add_argument("--pull", type=cli._whole, required=True, help="where the table is shown")
@@ -344,7 +344,8 @@ def run(arguments: list[str] | None) -> str:
     now = datetime.now(UTC)
     file = Path(__file__).with_name("tokens.toml")
     settings = tomllib.loads(file.read_text(encoding="utf-8"))
-    options = _parser(settings["repository"]).parse_args(arguments)
+    options = _parser().parse_args(arguments)
+    options.repo = project.repository(options.repo)
     until = now + timedelta(seconds=settings["seconds"])
     reader = wait.Reader(options.repo, until, lambda: datetime.now(UTC))
     new, why = count(settings, options, now.replace(second=0, microsecond=0))
@@ -365,7 +366,7 @@ def run(arguments: list[str] | None) -> str:
 def main(arguments: list[str] | None = None) -> int:
     try:
         said = run(arguments)
-    except Failed as reason:
+    except (Failed, project.Missing) as reason:
         said = f"not recorded: {reason}"
     except (Exception, KeyboardInterrupt):  # whatever went wrong, the loop goes on
         said = "not recorded: something went wrong"

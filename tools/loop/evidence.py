@@ -21,7 +21,7 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from tools.loop import cli, wait
+from tools.loop import cli, project, wait
 from tools.loop import evidence_carry as carrying
 from tools.loop import evidence_compare as comparison
 from tools.loop import evidence_steps as steps
@@ -32,7 +32,6 @@ CACHES = {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
 CODE = ("src", "tests", "tools", "evals")
 NOTES = "?? .clerk/state/"  # `clerk task` writes notes here for every engineer; no test reads them
 FILL = "<fill in>"
-REPOSITORY = "clerk-of-works-org/clerk-of-works"
 KEPT = 2  # the form of a kept result; one of another form is run again
 FIELDS = (
     "role", "issue", "pr", "round", "cause", "answers", "brief", "model-start", "model", "session",
@@ -339,7 +338,7 @@ def _parser() -> argparse.ArgumentParser:
         description=comparison.HELP,
     )
     against.add_argument("--pull", type=_whole, required=True)
-    against.add_argument("--repo", type=cli._repository, default=REPOSITORY)
+    against.add_argument("--repo", type=cli._repository, help="default: project.toml's")
     return parser
 
 
@@ -369,14 +368,21 @@ def main(arguments: list[str] | None = None) -> int:
             elif options.call == "carry":
                 text, passed = carry(branch, options.source), True
             elif options.call == "compare":
-                text, passed = compare(branch, options.repo, options.pull)
+                text, passed = compare(branch, project.repository(options.repo), options.pull)
             else:
                 record = run_step(branch, options.call, options.limit)
                 text, passed = (
                     f"{record['output']}\n{options.call}: {_said(record)}\n",
                     record["passed"],
                 )
-    except (Refused, comparison.Refused, carrying.CannotCarry, git.GitError, OSError) as error:
+    except (
+        Refused,
+        comparison.Refused,
+        carrying.CannotCarry,
+        project.Missing,
+        git.GitError,
+        OSError,
+    ) as error:
         nothing = carrying.NOTHING if options.call == "carry" else ""
         sys.stderr.write(f"evidence: refused: {nothing}{error}\n")
         return REFUSED
