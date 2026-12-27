@@ -20,7 +20,7 @@ The table on the pull request stays as it is. So does all that the first version
 - **N7.** An old record is read wrongly, or the new lines do not add up to the old numbers.
 ## Decisions for Ryan
 1. **Where are requests cut by size?** Some models charge more for a long one.
-   - (a) **At 100,000, 200,000 and 272,000 tokens. Advice.** Today's limits at Anthropic, Google and OpenAI. A new limit needs a change in the settings, and older records cannot be priced exactly for that model.
+   - (a) **At 100,000, 200,000 and 272,000 tokens. Advice.** Today's limits at Anthropic, Google and OpenAI, the last two only from search results. A new limit needs a change in the settings, and older records cannot be priced exactly for that model.
    - (b) No sizes. Haiku 5.5 already cannot be priced then.
 2. **What will still be missing?**
    - Web searches cost extra: the files count none.
@@ -65,6 +65,6 @@ Size counts source and docs, never tests. My trial changed 210 lines, without th
 - `test_loop_evidence.py`: `test_the_whole_record_and_table` compares the whole comment, so its record gains the second block. Its table stays. No other test there or of the first version changes. Add tests in process for what coverage cannot see, as the first build did. Show one real record of your own session in the pull request, with no price beside it.
 - The how-to page: what the record now holds and what it lacks, how to work out a cost from it, and that no price is kept. `tokens.py`'s docstring: the first version's card is at `d019eac:work/372/card.md`, this one on main.
 ### Known, and how
-- Ran on Claude Code 2.1.358, in my own session: the split always added up, each answer had one step, thinking was within output, one provider was named, and requests fell in more than one band. A sub-agent's cache writes were all of five minutes, the session's own all of an hour. Read, 27 December, on the makers' price pages: the three limits, and that a prompt's size counts what came from the cache. Not tried: fast mode, another tier or place, and a second provider in real files; whether `usage.fallback_credit` or `web_fetch_requests` changes a price.
+- Ran on Claude Code 2.1.358, in my own session: the split always added up, each answer had one step, thinking was within output, one provider was named, and requests fell in more than one band. A sub-agent's cache writes were all of five minutes, the session's own all of an hour. Read on Anthropic's price page, 27 December: 100,000, and that a prompt's size counts what came from the cache. Relayed, from search results that quote Google's and OpenAI's pages, which I could not open: 200,000 and 272,000, and that OpenAI's counts cached input. If a page says otherwise when you build, ask Ryan. Not tried: fast mode, another tier or place, and a second provider in real files; whether `usage.fallback_credit` or `web_fetch_requests` changes a price.
 - #452 (PR #459) changes `tokens.py` and `tokens.toml` too. What is written here must be true whichever lands first.
 - No test shows that the docs are right, or a real priced bill. The new tests skip Windows, as `gh` is a script there.
