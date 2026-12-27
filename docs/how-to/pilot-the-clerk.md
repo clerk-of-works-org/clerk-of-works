@@ -28,7 +28,7 @@ Pick a real project you work on, ideally on a branch, then:
 ```sh
 clerk init --dry-run   # see what it would change
 clerk init
-clerk doctor           # everything should say ok or info
+clerk doctor           # ok or info; a warn if no pipeline runs clerk yet
 ```
 
 If you work in UK government, add `--pack uk-public-sector` to `init`.
