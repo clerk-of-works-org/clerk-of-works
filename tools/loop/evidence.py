@@ -16,10 +16,21 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+try:
+    import clerk_of_works  # noqa: F401  # the files below need it
+except ImportError:
+    if __name__ != "__main__":
+        raise
+    sys.stderr.write(
+        "evidence: refused: this python3 has no Clerk. The command `install` in "
+        "tools/loop/project.toml puts it there\n"
+    )
+    sys.exit(2)
 
 from tools.loop import cli, project, wait
 from tools.loop import evidence_carry as carrying
@@ -29,10 +40,9 @@ from tools.loop import evidence_steps as steps
 from clerk_of_works import git
 
 CACHES = {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
-CODE = ("src", "tests", "tools", "evals")
 NOTES = "?? .clerk/state/"  # `clerk task` writes notes here for every engineer; no test reads them
 FILL = "<fill in>"
-KEPT = 2  # the form of a kept result; one of another form is run again
+KEPT = 3  # the form of a kept result; one of another form is run again
 FIELDS = (
     "role", "issue", "pr", "round", "cause", "answers", "brief", "model-start", "model", "session",
     "guard", "base", "measured", "head", "started", "finished", "gates", "fails-on-main",
@@ -41,18 +51,28 @@ FIELDS = (
 GIVEN = ("issue", "pr", "round", "brief")
 REFUSED, INTERRUPTED = 2, 130
 PASSED = ("pass", "ran")  # "ran": the step has no verdict of its own, so it says what it found
+LEFT_OUT = "left out"  # the settings say that the project has no such step
 NOT_RUN = (carrying.CI, carrying.CARRIED)  # `carry` kept it: the step did not run on this commit
 NOT_PROOF = "This was measured on the author's machine and is not proof."
-LONG = " and ".join(f"{s} for {name}" for name, s in steps.LIMITS.items() if s > steps.SHORT)
-HELP = f"""\
+HELP_FORM = """\
 Commit first. Run the steps one at a time, each in its own call, then `text`. A step is stopped
-when its time is up: {steps.SHORT} seconds, but {LONG}.
+when its time is up: {short} seconds, but {long}.
 Those take longer than the 10 minutes a call in the foreground may last: run them in the background.
 A step that passed is not run again for the same commit and merge base, except catches.
 A step exits 0 only if it passed, and `text` only if every step did.
 `compare` runs no step: it says whether a pull request's block matches what was kept.
-`carry` runs no step: after a round that only brought main in, it leaves coverage to CI and keeps
-the result of mutation from the commit it was measured on."""
+`steps` names the steps that this project has. One that its settings leave out is never a pass.
+`carry` runs no step: after a round that only brought main in, it leaves to CI the steps under `ci`
+in carry.toml, and keeps the results under `carried` from the commit they were measured on."""
+
+
+def _help(names: Iterable[str]) -> str:
+    limits = {name: steps.limit(name) for name in names}
+    long = " and ".join(f"{s} for {name}" for name, s in limits.items() if s > steps.SHORT)
+    return HELP_FORM.format(short=steps.SHORT, long=long)
+
+
+HELP = _help(steps.STEPS)
 
 
 class Refused(Exception):
@@ -61,11 +81,12 @@ class Refused(Exception):
 
 def find_branch(checkout: Path) -> steps.Branch:
     """The commit to measure. Refuses anything the tests could see that the commit lacks."""
+    checks = project.checks()
     root = Path(git.run(checkout, "rev-parse", "--show-toplevel").strip())
     status = git.run(root, "status", "--porcelain", "-z", "--untracked-files=all").split("\0")
     if changed := [entry for entry in status if entry and not entry.startswith(NOTES)]:
         raise Refused(f"uncommitted changes, commit them first: {', '.join(changed)}")
-    options = ("-z", "--others", "--ignored", "--exclude-standard", "--", *CODE)
+    options = ("-z", "--others", "--ignored", "--exclude-standard", "--", *checks.code)
     ignored = git.run(root, "ls-files", *options).split("\0")
     if hidden := [name for name in ignored if name and not CACHES & set(Path(name).parts)]:
         raise Refused(f"ignored files that the commit does not hold: {', '.join(hidden)}")
@@ -73,7 +94,7 @@ def find_branch(checkout: Path) -> steps.Branch:
     base = git.merge_base(root, "origin/main", "HEAD")
     if commit == base:
         raise Refused("this branch has no commit that origin/main lacks")
-    return steps.Branch(root, commit, base)
+    return steps.Branch(root, commit, base, checks)
 
 
 # region Kept results
@@ -84,28 +105,35 @@ def _file(branch: steps.Branch, name: str) -> Path:
     return folder / "loop-evidence" / f"{branch.commit}-{branch.base}" / f"{name}.json"
 
 
+def _form(branch: steps.Branch) -> dict:
+    """What a kept result must hold to count: this version's form, and the settings of now."""
+    return {"version": KEPT, "settings": branch.checks.measured_with}
+
+
 def _keep(branch: steps.Branch, name: str, record: dict) -> dict:
     file = _file(branch, name)
     file.parent.mkdir(parents=True, exist_ok=True)
     fresh = file.with_suffix(".new")
-    fresh.write_text(json.dumps(record | {"version": KEPT}), encoding="utf-8")
+    fresh.write_text(json.dumps(record | _form(branch)), encoding="utf-8")
     fresh.replace(file)
     return record
 
 
 def _kept(branch: steps.Branch, name: str) -> dict:
+    if branch.checks.leaves_out(name):
+        return _record(LEFT_OUT)
     with contextlib.suppress(OSError, ValueError, RecursionError):  # JSON nested too deeply
         record = json.loads(_file(branch, name).read_text(encoding="utf-8"))
         # An older version called mutants that nothing noticed a plain pass: run that again.
-        if _well_formed(record) and (name, _said(record)) != ("mutation", "pass"):
+        if _well_formed(record, _form(branch)) and (name, _said(record)) != ("mutation", "pass"):
             return record
     return _record("did not run")
 
 
-def _well_formed(record: object) -> bool:
-    """True for a result this version kept, so that nothing else is taken for a pass."""
+def _well_formed(record: object, form: dict) -> bool:
+    """True for a result this version kept under the same settings. Nothing else is a pass."""
     shape = _record("")
-    if not isinstance(record, dict) or record.get("version") != KEPT:
+    if not isinstance(record, dict) or {key: record.get(key) for key in form} != form:
         return False
     if any(type(record.get(key)) is not type(value) for key, value in shape.items()):
         return False
@@ -138,7 +166,7 @@ def run_step(branch: steps.Branch, name: str, limit: float) -> dict:
 
 def _measure(branch: steps.Branch, name: str) -> steps.Outcome:
     try:
-        outcome = steps.STEPS[name](branch)
+        outcome = steps.find(name)(branch)
         now = find_branch(branch.root)
     except subprocess.TimeoutExpired as error:
         output = steps.kept(f"{error.stdout or ''}\n{error.stderr or ''}")
@@ -161,11 +189,18 @@ def carry(branch: steps.Branch, source: str) -> str:
     """Keep for this commit what was measured on `source`: everything it may, or nothing."""
     _drop_carried(branch)
     names = carrying.settings()
+    checks = branch.checks
+    # With unittest the coverage run is the test result.
+    ci = [name if checks.own or name != "test" else "coverage" for name in names.ci]
+    ci = list(dict.fromkeys(ci))
+    have = [name for name in checks.names() if not checks.leaves_out(name)]
+    if lacking := [name for name in (*ci, *names.carried) if name not in have]:
+        raise Refused(f"carry.toml names steps the project does not have: {', '.join(lacking)}")
     if why := carrying.objection(names, branch.root, source, branch.commit, branch.base):
         raise Refused(why)
     there = git.merge_base(branch.root, "origin/main", source)
     earlier = replace(branch, commit=source, base=there)
-    kept = {name: _kept(earlier, name) for name in ("coverage", *names.carried)}
+    kept = {name: _kept(earlier, name) for name in (*ci, *names.carried)}
     for name, record in kept.items():
         if not record["passed"]:
             raise Refused(f"{name} did not pass on {source}: {_cell(_said(record))}")
@@ -178,8 +213,9 @@ def carry(branch: steps.Branch, source: str) -> str:
         why = f"from {source}: {_said(kept[name])}"
         kept[name] |= {"result": carrying.CARRIED, "why": why, "facts": kept[name]["facts"] | facts}
     why = f"left to CI, as only main was added since {source}"
-    left = steps.Outcome(True, "", "", why, {"source": source, "test": carrying.CI})
-    kept["coverage"] = _record(carrying.CI, outcome=left)
+    for name in ci:
+        facts = {"source": source} | ({"test": carrying.CI} if name == "coverage" else {})
+        kept[name] = _record(carrying.CI, outcome=steps.Outcome(True, "", "", why, facts))
     try:
         for name, record in kept.items():
             _keep(branch, name, record)
@@ -190,7 +226,7 @@ def carry(branch: steps.Branch, source: str) -> str:
 
 
 def _drop_carried(branch: steps.Branch) -> None:
-    for name in steps.STEPS:
+    for name in branch.checks.names():
         if _kept(branch, name)["result"] in NOT_RUN:
             _file(branch, name).unlink()
 
@@ -216,7 +252,7 @@ def _fenced(text: str) -> str:
 
 def write_text(branch: steps.Branch, given: dict[str, str]) -> tuple[str, bool]:
     """The evidence for a pull request, and whether every step passed."""
-    records = {name: _kept(branch, name) for name in steps.STEPS}
+    records = {name: _kept(branch, name) for name in branch.checks.names()}
     parts = [
         f"Measured commit `{branch.commit}` against its merge base with `origin/main`, "
         f"`{branch.base}`. {NOT_PROOF}",
@@ -226,12 +262,14 @@ def write_text(branch: steps.Branch, given: dict[str, str]) -> tuple[str, bool]:
         if record["output"] or (record["passed"] and not record["why"]):
             output = _fenced(record["output"] or "(no output)")
             parts.append(f"**{name}**: {_said(record)}\n\n{output}")
+    suite = "Coverage runs the whole suite, so its test run is the test result. "
     parts.append(
-        "Coverage runs the whole suite, so its test run is the test result. "
-        "`catches` holds only what Clerk logged on this machine, not in CI."
+        ("" if branch.checks.own else suite)
+        + "`catches` holds only what Clerk logged on this machine, not in CI."
     )
     parts.append(_block(branch, records, given))
-    return "\n\n".join(parts) + "\n", all(record["passed"] for record in records.values())
+    good = all(record["passed"] or record["result"] == LEFT_OUT for record in records.values())
+    return "\n\n".join(parts) + "\n", good
 
 
 def _table(records: dict[str, dict]) -> str:
@@ -243,22 +281,25 @@ def _table(records: dict[str, dict]) -> str:
     return "\n".join(rows)
 
 
-def _measured(records: dict[str, dict]) -> tuple[dict[str, str], dict[str, str]]:
+def _measured(
+    checks: project.Checks, records: dict[str, dict]
+) -> tuple[dict[str, str], dict[str, str]]:
     """Each gate, as far as it was measured, and the other facts the kept results hold."""
     facts: dict[str, str] = {}
     for step, record in records.items():
         trusted = step == "base" and record["passed"]
         facts |= {k: v for k, v in record["facts"].items() if k != "fails-on-main" or trusted}
-    gates = {"test": facts.get("test", FILL)}
-    for name in ("lint", "check-branch", "evals", "coverage"):
-        gates[name] = {"pass": "pass", "FAIL": "fail", "ci": "ci"}.get(
-            records[name]["result"], FILL
-        )
+    if records["base"]["result"] == LEFT_OUT:
+        facts["fails-on-main"] = project.NONE
+    words = {"pass": "pass", "FAIL": "fail", "ci": "ci", LEFT_OUT: project.NONE}
+    ran = {name: words.get(record["result"], FILL) for name, record in records.items()}
+    gates = {"test": ran["test"] if checks.own else facts.get("test", FILL)}
+    gates |= {name: ran[name] for name in checks.steps}
     return gates, facts
 
 
 def _block(branch: steps.Branch, records: dict[str, dict], given: dict[str, str]) -> str:
-    gates, facts = _measured(records)
+    gates, facts = _measured(branch.checks, records)
     fields = dict.fromkeys(FIELDS, FILL)
     fields |= {"role": "engineer", "base": branch.base, "head": "pending", **given}
     fields["measured"] = branch.commit
@@ -277,8 +318,8 @@ def _block(branch: steps.Branch, records: dict[str, dict], given: dict[str, str]
 
 def compare(branch: steps.Branch, repository: str, pull: str) -> tuple[str, bool]:
     """Hold a pull request's block against what was kept for this commit."""
-    records = {name: _kept(branch, name) for name in steps.STEPS}
-    gates, facts = _measured(records)
+    records = {name: _kept(branch, name) for name in branch.checks.names()}
+    gates, facts = _measured(branch.checks, records)
     here = comparison.Measured(
         root=branch.root,
         commit=branch.commit,
@@ -310,18 +351,20 @@ def _link(text: str) -> str:
 
 
 def _parser() -> argparse.ArgumentParser:
+    names = project.checks().names()
     parser = argparse.ArgumentParser(
         prog="python3 -m tools.loop.evidence",
         description=__doc__.partition("\n")[0],
-        epilog=HELP,
+        epilog=_help(names),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("--checkout", type=Path, default=Path(), help="default: this folder")
     calls = parser.add_subparsers(dest="call", required=True, metavar="step")
-    for name in steps.STEPS:
+    calls.add_parser("steps", help="name the steps that this project has, one to a line")
+    for name in names:
         step = calls.add_parser(name, parents=[shared], help=f"run and keep the {name} step")
-        limit = steps.LIMITS[name]
+        limit = steps.limit(name)
         step.add_argument("--limit", type=float, default=limit, help="seconds, default %(default)s")
     kept = calls.add_parser("carry", parents=[shared], help="keep what only main's move left true")
     said = "the full id of the newest commit on which every step ran"
@@ -356,25 +399,36 @@ def _index_left_alone() -> Iterator[None]:
             os.environ["GIT_OPTIONAL_LOCKS"] = before
 
 
+def _answer(options: argparse.Namespace) -> tuple[str, bool]:
+    """What the call prints, and whether it passed."""
+    checks = project.checks()
+    if options.call == "steps":
+        return "".join(f"{it}\n" for it in checks.names() if not checks.leaves_out(it)), True
+    if checks.leaves_out(options.call):
+        raise Refused(
+            f"{options.call} is {LEFT_OUT}: the settings say the project has no such step"
+        )
+    branch = find_branch(options.checkout)
+    if options.call == "text":
+        return write_text(branch, {name: getattr(options, name) or FILL for name in GIVEN})
+    if options.call == "carry":
+        return carry(branch, options.source), True
+    if options.call == "compare":
+        return compare(branch, project.repository(options.repo), options.pull)
+    record = run_step(branch, options.call, options.limit)
+    return f"{record['output']}\n{options.call}: {_said(record)}\n", record["passed"]
+
+
 def main(arguments: list[str] | None = None) -> int:
-    options = _parser().parse_args(arguments)
+    try:
+        options = _parser().parse_args(arguments)
+    except project.Missing as error:
+        sys.stderr.write(f"evidence: refused: {error}\n")
+        return REFUSED
     quiet = _index_left_alone() if options.call == "compare" else contextlib.nullcontext()
     try:
         with quiet:
-            branch = find_branch(options.checkout)
-            if options.call == "text":
-                given = {name: getattr(options, name) or FILL for name in GIVEN}
-                text, passed = write_text(branch, given)
-            elif options.call == "carry":
-                text, passed = carry(branch, options.source), True
-            elif options.call == "compare":
-                text, passed = compare(branch, project.repository(options.repo), options.pull)
-            else:
-                record = run_step(branch, options.call, options.limit)
-                text, passed = (
-                    f"{record['output']}\n{options.call}: {_said(record)}\n",
-                    record["passed"],
-                )
+            text, passed = _answer(options)
     except (
         Refused,
         comparison.Refused,
