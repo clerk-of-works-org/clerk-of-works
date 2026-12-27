@@ -22,7 +22,6 @@ from tests import test_card_368 as cards
 from tests import test_card_452 as earlier
 
 ROOT = Path(__file__).resolve().parents[1]
-until_built = unittest.expectedFailure
 
 # The fixed words on the card. A test reads no others.
 FILE = "tools/loop/project.toml"
@@ -159,7 +158,6 @@ class Card476(earlier.Tools):
         self.assertTrue(found, f"no block. {text[-600:]}")
         return dict(line.split(": ", 1) for line in found[1].splitlines())
 
-    @until_built
     def test_done_each_project_runs_every_step_that_it_has(self):
         for kind in PROJECTS:
             with self.subTest(kind):
@@ -179,7 +177,6 @@ class Card476(earlier.Tools):
                 size = "Not counted: tests/" if kind == "pytest" else "Not counted: check/"
                 self.assertIn(size, said.text, "Done 1: the project's own paths")
 
-    @until_built
     def test_n1_a_step_that_the_project_does_not_have_is_left_out_by_name(self):
         checkout, settings = self.project("shell")
         settings["tests"]["some"] = "none"
@@ -234,7 +231,6 @@ class Card476(earlier.Tools):
 
         return self.world(change)
 
-    @until_built
     def test_n1_a_test_command_that_ran_no_test_is_never_a_pass(self):
         checkout, settings = self.project("shell")
         for name, command, good in (
@@ -263,7 +259,6 @@ class Card476(earlier.Tools):
                 text = self.step(tools, checkout, "text", *BRIEF).text
                 self.assertIn(f"{name}=fail", self.block(text)["gates"], "N1: the block")
 
-    @until_built
     def test_n1_the_base_step_judges_by_running_or_says_that_it_could_not(self):
         for kind, about in PROJECTS.items():
             with self.subTest(kind):
@@ -298,7 +293,6 @@ class Card476(earlier.Tools):
                 text = self.step(tools, checkout, "text", *BRIEF).text
                 self.assertRegex(self.block(text)["fails-on-main"], r"^\D*$", "N1: no number")
 
-    @until_built
     def test_n1_a_pass_is_not_kept_for_another_command_or_another_projects_ci(self):
         checkout, settings = self.project("shell")
         tools = self.theirs(settings)
@@ -341,7 +335,6 @@ class Card476(earlier.Tools):
         said = self.step(tools, checkout, "compare", "--pull", "377", world=world)
         self.assertRegex(said.text, r"(?m)^test: DIFFERENT", "N1: a failed run is seen")
 
-    @until_built
     def test_n2_a_branch_does_not_choose_its_own_steps_or_paths(self):
         checkout, settings = self.project("shell")
         steps = dict.fromkeys(settings["steps"], "none")
@@ -363,7 +356,6 @@ class Card476(earlier.Tools):
             said = self.step(tools, checkout, "mutation")
             self.assertRegex(said.text, r"(?m)^Tried: [1-9]", "N2: Clerk is never the branch's")
 
-    @until_built
     def test_n1_a_setting_that_is_missing_or_wrong_stops_and_is_named(self):
         checkout, settings = self.project("shell")
         lone = {"runner": "unittest"}
@@ -447,7 +439,6 @@ class Card476(earlier.Tools):
         (checkout / "x.log").write_text("", encoding="utf-8")
         self.assertEqual(0, self.step(tools, checkout, "size").exit, "N3: elsewhere it may stand")
 
-    @until_built
     def test_n1_a_python_without_clerk_is_told_so_in_a_line(self):
         checkout, settings = self.project("shell")
         tools = self.theirs(settings)
@@ -459,7 +450,6 @@ class Card476(earlier.Tools):
         self.assertNotIn("Traceback", said.text, "N1: it says so in a line")
         self.assertIn("`install`", said.text, "N1: which setting puts it there")
 
-    @until_built
     def test_done_the_files_say_what_to_fill_in_and_what_to_run(self):
         loop = ROOT / "tools/loop"
         self.assertTrue((loop / "settings.md").exists(), "Done 2: there is no settings.md")
