@@ -16,7 +16,6 @@ from pathlib import Path
 
 from tests.helpers import SH, TempRepo, sh_without_clerk
 
-until_built = unittest.expectedFailure
 needs_sh = unittest.skipIf(os.name == "nt" or SH is None, "clerk is started by a shell script")
 
 HERE = Path(__file__).parent.parent
@@ -159,7 +158,6 @@ class Project(unittest.TestCase):
 
 @needs_sh
 class CommitTests(Project):
-    @until_built
     def test_n1_a_password_is_refused_whatever_became_of_the_launcher(self):
         for name, (text, _) in CHANGED.items():
             with self.subTest(name):
@@ -176,7 +174,6 @@ class CommitTests(Project):
             code, said = self.commit("app.py", SECRET, PATH=env["PATH"])
             self.assertEqual((code, REFUSED in said), (1, True), said)
 
-    @until_built
     def test_n1_n2_an_honest_commit_goes_through_and_says_what_became_of_the_launcher(self):
         config = self.root / ".clerk/config.toml"
         for level in ("block", "warn"):
@@ -221,7 +218,6 @@ class CommitTests(Project):
         code, said = self.run_it("clerk", "check", "--staged")
         self.assertEqual((code, OLD_HOOK in said, GONE in said), (0, False, False), said)
 
-    @until_built
     def test_n1_the_other_git_hooks_do_not_need_the_launcher_either(self):
         self.launcher("")
         self.commit("a.txt")
@@ -237,7 +233,6 @@ class CommitTests(Project):
         text = (folder / "pre-commit").read_text(encoding="utf-8")
         self.assertIn("CLERK_NO_UPDATE_CHECK=1", text, "a commit never looks for a new release")
 
-    @until_built
     def test_n1_a_clone_with_hooks_from_before_is_told_until_it_is_set_up_again(self):
         hook = self.root / ".git/hooks/pre-commit"
         for name, theirs in (("Clerk's alone", ""), ("with a person's own line", "echo mine\n")):
@@ -256,7 +251,6 @@ class CommitTests(Project):
         _, said = self.run_it("clerk", "uninstall")
         self.assertEqual(hook.read_text(encoding="utf-8"), "#!/bin/sh\necho mine\n", said)
 
-    @until_built
     def test_n2_without_clerk_a_commit_goes_through_and_says_that_nothing_was_checked(self):
         _, env = sh_without_clerk()
         os.symlink(shutil.which("git"), Path(env["PATH"]) / "git")
@@ -276,7 +270,6 @@ class CommitTests(Project):
                 code, said = self.commit(f"own{options}.txt", PATH=env["PATH"])
                 self.assertEqual((code, SKIPPED in said, "mine" in said), (0, True, True), said)
 
-    @until_built
     def test_n4_a_changed_launcher_is_never_run_to_find_out(self):
         self.launcher(CHANGED["a line that does something else"][0])
         self.commit("a.txt")
@@ -296,7 +289,6 @@ class BranchTests(Project):
         self.run_it("git", "-c", "core.hooksPath=/none", "commit", "-q", "--allow-empty", "-m", "x")
         return self.run_it("clerk", "check", "--base", "main", CI="true")
 
-    @until_built
     def test_d2_ci_warns_of_a_launcher_that_it_does_not_know(self):
         for name, (text, _) in CHANGED.items():
             with self.subTest(name):
@@ -344,7 +336,6 @@ class BranchTests(Project):
 
 
 class WordsTests(unittest.TestCase):
-    @until_built
     def test_n3_the_page_says_what_is_still_open_and_that_ci_is_the_boundary(self):
         page = (HERE / "docs/explanation/runtime-guards.md").read_text(encoding="utf-8")
         part = page.partition("\n## When Clerk's own hooks are switched off\n")[2]

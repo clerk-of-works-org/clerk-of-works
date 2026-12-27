@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
-from tools.loop import wait
+from tools.loop import project, wait
 from tools.loop_guard import rules
 
 LONGEST = timedelta(minutes=5)  # for all the reads together
@@ -850,15 +850,20 @@ def main(arguments: list[str] | None = None) -> int:
         epilog="Exit codes: 0 everything was read, 6 something could not be read.",
     )
     parser.add_argument("issue", type=_number, help="the issue's number")
-    parser.add_argument("--repo", type=_repository, default="clerk-of-works-org/clerk-of-works")
+    parser.add_argument("--repo", type=_repository, help="default: project.toml's")
     options = parser.parse_args(arguments)
+    try:
+        repository = project.repository(options.repo)
+    except project.Missing as error:
+        sys.stdout.write(f"could not read: {error}\n")
+        return wait.COULD_NOT_READ
     config_file = Path(rules.__file__).with_name("config.toml")
     config = rules.load_config(config_file.read_text(encoding="utf-8"))
 
     def clock() -> datetime:
         return datetime.now(UTC)
 
-    records = Records(wait.Reader(options.repo, clock() + LONGEST, clock))
+    records = Records(wait.Reader(repository, clock() + LONGEST, clock))
     lines = Story(records, config, options.issue).told()
     sys.stdout.write("\n".join(lines) + "\n")
     return wait.COULD_NOT_READ if records.failed else wait.FOUND

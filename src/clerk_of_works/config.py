@@ -324,6 +324,7 @@ DEFAULTS: dict[str, Any] = {
         "commented-out-code": "warn",
         "duplication": "warn",
         "unused-code": "warn",
+        "hook-launcher": "warn",
         "security-issue": "block",
         "security-scan": "warn",
         "retry-budget": "block",

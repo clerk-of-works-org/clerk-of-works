@@ -1,0 +1,24 @@
+# Who runs this loop, where, and with which commands. Only a person changes this file.
+# project.py reads the copy beside it, which a session unpacks from main, so a branch cannot choose.
+# In another project, change this file, `owner` in gates.toml, and the guard's and main-check's
+# config.toml. The guard's `former_repositories` must be changed as well: a name left there still
+# leads here. Keep one key to a line.
+
+repository = "clerk-of-works-org/clerk-of-works"
+
+# What cards and records call the owner. It gives no right to anyone: the account that decides is
+# `owner` in gates.toml. Change it only while no loop runs, because `start still` compares it with
+# the name in the record.
+owner_name = "Ryan"
+
+[commands]
+# Where Clerk itself comes from. In another project this may stay as it is.
+install = 'python3 -m pip install --quiet --upgrade --force-reinstall --no-deps "git+https://github.com/clerk-of-works-org/clerk-of-works@main"'
+# Where that puts it.
+clerk = "/usr/local/bin/clerk"
+# What an engineer and a reviewer run in their own checkout.
+set-up = "mise install && mise run setup && mise run hooks"
+# What a reviewer runs in the folder that holds the pull request. It must install no hooks.
+review-set-up = "mise trust && mise run setup"
+# What comes before the name of a step, such as `lint`.
+task = "mise run"

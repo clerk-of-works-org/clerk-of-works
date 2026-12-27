@@ -21,13 +21,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tools.loop import evidence_runner as runner
+from tools.loop import project
 
 from clerk_of_works import caught, config, gate, git
 
 KEEP = 40  # lines of a step's output that are kept
 STOP_WAIT = 20  # seconds an interrupted `clerk mutate` has to clean up
 LEFT_RUNNING = "`clerk mutate` had to be killed, so its tests may still be running"
-MISE = ("mise", "run")
 MUTATE = ("-m", "clerk_of_works", "mutate")
 CLEAR = "clerk: changed lines are well tested"
 UNCOUNTED = ("tests/", "evals/")
@@ -123,13 +123,14 @@ def _shown(verdict: re.Match) -> str:
 
 
 def _task(name: str, most: int = KEEP) -> Callable[[Branch], Outcome]:
-    """A mise task. ``most`` is how many lines are worth keeping when it passes."""
+    """A task of the project's. ``most`` is how many lines are worth keeping when it passes."""
 
     def step(branch: Branch) -> Outcome:
-        done = _child((*MISE, name), branch.root, _environment(), branch.left())
+        task = project.task()
+        done = _child((*shlex.split(task), name), branch.root, _environment(), branch.left())
         why = f"exit code {done.returncode}" if done.returncode else ""
         output = kept(f"{done.stdout.rstrip()}\n{done.stderr}", KEEP if why else most)
-        return Outcome(not done.returncode, f"mise run {name}", output, why)
+        return Outcome(not done.returncode, f"{task} {name}", output, why)
 
     return step
 
@@ -150,9 +151,10 @@ def _put_back(*paths: Path) -> Iterator[None]:
 
 def coverage(branch: Branch) -> Outcome:
     """The whole suite under coverage, so this is the test result as well."""
-    root, command = branch.root, "mise run coverage"
+    root, task = branch.root, project.task()
+    command = f"{task} coverage"
     with _put_back(root / ".coverage", root / "coverage.xml"):
-        done = _child((*MISE, "coverage"), root, _environment(), branch.left())
+        done = _child((*shlex.split(task), "coverage"), root, _environment(), branch.left())
     ran = list(_RAN.finditer(done.stderr))
     verdict = _VERDICT.search(done.stderr, ran[-1].end()) if ran else None
     if not verdict or not int(ran[-1][1]):

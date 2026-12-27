@@ -1,0 +1,142 @@
+"""Who runs this loop, where, and with which commands. It reads files and git, never GitHub.
+
+A session asks this before anything else, and stops unless the settings agree with each other and
+with the repository it stands in. They are read from the copy beside this file, never from the
+checkout. The card says what each answer means: work/452/card.md. Run it with:
+python3 -m tools.loop.project --checkout <path>
+"""
+
+import argparse
+import re
+import shlex
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+from tools.loop import wait
+
+TOOLS = Path(__file__).resolve().parents[1]
+FILE = "loop/project.toml"
+GATES, GUARD, CHECK = "loop/gates.toml", "loop_guard/config.toml", "main_check/config.toml"
+COMMANDS = ("install", "clerk", "set-up", "review-set-up")  # those a session is told
+NO = 4
+
+
+class Missing(wait.ReadError):
+    """A setting is not there or cannot be used. Nothing is ever put in its place."""
+
+
+def _load(file: str) -> dict:
+    try:
+        return tomllib.loads((TOOLS / file).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Missing(f"tools/{file} could not be read ({type(error).__name__})") from None
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and value.splitlines() == [value]
+
+
+def _text(file: str, key: str, table: str = "") -> str:
+    found = _load(file)
+    held = found.get(table) if table else found
+    value = held.get(key) if isinstance(held, dict) else None
+    if not _is_text(value):
+        raise Missing(f"`{key}` in tools/{file} is missing, or is not one line of text")
+    return value
+
+
+def _names(file: str, key: str, may_be_empty: bool = False) -> list[str]:
+    value = _load(file).get(key)
+    if not isinstance(value, list) or not all(map(_is_text, value)) or not (value or may_be_empty):
+        raise Missing(f"`{key}` in tools/{file} is missing, or is not a list of names")
+    return value
+
+
+def repository(given: str | None = None) -> str:
+    """The one that `--repo` gave, or else the setting's."""
+    return _text(FILE, "repository") if given is None else given
+
+
+def owner_name() -> str:
+    """What cards and records call the owner. Who the owner is, is judged by the account."""
+    name = _text(FILE, "owner_name")
+    if "`" in name:
+        raise Missing(f"`owner_name` in tools/{FILE} holds a backtick, which would break a record")
+    return name
+
+
+def task() -> str:
+    """The words that come before a step's name, as a shell would split them."""
+    words = _text(FILE, "task", "commands")
+    try:
+        shlex.split(words)
+    except ValueError:
+        raise Missing(f"`task` in tools/{FILE} cannot be split into words") from None
+    return words
+
+
+def _origin(checkout: Path) -> str:
+    """The last two parts of the origin's address. The rest may hold a password, so it is cut."""
+    words = ["git", "-C", str(checkout), "remote", "get-url", "origin"]
+    try:
+        done = subprocess.run(words, capture_output=True, encoding="utf-8", timeout=wait.CALL)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        raise Missing("git could not say what the checkout's `origin` is") from None
+    address = re.split("[?#]", done.stdout.strip().rpartition("@")[2])[0].rstrip("/")
+    if done.returncode or not address:
+        raise Missing("the checkout has no `origin`")
+    return re.sub(r"(?i)\.git$", "", "/".join(re.split("[/:]+", address)[-2:]))
+
+
+def look(checkout: Path) -> tuple[dict[str, str], list[str]]:
+    """What each place in the standing files stands for, and every reason not to go on."""
+    owner, name, ours = _text(GATES, "owner"), owner_name(), repository()
+    commands = {key: _text(FILE, key, "commands") for key in COMMANDS}
+    task()
+    agents, trusted = _names(GUARD, "agent_authors"), _names(GUARD, "trusted_authors")
+    former = _names(GUARD, "former_repositories", may_be_empty=True)
+    # A project may run without main-check.
+    people = _names(CHECK, "people") if (TOOLS / CHECK).exists() else [owner]
+    origin = _origin(checkout)
+    persons = set(trusted) - set(agents)
+    reasons = {
+        f"the owner, {owner}, is an account that agents use": owner.lower()
+        in [one.lower() for one in agents],
+        f"the guard trusts {_listed(persons)} beside the agents, not {owner} alone": persons
+        != {owner},
+        f"main-check lets {_listed(people)} decide, not {owner} alone": set(people) != {owner},
+        f"this checkout is of {origin}, and the settings are for {ours}": origin.lower()
+        not in [one.lower() for one in (ours, *former)],
+    }
+    places = {"owner": owner, "owner-name": name, "agent": ", ".join(agents), "repository": ours}
+    places |= {"other-repository": ", ".join(former) or "none"} | commands
+    return places, [reason for reason, holds in reasons.items() if holds]
+
+
+def _listed(names: set[str] | list[str]) -> str:
+    return ", ".join(sorted(names)) or "nobody"
+
+
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python3 -m tools.loop.project",
+        description="What the names in the standing files stand for, if the settings agree.",
+        epilog="Exit codes: 0 yes, 4 no, 6 could not read.",
+    )
+    parser.add_argument("--checkout", type=Path, required=True, help="the repository's folder")
+    try:
+        places, reasons = look(parser.parse_args(arguments).checkout)
+        code, lines = 0, [f"<{place}>: {value}" for place, value in places.items()]
+        if reasons:
+            code, lines = NO, [f"no: {'; '.join(reasons)}"]
+    except Missing as error:
+        code, lines = wait.COULD_NOT_READ, [f"could not read: {error}"]
+    sys.stdout.write("\n".join(lines) + "\n")
+    return code
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")
+    sys.exit(main())

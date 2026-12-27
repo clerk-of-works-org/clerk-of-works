@@ -1,11 +1,15 @@
 import io
 import json
+import os
 import subprocess
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
-from clerk_of_works import adapters, cli, setup, stacks, tasks
+from clerk_of_works import adapters, cli, git, setup, stacks, tasks
+from clerk_of_works.checks import launcher
+from clerk_of_works.config import load
 from tests.helpers import TempRepo, sh_without_clerk
 
 
@@ -20,6 +24,12 @@ def _cli(repo, *args):
     with redirect_stdout(out):
         code = cli.main(["-C", str(repo.root), *args])
     return code, out.getvalue()
+
+
+def _looks_for_clerk_itself(test: unittest.TestCase, hook: str) -> None:
+    """The hook checks the commit without the launcher, which a commit can empty (#446)."""
+    test.assertIn("check --staged", hook)
+    test.assertNotIn(adapters.LAUNCHER_PATH, hook)
 
 
 class NewProjectTests(unittest.TestCase):
@@ -40,7 +50,7 @@ class NewProjectTests(unittest.TestCase):
                 with self.subTest(rel=rel):
                     self.assertTrue((repo.root / rel).exists())
             hook = (repo.root / ".git/hooks/pre-commit").read_text()
-            self.assertIn(setup.PRE_COMMIT_LINE, hook)
+            _looks_for_clerk_itself(self, hook)
             self.assertIn(".clerk/local/", (repo.root / ".gitignore").read_text())
 
     def test_empty_folder_can_be_set_up_with_init_git(self):
@@ -199,7 +209,7 @@ class ExistingProjectTests(unittest.TestCase):
             _init(repo, ["claude"])
             hook = (repo.root / ".git/hooks/pre-commit").read_text()
             self.assertIn("npm run lint", hook)
-            self.assertIn(setup.PRE_COMMIT_LINE, hook)
+            _looks_for_clerk_itself(self, hook)
 
     def test_older_clerk_git_hook_is_upgraded(self):
         with TempRepo() as repo:
@@ -207,14 +217,14 @@ class ExistingProjectTests(unittest.TestCase):
             repo.write(".git/hooks/pre-commit", old)
             _init(repo, ["claude"])
             hook = (repo.root / ".git/hooks/pre-commit").read_text()
-            self.assertIn(setup.PRE_COMMIT_LINE, hook)
-            self.assertNotIn("exec clerk", hook)
+            _looks_for_clerk_itself(self, hook)
+            self.assertNotIn("exec clerk check --staged", hook)
 
     def test_husky_is_extended(self):
         with TempRepo() as repo:
             (repo.root / ".husky").mkdir()
             _init(repo, ["claude"])
-            self.assertIn(setup.PRE_COMMIT_LINE, (repo.root / ".husky/pre-commit").read_text())
+            _looks_for_clerk_itself(self, (repo.root / ".husky/pre-commit").read_text())
 
     def test_pre_commit_framework_config_is_left_alone_with_yaml_hint(self):
         with TempRepo() as repo:
@@ -246,6 +256,122 @@ class ExistingProjectTests(unittest.TestCase):
             code, out = _cli(repo, "init", "--agents", "kiro")
             self.assertEqual(code, 0)
             self.assertIn("existing code will not block you", out)
+
+
+class KnownLauncherTests(unittest.TestCase):
+    """Which launchers a commit and CI take for one that a clerk wrote (#446)."""
+
+    def test_todays_launcher_is_known(self):
+        """Whoever changes the launcher adds the new text to the list, and takes none away."""
+        self.assertTrue(launcher.known(adapters.LAUNCHER.encode()))
+        self.assertGreaterEqual(len(launcher.KNOWN), 6)
+
+    def test_a_commit_says_what_became_of_the_launcher_on_disk(self):
+        with TempRepo() as repo:
+            path = repo.root / adapters.LAUNCHER_PATH
+            self.assertEqual(launcher.at_commit(repo.root, git_hook=False), "")
+            self.assertIn("is gone", launcher.at_commit(repo.root, git_hook=True))
+            repo.write(".clerk", "a file where the folder was\n")
+            self.assertIn("is gone", launcher.at_commit(repo.root, git_hook=True))
+            (repo.root / ".clerk").unlink()
+            repo.write(adapters.LAUNCHER_PATH, adapters.LAUNCHER)
+            self.assertEqual(launcher.at_commit(repo.root, git_hook=True), "")
+            path.write_text("")
+            self.assertIn("is not one that this clerk knows", launcher.at_commit(repo.root, False))
+            path.write_text(adapters.LAUNCHER)
+            with patch.object(Path, "read_bytes", side_effect=PermissionError):
+                said = launcher.at_commit(repo.root, git_hook=False)
+            self.assertIn("is not one that this clerk knows", said)
+            path.unlink()
+            path.mkdir()
+            said = launcher.at_commit(repo.root, git_hook=True)
+            self.assertIn("is not one that this clerk knows", said)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes here")
+    def test_a_pipe_in_its_place_does_not_hang_the_commit(self):
+        with TempRepo() as repo:
+            (repo.root / ".clerk/bin").mkdir(parents=True)
+            os.mkfifo(repo.root / adapters.LAUNCHER_PATH)
+            opened = AssertionError("the pipe was opened")
+            with patch.object(Path, "read_bytes", side_effect=opened):
+                said = launcher.at_commit(repo.root, git_hook=True)
+            self.assertIn("is not one that this clerk knows", said)
+
+    def test_a_commit_is_checked_though_looking_at_the_hooks_fails(self):
+        with TempRepo() as repo:
+            repo.write("a.txt", "a\n")
+            repo.git("add", "a.txt")
+            repo.write(adapters.LAUNCHER_PATH, "")
+            with patch.object(setup, "old_git_hook", side_effect=RuntimeError("boom")):
+                code, out = _cli(repo, "check", "--staged")
+            self.assertEqual((code, "1 file" in out), (0, True), out)
+
+    def test_only_a_commit_speaks_of_the_hooks_and_on_stderr(self):
+        with TempRepo() as repo:
+            repo.write("a.txt", "a\n")
+            repo.git("add", "a.txt")
+            repo.write(adapters.LAUNCHER_PATH, "")
+            for mode, told in (("--staged", True), ("--worktree", False)):
+                errors = io.StringIO()
+                with redirect_stderr(errors):
+                    _, out = _cli(repo, "check", mode, "--format", "json")
+                self.assertTrue(json.loads(out))
+                self.assertEqual("not one that this clerk knows" in errors.getvalue(), told)
+
+    def _on_a_branch(self, before: str, after: str | None, moved: str = "") -> list:
+        with TempRepo() as repo:
+            repo.write(adapters.LAUNCHER_PATH, before)
+            repo.git("add", "-A", "-f")
+            repo.git("commit", "-q", "-m", "main")
+            repo.git("branch", "base")
+            path = repo.root / adapters.LAUNCHER_PATH
+            if moved:
+                path.rename(repo.root / moved)
+            elif after is None:
+                path.unlink()
+            else:
+                path.write_bytes(after.encode())
+            repo.git("add", "-A", "-f")
+            repo.git("commit", "-q", "-m", "work")
+            changes = git.collect(repo.root, "base", "base")
+            return launcher.check(changes, load(repo.root))
+
+    def test_ci_names_a_launcher_that_no_clerk_wrote_and_one_taken_away(self):
+        now = adapters.LAUNCHER
+        for name, args, words in (
+            ("edited", (now, now + "exit 0\n"), "is not one that this clerk knows"),
+            ("deleted", (now, None), "takes the hook launcher away"),
+            ("moved", (now, None, "hook"), "takes the hook launcher away"),
+        ):
+            with self.subTest(name):
+                [found] = self._on_a_branch(*args)
+                self.assertEqual((found.rule, found.severity), ("hook-launcher", "warn"))
+                self.assertEqual(found.path, adapters.LAUNCHER_PATH)
+                self.assertIn(words, found.message)
+        self.assertEqual(self._on_a_branch("exit 0\n", now), [], "putting it right is no fault")
+
+    def test_an_acceptance_of_one_launcher_does_not_cover_the_next(self):
+        now = adapters.LAUNCHER
+        [first], [second] = self._on_a_branch(now, "exit 0\n"), self._on_a_branch(now, "exit 1\n")
+        self.assertTrue(first.fingerprint)
+        self.assertNotEqual(first.fingerprint, second.fingerprint)
+
+    def test_only_a_hook_that_init_would_replace_is_called_old(self):
+        old = f"#!/bin/sh\n{setup.PRE_COMMIT_LINE} || exit 1\n"
+        for name, hook, told in (
+            ("older", old, True),
+            ("only mentions it", f"#!/bin/sh\n# {setup.PRE_COMMIT_LINE}\necho a\n", False),
+            ("not a shell script", old.replace("/bin/sh", "/usr/bin/fish"), False),
+        ):
+            with self.subTest(name), TempRepo() as repo:
+                repo.write(".git/hooks/pre-commit", hook).chmod(0o755)
+                self.assertEqual("older clerk" in setup.old_git_hook(repo.root), told)
+                repo.write(".pre-commit-config.yaml", "repos: []\n")
+                self.assertEqual(setup.old_git_hook(repo.root), "")
+        with TempRepo() as repo:
+            self.assertEqual(setup.old_git_hook(repo.root), "")
+            _init(repo, ["claude"])
+            self.assertEqual(setup.old_git_hook(repo.root), "")
 
 
 class LauncherAndUninstallTests(unittest.TestCase):

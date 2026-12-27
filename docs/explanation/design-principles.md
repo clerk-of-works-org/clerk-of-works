@@ -22,7 +22,7 @@ This page records the decisions the code implements. [Architecture](architecture
 - Files the user wrote are never overwritten: `AGENTS.md` and `CLAUDE.md` get a marked section appended, Claude Code settings are merged, and existing git and husky hooks get a block at the top or are left with an instruction, as a pre-commit config is.
 - `init` and `uninstall` never write or delete outside the repository. `init` checks the whole plan before it writes anything, so a refusal leaves nothing half done.
 - `doctor` reads a git hook and never runs it, because a person's own hook can have side effects.
-- Agent hooks and the git hook call `.clerk/bin/hook`, a small launcher. If the clerk is not installed it says so and lets work continue, so a teammate is never locked out; CI still enforces the checks.
+- Claude Code's and Copilot's hooks call `.clerk/bin/hook`, a small launcher. The git hooks hold the same search for the clerk and do not call it, so a commit that empties that file does not switch them off. If the clerk is not installed they say so and let work continue, so a teammate is never locked out; CI still enforces the checks.
 - Re-running `init` is safe: it skips what is current and upgrades older clerk files.
 - `uninstall` removes hooks and generated files but keeps `AGENTS.md`, config and task state.
 
