@@ -11,6 +11,7 @@ import hashlib
 import re
 from collections.abc import Iterator
 
+from clerk_of_works.checks import files
 from clerk_of_works.config import Config
 from clerk_of_works.findings import Finding
 from clerk_of_works.git import FileChange
@@ -60,14 +61,14 @@ def _ends(change: FileChange) -> Iterator[tuple[str, bool, str]]:
 
 def check(changes: list[FileChange], config: Config) -> list[Finding]:
     paths = config.section("paths")
-    patterns = [*paths["protected"], *paths["reported"]]
-    folders = _folders(patterns)
+    folders = _folders([*paths["protected"], *paths["reported"]])
     found: dict[str, Finding] = {}
     for change in changes:
         for path, link, what in _ends(change):
             own = path.lower().startswith(_LOCAL) and change.entry and not change.entry.tracked
             # A pattern's `**` stops at a line break, which a file name may hold.
-            named = matches_any(path.replace("\n", " "), patterns, ignore_case=True)
+            named = matches_any(path.replace("\n", " "), paths["reported"], ignore_case=True)
+            named = named or files.is_protected(path, config, plain=not link)
             if own or path in found or not (named or (link and path.lower() in folders)):
                 continue
             message = f"{what}, which can change how work is checked or what agents are told"
