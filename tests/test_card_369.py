@@ -9,6 +9,7 @@ says. All but the last skip Windows, as #368's do.
 """
 
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -340,10 +341,16 @@ class CardTests(unittest.TestCase):
 
 class FileTests(unittest.TestCase):
     def test_the_files_hold_the_order_the_limits_and_the_text_to_copy(self):
-        card = (ROOT / "work/369/card.md").read_text(encoding="utf-8")
-        first = re.search(r"(?m)^order = \[[0-9, ]*\]$", card)
+        # The card's own list was the first one. Each later one is his too, by his merge.
         order = (ROOT / ORDER).read_text(encoding="utf-8")
-        self.assertIn(first[0], order, "card, the first order is the one he merged")
+        self.assertRegex(order, r"(?m)^order = \[[0-9, ]*\]$", "card, the order on one line")
+        held = tomllib.loads(order)
+        issues, after = held.pop("order"), held.pop("after", {})
+        self.assertEqual(held, {}, "card, no other key")
+        for numbers in (issues, *after.values()):
+            self.assertTrue(all(type(one) is int and one > 0 for one in numbers), numbers)
+            self.assertEqual(len(set(numbers)), len(numbers), "card, an issue twice")
+        self.assertLessEqual(set(after), set(map(str, issues)), "card, `[after]` not in the order")
         limits = (ROOT / START_FILE).read_text(encoding="utf-8")
         self.assertRegex(limits, r"(?m)^requests = 1$", "card, the limits")
         self.assertRegex(limits, r"(?m)^cards = 2$", "card, the limits")
