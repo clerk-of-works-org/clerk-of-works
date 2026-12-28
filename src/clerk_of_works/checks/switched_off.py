@@ -58,7 +58,8 @@ def branch_start(config: Config) -> str:
 
 
 def _text(data: bytes) -> str:
-    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\0", "")
+    text = data.decode("utf-8", errors="replace").removeprefix("\ufeff")
+    return text.replace("\r\n", "\n").replace("\0", "")
 
 
 def _new_text(config: Config, change: FileChange) -> str | None:
@@ -66,6 +67,10 @@ def _new_text(config: Config, change: FileChange) -> str | None:
     git does not hold it, since the lines on disk may have moved."""
     if change.deleted or (change.entry and change.entry.is_link):
         return None
+    if change.entry and change.entry.added and change.added:  # every line is here already
+        lines = dict(change.added)
+        found = "\n".join(lines.get(number, "") for number in range(1, max(lines) + 1))
+        return _text(found.encode("utf-8", "replace"))
     if change.entry and change.entry.new_id:
         try:
             return _text(git.read_blob(config.root, change.entry.new_id))
@@ -87,6 +92,7 @@ class _Trees:
 
     def __init__(self, changes: list[FileChange], config: Config) -> None:
         self.changes, self.config = changes, config
+        self._pytest: dict[bool, _Pytest] = {}
         self.commit = (config.ref and branch_start(config)) or git.head(config.root)
         there = _names(config, self.commit) if self.commit else set()
         gone = {c.path for c in changes if c.deleted} | {c.old_path for c in changes} - {""}
@@ -133,6 +139,11 @@ class _Trees:
         return sorted(name for name in names if name in self.before and self.on_base(name))
 
     def pytest(self, after: bool) -> _Pytest:
+        if after not in self._pytest:
+            self._pytest[after] = self._read_pytest(after)
+        return self._pytest[after]
+
+    def _read_pytest(self, after: bool) -> _Pytest:
         names = self.after if after else self.before
         for file in _PYTEST_FILES:
             section = _section(file, self.text(file, after)) if file in names else None
@@ -140,7 +151,7 @@ class _Trees:
                 options = {key: _words(section[key]) for key in _OPTIONS if key in section}
                 read = _Pytest(file, {k: v for k, v in options.items() if v is not None})
                 # pytest looks everywhere when nothing is where `testpaths` says.
-                if not any(_under(name, read.paths) for name in names):
+                if not any(_starts(name, read.paths) for name in names):
                     read.options.pop("testpaths", None)
                 return read
         return _Pytest()
@@ -187,10 +198,18 @@ def _folders(path: str) -> list[str]:
     return ["/".join(parts[:end]) for end in range(1, len(parts))]
 
 
-def _under(path: str, patterns: Iterable[str]) -> bool:
-    """True when the path, or a folder above it, is one that the patterns name."""
-    wanted = [posixpath.normpath(pattern) for pattern in patterns]
-    return "." in wanted or any(fnmatchcase(p, w) for p in [*_folders(path), path] for w in wanted)
+def _starts(path: str, testpaths: Iterable[str]) -> list[str]:
+    """Where pytest, started at each of `testpaths`, comes to this file from: "" for the
+    root, a folder above the file, or the file itself."""
+    found = []
+    for wanted in map(posixpath.normpath, testpaths):
+        if wanted == ".":
+            found.append("")
+        for place in [*_folders(path), path]:
+            same_depth = "**" in wanted or place.count("/") == wanted.count("/")
+            if same_depth and fnmatchcase(place, wanted):
+                found.append(place)
+    return found
 
 
 @dataclass(frozen=True)
@@ -211,7 +230,7 @@ class _Pytest:
             if word in (*_FILTERS, "--ignore"):
                 name, value = word, next(words, "")
             elif word.startswith(("-k", "-m")):
-                name, value = word[:2], word[2:]
+                name, value = word[:2], word[2:].removeprefix("=")
             if value and name in (*_FILTERS, "--ignore"):
                 found.append((name, value))
         return found
@@ -219,13 +238,16 @@ class _Pytest:
     def collects(self, path: str, defaults: tuple[list[str], list[str]]) -> bool:
         files = self.options.get("python_files") or defaults[0]
         closed = self.options.get("norecursedirs", defaults[1])
-        ignored = [value for name, value in self.chosen if name == "--ignore"]
-        return (
-            path.endswith(".py")
-            and any(_matches(path, pattern) for pattern in files)
-            and not any(_matches(folder, p) for folder in _folders(path) for p in closed)
-            and _under(path, self.paths)
-            and not _under(path, ignored)
+        ignored = {posixpath.normpath(v) for name, v in self.chosen if name == "--ignore"}
+        if not path.endswith(".py") or not ignored.isdisjoint([*_folders(path), path]):
+            return False
+        named = any(_matches(path, pattern) for pattern in files)
+        shut = [f for f in _folders(path) if any(_matches(f, pattern) for pattern in closed)]
+        # What `testpaths` names is collected whatever it is called: only what is below it
+        # has to have a test's name, and to be in no closed folder.
+        return any(
+            start == path or (named and all(len(folder) <= len(start) for folder in shut))
+            for start in _starts(path, self.paths)
         )
 
 
@@ -242,8 +264,8 @@ def _section(file: str, text: str) -> dict[str, Any] | None:
             return section if isinstance(section, dict) else None
         parser = configparser.RawConfigParser(strict=False, allow_no_value=True)
         parser.read_string(text)
-    except (ValueError, configparser.Error):
-        return None
+    except (ValueError, AttributeError, RecursionError, configparser.Error):
+        return None  # Python 3.11 raises AttributeError for an indented line under a bare key
     if parser.has_section(name):
         return dict(parser.items(name))
     return {} if file == "pytest.ini" else None
@@ -288,14 +310,17 @@ def join_moves(changes: list[FileChange]) -> list[FileChange]:
         bare = ((number, text.removesuffix("\r")) for number, text in numbered)
         return tuple(line for line in bare if line[1])
 
-    gone = {lines(enumerate(c.removed, start=1)): c for c in changes if c.deleted and c.removed}
+    gone: dict[tuple[tuple[int, str], ...], list[FileChange]] = {}
+    for change in changes:
+        if change.deleted and change.removed:
+            gone.setdefault(lines(enumerate(change.removed, start=1)), []).append(change)
     moved, joined = [], []
     for change in changes if gone else ():
-        if change.entry and change.entry.added and change.added:
-            old = gone.pop(lines(change.added), None)
-            if old:
-                moved.append(id(old))
-                change = replace(change, added=[], old_path=old.path)
+        new = change.entry and change.entry.added and change.added
+        if same := gone.get(lines(change.added)) if new else None:
+            old = same.pop(0)
+            moved.append(id(old))
+            change = replace(change, added=[], old_path=old.path)
         joined.append(change)
     return [c for c in joined if id(c) not in moved] if moved else changes
 
@@ -349,12 +374,14 @@ def _pytest_settings(trees: _Trees) -> Iterator[tuple[str, str]]:
         more = f" and {len(lost) - 1} more" if len(lost) > 1 else ""
         yield file, f"pytest no longer collects {lost[0]}{more}"
     for name, value in dict.fromkeys(after.chosen):
-        if name in _FILTERS and (name, value) not in before.chosen:
+        # One that names no test file leaves nothing out.
+        there = name != "--deselect" or any(p.startswith(value.partition("::")[0]) for p in ran)
+        if there and name in _FILTERS and (name, value) not in before.chosen:
             yield file, f"addopts now has {name} {value}"
 
 
 _IGNORED = re.compile(r"\btestPathIgnorePatterns\b[\"']?\s*:\s*\[")
-_STRING = re.compile(r"""(["'`])((?:\\.|(?!\1).)*)\1""")
+_STRING = re.compile(r"""(["'`])((?:\\.|(?!\1)[^\\])*)\1""")
 
 
 def _ignore_patterns(text: str) -> list[str]:
@@ -370,10 +397,19 @@ def _ignore_patterns(text: str) -> list[str]:
     return found
 
 
+# The project's own pattern runs here with no time limit, so one that could take for ever, a
+# repeated group or many repeats, is not judged.
+_SLOW = re.compile(r"\)[*+{]|(?:[*+{].*){5}", re.DOTALL)
+# What Jest collects unless it is told otherwise, which is less than a rename is held against.
+_JEST_NAME = re.compile(r"(^|/)__tests__/|(^|[/.])(test|spec)\.[cm]?[jt]sx?$")
+
+
 def _finds(pattern: str, path: str) -> bool:
+    if _SLOW.search(pattern):
+        return False
     try:
-        return re.search(pattern.replace("<rootDir>", ""), f"/{path}") is not None
-    except re.error:  # JavaScript's, and not Python's
+        return re.search(pattern.replace("<rootDir>", "^"), f"/{path}") is not None
+    except (re.error, OverflowError, RecursionError):  # JavaScript's, and not Python's
         return False
 
 
@@ -387,7 +423,7 @@ def _jest_settings(trees: _Trees) -> Iterator[tuple[str, str]]:
         path
         for path in trees.tests(_JS_TEST, _JS)
         if path in trees.after - trees.new
-        and _javascript_name(path)
+        and _JEST_NAME.search(path)
         and not any(_finds(pattern, path) for pattern in old)
     ]
     for file, patterns in new.items():
@@ -439,23 +475,28 @@ def _always(mark: ast.expr) -> bool:
     condition = next(iter([*(call.args if call else []), *given]), None)
     if condition is None:
         return name == "pytest.mark.xfail"
-    return isinstance(condition, ast.Constant) and bool(condition.value)
+    if not isinstance(condition, ast.Constant):
+        return False
+    return bool(condition.value) and not isinstance(condition.value, str)  # pytest runs a string
 
 
-def _returns(node: ast.AST) -> bool:
+def _leaves(node: ast.AST, ways: tuple[type, ...] = (ast.Return, ast.Continue, ast.Break)) -> bool:
+    """True when something in the statement leaves the body it stands in."""
     if isinstance(node, (*_Function, ast.ClassDef, ast.Lambda)):
         return False
-    return isinstance(node, ast.Return) or any(map(_returns, ast.iter_child_nodes(node)))
+    if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+        ways = (ast.Return,)
+    return isinstance(node, ways) or any(_leaves(n, ways) for n in ast.iter_child_nodes(node))
 
 
 def _unconditional(body: list[ast.stmt]) -> Iterator[ast.stmt]:
     """The statements that run whenever the body does: in no `if` or `try`, and none after a
-    guard that returns. A loop is no condition."""
+    guard that returns or goes on. A loop is no condition."""
     for statement in body:
         if isinstance(statement, (ast.With, ast.AsyncWith, ast.For, ast.AsyncFor)):
             yield from _unconditional(statement.body)
         yield statement
-        if _returns(statement):
+        if _leaves(statement):
             return
 
 
@@ -552,7 +593,7 @@ def _javascript_skips(text: str, masked: str) -> Iterator[int]:
         # Playwright's `test.skip(<condition>, ...)` is honest: only a name, or nothing, is not.
         if match["call"] and text[end : end + 1] not in tuple("\"'`)"):
             continue
-        line = masked[masked.rfind("\n", 0, at) + 1 : at]
+        line = masked[max(masked.rfind("\n", 0, at) + 1, at - 500) : at]
         inside = any(start < at < stop for start, stop in blocks)
         if not (inside or _JS_CONDITION.search(line) or _after_condition(masked, at, opened)):
             yield at
@@ -564,6 +605,7 @@ class _GoBlock:
     depth: int  # how many round brackets were open there
     literal: bool  # a value such as `[]int{1}`, or a function in a call: the code goes on after it
     guarded: bool = False  # something in it returned
+    jumped: bool = False  # something in it left a loop, or went on to its next round
 
     @property
     def conditional(self) -> bool:
@@ -573,8 +615,29 @@ class _GoBlock:
     def function(self) -> bool:
         return re.search(r"\bfunc\b[^{}]*$", self.head) is not None
 
+    @property
+    def silent(self) -> bool:
+        """What is skipped in it depends on a condition, or on who calls it by its name."""
+        helper = re.search(r"=\s*func\b[^{}]*$", self.head)
+        return self.conditional or self.guarded or self.jumped or helper is not None
 
-_GO_SIGN = re.compile(r"[(){}]|\breturn\b|(?<![\w.])t\.Skip(?:f|Now)?(?=\s*\()")
+    @property
+    def rest(self) -> str:
+        """The code before what follows it, in short: a table can hold thousands of values."""
+        if not self.literal:
+            return ""
+        run = "\nfunc Test" if _GO_RUN.search(self.head) else ""
+        return f"{run}{';if' if self.conditional else ''} {{}}"
+
+    def close(self, outer: _GoBlock) -> None:
+        if not self.function:
+            outer.guarded |= self.guarded
+            outer.jumped |= self.jumped and not re.search(r"^\s*for\b", self.head, re.M)
+
+
+_GO_SIGN = re.compile(
+    r"[(){}]|\b(?:return|goto|continue|break)\b|(?<![\w.])t\.Skip(?:f|Now)?(?=\s*\()"
+)
 _GO_RUN = re.compile(r"^func (?:Test|Fuzz|Benchmark)", re.MULTILINE)
 
 
@@ -592,17 +655,18 @@ def _go_skips(masked: str) -> Iterator[int]:
             head, last, depth = "", at + 1, 0
         elif what == "}" and stack:
             block = stack.pop()
-            head, last = block.head + "{}" if block.literal else "", at + 1
-            depth = block.depth
-            if stack and block.guarded and not block.function:
-                stack[-1].guarded = True
-        elif what == "return" and stack:
+            head, last, depth = block.rest, at + 1, block.depth
+            if stack:
+                block.close(stack[-1])
+        elif what in ("return", "goto") and stack:
             stack[-1].guarded = True
+        elif what in ("continue", "break") and stack:
+            stack[-1].jumped = True
         elif (
             what.startswith("t.")
             and stack
             and _GO_RUN.search(stack[0].head)
-            and not any(block.conditional or block.guarded for block in stack)
+            and not any(block.silent for block in stack)
         ):
             yield at
 

@@ -124,14 +124,15 @@ A pattern that stands only in a command, such as `unittest -p "check_*.py"`, is 
 **Settings in the root folder that leave tests out.**
 
 - **pytest:** a change to `testpaths`, `python_files`, `norecursedirs` or `--ignore` that leaves out a file with a test in it, and each new `-k`, `-m` or `--deselect` in `addopts`. A loosened filter is reported as well.
-- **Jest:** a new entry in `testPathIgnorePatterns` that matches a test file, in `package.json` or `jest.config.*`.
+- **Jest:** a new entry in `testPathIgnorePatterns` that matches a test file, in `package.json` or `jest.config.*`. A pattern that repeats a group, such as `(a|b)*`, is not judged, as it could take too long.
 
 **A skip with no condition,** on an added line of a test file. A reason in words alone does not make it quiet.
 
 - **Python:** `@pytest.mark.skip`, `@pytest.mark.xfail`, `@unittest.skip`, `skipif(True)`, the same marks in `pytestmark`, and `pytest.skip`, `self.skipTest` or `raise SkipTest` in a module, a test or its set-up.
 - **JavaScript and TypeScript:** `it`, `test` or `describe` with `.skip` and a name, or with `.skip.each`; a bare `test.skip()`; `xit`, `xtest` and `xdescribe`.
 - **Go:** `t.Skip`, `t.Skipf` and `t.SkipNow` in a test. **Rust:** `#[ignore]`. **Java and Kotlin:** `@Disabled` and `@Ignore`.
-- **Quiet:** a skip behind a condition in the code, such as `skipif(sys.platform == "win32")`, an `if`, a `try`, or Playwright's `test.skip(browserName === "webkit", …)`. So is one in a helper function, and in Python and Go one after a guard that returns.
+- **Quiet in Python and Go:** a skip in an `if`, `try`, `switch` or `select`, after a guard that returns or goes on to the next round of a loop, or in a helper function. So is a mark with a condition, such as `skipif(sys.platform == "win32")`.
+- **Quiet in JavaScript and TypeScript:** a skip in an `if` block, or after `if (…)`, `&&`, `?` or `:`, and Playwright's `test.skip(browserName === "webkit", …)`. A bare `test.skip()` in a `catch`, a helper function or after `||` is reported.
 
 **What it does not see.** Each of these has a known-gap case in `evals/cases/`:
 

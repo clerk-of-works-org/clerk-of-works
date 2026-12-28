@@ -107,13 +107,16 @@ def change_size(changes: list[FileChange], config: Config) -> list[Finding]:
     return [Finding(rule, severity, message, fix=fix, fingerprint=ident)]
 
 
+_LEADING_COMMENT = re.compile(r"^\s*/\*.*?\*/")  # code can follow it on the line
+
+
 def _assertions(path: str, lines: Iterable[str]) -> int:
     """How many of the lines hold an assertion that is not commented out."""
     # `#expect(` in Swift and `#[test]` in Rust are code: "#" starts no comment there.
     hash_is_code = path.endswith(BRACE_SUFFIXES) and not path.endswith(".php")
     return sum(
         1
-        for line in lines
+        for line in (_LEADING_COMMENT.sub("", line) for line in lines)
         if _ASSERTION.search(line)
         and (not _COMMENT_ONLY.match(line) or (hash_is_code and line.lstrip().startswith("#")))
     )

@@ -1,10 +1,11 @@
 import random
 import string
+import time
 import unittest
 from unittest import mock
 
 from clerk_of_works import checks, config, git
-from clerk_of_works.checks import files, quality, secrets
+from clerk_of_works.checks import files, quality, secrets, switched_off
 from clerk_of_works.git import FileChange
 from tests.helpers import (
     FAKE_ANTHROPIC_KEY,
@@ -620,6 +621,231 @@ class EndToEndCheckTests(unittest.TestCase):
             self.assertIn("change-size", skipped)
             self.assertEqual(skipped["change-size"], "not applicable in audit mode")
             self.assertNotIn("change-size", will_run)
+
+
+class SwitchedOffTests(unittest.TestCase):
+    """Tests that no longer run. A "~" in the data is dropped: it keeps the clerk quiet here."""
+
+    PY = "def test_pay():\n    assert 1 + 1 == 2\n"
+    JS = 'test("pays", () => {\n  expect(1 + 1).toBe(2);\n});\n'
+    PYTEST = "[pytest]\n"
+
+    def _skipped(self, name, text):
+        """The lines where a new file, that git does not hold yet, is said to skip a test."""
+        text = text.replace("~", "")
+        with TempRepo(init_git=False) as repo:
+            repo.write(name, text)
+            added = list(enumerate(text.split("\n"), start=1))
+            found = switched_off.skips(FileChange(name, added=added), config.load(repo.root))
+            return [f.line for f in found]
+
+    def _said(self, before, after):
+        """What is said of a commit that writes these files. None deletes one, and
+        `old -> new` moves one."""
+        with TempRepo() as repo:
+            for name, text in before.items():
+                repo.stage(name, text)
+            repo.git("commit", "-q", "-m", "before")
+            for name, text in after.items():
+                old, moves, new = name.partition(" -> ")
+                if moves:
+                    (repo.root / new).parent.mkdir(parents=True, exist_ok=True)
+                    repo.git("mv", old, new)
+                elif text is None:
+                    repo.git("rm", "-q", name)
+                else:
+                    repo.stage(name, text)
+            changes = git.collect(repo.root, "staged")
+            found = quality.test_weakening(changes, config.load(repo.root))
+            return [(f.path, f.message) for f in found]
+
+    def _each(self, run, cases):
+        for name, (*given, wanted) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(run(*given), wanted)
+
+    def test_a_skip_in_go_is_judged_by_the_blocks_around_it(self):
+        test = "package pay\n\nfunc TestPay(t *testing.T) {\n%s}\n"
+        skip = "t.~Skip()\n"
+        cases = {
+            "a value in the condition": ("if x := []int{1}; len(x) > 0 {\n" + skip + "}\n", []),
+            "a value in a call": ("if reflect.DeepEqual(a, []int{1}) {\n" + skip + "}\n", []),
+            "else": ("if a {\n} else {\n" + skip + "}\n", []),
+            "switch": ('switch os {\ncase "x":\n' + skip + "}\n", []),
+            "a guard": ("if a {\nreturn\n}\n" + skip, []),
+            "a guard in a loop": ("for {\nif a {\nreturn\n}\n}\n" + skip, []),
+            "a comment": ("// " + skip, []),
+            "a guard that goes on": ("for {\nif a {\ncontinue\n}\n" + skip + "}\n", []),
+            "after a loop that goes on": ("for {\nif a {\ncontinue\n}\n}\n" + skip, [9]),
+            "a helper in the test": ("leave := func() {\n" + skip + "}\n", []),
+            "a value in the head": ("x(interface{}(1))\n" + skip, [5]),
+            "a function that returns": ("f := func() int {\nreturn 1\n}\n" + skip, [7]),
+            "a subtest": ('t.Run("x", func(t *testing.T) {\nif a {\nb()\n}\n' + skip + "})\n", [8]),
+            "after a subtest with a condition": (
+                't.Run("x", func(t *testing.T) {\nif a {\nb()\n}\n})\nfor {\n' + skip + "}\n",
+                [10],
+            ),
+        }
+        self._each(lambda body: self._skipped("a_test.go", test % body), cases)
+
+    def test_a_skip_in_javascript_is_judged_by_what_stands_before_it(self):
+        skip = 'it.~skip("a", f);\n'
+        cases = {
+            "in a string": ('const s = "it.~skip(";\n', []),
+            "else": ("if (a) {\n  x();\n} else {\n  " + skip + "}\n", []),
+            "the next line": ("if (a)\n  " + skip, []),
+            "a block in an if": (
+                'if (a) {\n  describe("x", () => {\n    ' + skip + "  });\n}\n",
+                [],
+            ),
+            "a variable": ("test.~skip(name, f);\n", []),
+            "after an if": ("if (a) { b(); }\n" + skip, [2]),
+            "in a call": ('foo(a);\ndescribe("x", () => {\n  ' + skip + "});\n", [3]),
+            "Playwright's group": ('test.describe.~skip("a", f);\n', [1]),
+            "unbalanced": ("})\n" + skip, [2]),
+        }
+        for name in ("a.test.js", "a.test.mts"):
+            self._each(lambda text, name=name: self._skipped(name, text), cases)
+
+    def test_a_skip_in_python_is_judged_by_its_syntax(self):
+        call = "pytest.~skip('x')\n"
+        cases = {
+            "a file that does not parse": ("@pytest.mark.~skip\ndef (\n", [1]),
+            "with": ("def test_a():\n    with b:\n        " + call, [3]),
+            "a condition around the test": ("if a:\n    def test_a():\n        " + call, []),
+            "and": ("a and " + call, []),
+            "xfail, strict": ("@pytest.mark.~xfail(strict=True)\ndef test_a(): ...\n", [1]),
+            "xfail, by name": ("@pytest.mark.~xfail(condition=a)\ndef test_a(): ...\n", []),
+            "a condition in words": ("@pytest.mark.~skipif('win')\ndef test_a(): ...\n", []),
+            "a byte-order mark": ("\ufeffpytestmark = pytest.mark.~skip\n", [1]),
+            "a guard that goes on": (
+                "def test_a():\n    for b in c:\n        if b:\n            continue\n        "
+                + call,
+                [],
+            ),
+            "after a loop that goes on": (
+                "def test_a():\n    for b in c:\n        if b:\n            continue\n    " + call,
+                [5],
+            ),
+            "a docstring": ('"""\n@pytest.mark.~skip\n"""\n', []),
+            "a type given": ("pytestmark: object = pytest.mark.~skip\n", [1]),
+            "in a class": ("class TestA:\n    pytestmark = pytest.mark.~skip\n", [2]),
+            "another name": ("marks = pytest.mark.~skip\n", []),
+        }
+        self._each(lambda text: self._skipped("tests/test_a.py", text), cases)
+
+    def test_other_languages_are_read_without_their_comments(self):
+        cases = {
+            "Java": ("ATest.java", "@~Disabled\nclass ATest {}\n", [1]),
+            "a comment in Java": ("ATest.java", "// @~Disabled\nclass ATest {}\n", []),
+            "a language with no reader": ("tests/a.txt", "x~it('a')\n", [1]),
+        }
+        self._each(self._skipped, cases)
+
+    def test_pytest_settings_are_compared_by_what_they_leave_out(self):
+        def ini(before, after):
+            files = {"tests/test_pay.py": self.PY, "pytest.ini": self.PYTEST + before}
+            return self._said(files, {"pytest.ini": self.PYTEST + after})
+
+        def told(what):
+            return [("pytest.ini", f"test settings leave tests out: {what}")]
+
+        gone = told("pytest no longer collects tests/test_pay.py")
+        cases = {
+            "a folder that is not there": ("", "testpaths = nope\n", []),
+            "a pattern for folders": ("", "testpaths = t*/\n", []),
+            "an empty filter": ("", "addopts = -k ''\n", []),
+            "a percent sign": ("", "log_format = %(x)s\n", []),
+            "a file that cannot be read": ("", "[[[\n", []),
+            "a bare key": ("", "addopts\n    -q\n", []),
+            "a file by its path": ("python_files = x.py\n", "testpaths = tests/test_pay.py\n", []),
+            "a folder that is closed": ("", "norecursedirs = tests\n", gone),
+            "a closed folder by its path": ("", "norecursedirs = tests\ntestpaths = tests\n", []),
+            "--deselect of nothing": ("", "addopts = --deselect tests/none.py\n", []),
+            "--ignore is no pattern": ("", "addopts = --ignore=test*\n", []),
+            "-k with a sign": ("", "addopts = -k=fast\n", told("addopts now has -k fast")),
+            "an open quote": ("", "addopts = -k 'a\n", told("addopts now has -k 'a")),
+            "-k in one word": ("", "addopts = -kfast\n", told("addopts now has -k fast")),
+            "--ignore, apart": ("", "addopts = --ignore tests\n", gone),
+            "a folder by its path": ("", "norecursedirs = ./tests\n", []),
+            "a pattern with a folder": ("", "python_files = other/*.py\n", gone),
+        }
+        self._each(ini, cases)
+
+    def test_pytest_settings_that_move_to_another_file_are_the_same(self):
+        self.assertEqual(
+            self._said(
+                {"tests/test_pay.py": self.PY, "pytest.ini": "[pytest]\naddopts = -m fast\n"},
+                {"pytest.ini": None, "pyproject.toml": '[tool.pytest]\naddopts = ["-m", "fast"]\n'},
+            ),
+            [],
+        )
+
+    def test_a_rename_follows_testpaths_when_the_old_folder_is_gone(self):
+        said = self._said(
+            {"tests/test_pay.py": self.PY, "pytest.ini": "[pytest]\ntestpaths = tests\n"},
+            {"tests/test_pay.py -> checks/test_pay.py": ""},
+        )
+        self.assertEqual(said, [])  # pytest then looks everywhere
+
+    def test_jest_patterns_are_read_as_jest_reads_them(self):
+        def jest(before, after):
+            files = {"src/a.test.js": self.JS, "jest.config.js": before}
+            return self._said(files, {"jest.config.js": after})
+
+        listed = "export default { testPathIgnorePatterns: [%s] };\n"
+
+        def told(pattern):
+            said = f"test settings leave tests out: testPathIgnorePatterns now has {pattern}"
+            return [("jest.config.js", said)]
+
+        cases = {
+            "commented out": ("\n", "// " + listed % "'a.test'", []),
+            "the root's name": ("\n", listed % "'<rootDir>/src/'", told("<rootDir>/src/")),
+            "escaped": ("\n", listed % r"'a\\.test\\.js$'", told(r"a\.test\.js$")),
+            "another folder of that name": ("\n", listed % "'<rootDir>/a.test'", []),
+            "a slow pattern": ("\n", listed % "'(/|[a-z]+)*x$'", []),
+            "a string with no end": ("\n", listed % ("'" + "\\" * 81), []),
+            "too many repeats": ("\n", listed % ("'a{" + "9" * 30 + "}'"), []),
+            "not a pattern": ("\n", listed % "'(a'", []),
+            "ignored before": (listed % "'src'", listed % "'src', 'a.test'", []),
+        }
+        self._each(jest, cases)
+
+    def test_a_comment_before_the_code_does_not_hide_it(self):
+        noted = self.JS.replace("  expect", "  /* why */ expect")
+        self.assertEqual(self._said({"a.test.js": self.JS}, {"a.test.js": noted}), [])
+
+    def test_two_files_with_the_same_lines_can_both_be_moved(self):
+        with TempRepo() as repo:
+            for name in ("tests/test_a.py", "tests/test_b.py"):
+                repo.stage(name, self.PY)
+            repo.git("commit", "-q", "-m", "before")
+            (repo.root / "tests/test_a.py").rename(repo.root / "tests/a.py")
+            (repo.root / "tests/test_b.py").rename(repo.root / "tests/test_c.py")
+            changes = git.collect(repo.root, "worktree")
+            found = quality.test_weakening(changes, config.load(repo.root))
+        said = "renamed from tests/test_a.py, so its tests no longer run"
+        self.assertEqual([(f.path, f.message) for f in found], [("tests/a.py", said)])
+
+    def test_a_large_table_in_go_is_read_in_step_with_its_size(self):
+        rows = "\tP{1, 2},\n" * 40_000
+        text = "package pay\n\nfunc TestPay(t *testing.T) {\nx := []P{\n" + rows + "}\n}\n"
+        started = time.monotonic()
+        self.assertEqual(self._skipped("a_test.go", text), [])
+        self.assertLess(time.monotonic() - started, 15)  # it took 27 s when it was quadratic
+
+    def test_a_hash_that_starts_no_comment_is_code(self):
+        swift = "@Suite struct A {\n    #expect(pay() == 1)\n}\n"
+        rust = "#[test] fn a() { assert_eq!(1, 1); }\nfn b() {}\n"
+        cases = {
+            "Swift": ("tests/a.swift", swift, swift.replace("    #expect(pay() == 1)\n", "")),
+            "Rust": ("tests/a.rs", rust, "fn b() {}\n"),
+        }
+        for name, (path, before, after) in cases.items():
+            with self.subTest(name):
+                found = self._said({path: before}, {path: after})
+                self.assertEqual(found, [(path, "1 assertion removed and not replaced")])
 
 
 if __name__ == "__main__":
