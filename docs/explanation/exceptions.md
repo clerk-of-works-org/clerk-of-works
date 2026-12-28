@@ -45,7 +45,7 @@ Clerk only reports here. The control is your platform's code-owner review, if it
 
 CI cannot tell whether a person or an agent wrote a trailer, and git can be made to write one without naming it (`-c trailer.<x>.key=...`). So a trailer must never be able to let a secret through.
 
-Red-line exceptions are always visible in the change itself instead: a `clerk:allow-secret` comment, or `secrets_allow` and `forbidden_allow` in the protected config. A reviewer sees them in the diff, and an agent that adds the config entries is refused or reported.
+Red-line exceptions are always visible in the change itself instead: a `clerk:allow-secret` comment, or `secrets_allow`, `forbidden_allow` and `protected_allow` in the protected config. A reviewer sees them in the diff, and an agent that adds the config entries is refused or reported. `protected_allow` lets agents edit a file that only shares its name with a protected one, and counts only once it is on the remote's main branch: later changes to that file are [not named any more](../how-to/handle-a-wrong-finding.md#a-template-that-has-a-protected-name).
 
 An agent's file tools are refused the marker comment as well, and `clerk check` lists every marker a change adds as unapproved, so the reviewer does not have to find it by reading every line (see [Handle a wrong finding](../how-to/handle-a-wrong-finding.md)).
 

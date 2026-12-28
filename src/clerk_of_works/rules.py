@@ -35,7 +35,10 @@ RULES: dict[str, dict[str, str]] = {
         "why": "If an agent could edit its own guardrails, the guardrails would mean nothing. A "
         "report accuses nobody: a merge or your own edit causes one too.",
         "fix": "A person makes this change and gets it reviewed, like any other change to "
-        "team rules. After a report, check that you expected the change.",
+        "team rules. After a report, check that you expected the change. If the file only shares "
+        "its name with a protected one, such as a template that no tool reads, a person can let "
+        "agents edit it: add its whole path to protected_allow under [paths] in "
+        ".clerk/config.toml. It counts once it is on the remote's main branch and fetched.",
     },
     "hook-bypass": {
         "what": "An agent running a people-only command such as `clerk accept`, or typing "

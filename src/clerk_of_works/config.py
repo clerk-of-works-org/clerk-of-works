@@ -17,6 +17,7 @@ from typing import Any
 
 from clerk_of_works import git
 from clerk_of_works.findings import NOTICE, Finding
+from clerk_of_works.paths import matches_any
 from clerk_of_works.rules import RULES
 
 CONFIG_PATH = Path(".clerk") / "config.toml"
@@ -201,6 +202,9 @@ DEFAULTS: dict[str, Any] = {
             "**/.docker/config.json",
             "**/.kube/config",
         ],
+        # Whole paths of files that only share their name with a protected one, such as a
+        # template. Agents may edit these. Read through ``Config.let_go`` alone.
+        "protected_allow": [],
         "forbidden_allow": [".env.example", ".env.sample", ".env.template", "*.pub"],
         # Files a person has checked hold no real secrets but cannot carry a
         # clerk:allow-secret comment, such as a JSON export with placeholder values.
@@ -371,6 +375,7 @@ EXTENDING_LISTS = {
     ("paths", "forbidden_allow"),
     ("paths", "secrets_allow"),
     ("paths", "protected"),
+    ("paths", "protected_allow"),
     ("paths", "reported"),
     ("paths", "instructions"),
     ("paths", "tests"),
@@ -604,6 +609,18 @@ class Config:
     problems: list[Problem] = field(default_factory=list)
     # The base the config was read from, for a branch judged by its base's config.
     ref: str | None = None
+    # What main lets agents edit, once ``let_go`` has asked git for it.
+    _allowed: list[str] | None = field(default=None, repr=False, compare=False)
+
+    def let_go(self, path: str) -> bool:
+        """Whether main's copy of the config lets agents edit this protected file. The copy
+        in the working tree never counts, as an agent can type a path into it."""
+        if never_let_go(path, self.section("paths")["protected"]):
+            return False
+        if self._allowed is None:
+            ours = self.ref is not None
+            self._allowed = _allowed_in(self) if ours else _allowed_on_remote(self.root)
+        return path in self._allowed
 
     def section(self, name: str) -> dict[str, Any]:
         return self.data.get(name, {})
@@ -721,6 +738,66 @@ def _apply_project(data: dict[str, Any], text: str, reading: _Reading) -> dict[s
     return data
 
 
+def never_let_go(path: str, protected: list[str]) -> str:
+    """Why ``protected_allow`` cannot name ``path``, or "" when it can."""
+    if "*" in path or "?" in path:
+        return "a pattern allows nothing, so give one whole path"
+    if "/" not in path:
+        return "the copy at the top of the project is the one that governs"
+    if "\\" in path or not {"", ".", ".."}.isdisjoint(path.split("/")):
+        return "write the path from the top of the project, with single forward slashes"
+    if path.startswith(".") or path.lower() == "docs/codeowners":
+        return "a tool reads the file there for the whole project"
+    # A pattern's `**` stops at a line break, which a file name may hold.
+    placed = [p for p in protected if "/" in p]
+    if matches_any(path.replace("\n", " "), placed, ignore_case=True):
+        return "paths.protected names this place, not only the file's name"
+    return ""
+
+
+def _keep_allowed(paths: dict[str, Any], reading: _Reading) -> None:
+    """Report and drop each entry of ``protected_allow`` that could let go too much."""
+    kept = []
+    for entry in paths["protected_allow"]:
+        if why := never_let_go(entry, paths["protected"]):
+            reading.problem(f"paths.protected_allow: '{entry}' is ignored: {why}")
+        else:
+            kept.append(entry)
+    paths["protected_allow"] = kept
+
+
+def _allowed_in(config: Config) -> list[str]:
+    return config.section("paths")["protected_allow"]
+
+
+def _allowed_on_remote(root: Path) -> list[str]:
+    """The list on the main branch of ``origin``, or [] when that cannot be read. A ref is
+    asked for by its whole name: `rev-parse` also takes a local branch called origin/main."""
+
+    def read(name: str) -> Config | None:
+        ref = f"refs/remotes/origin/{name}"
+        code, commit = git.run_with_code(root, "show-ref", "--verify", "--hash", ref, timeout=5)
+        return load(root, ref=commit.strip()) if code == 0 else None
+
+    try:
+        main = read("HEAD")
+        if main is None:
+            head = ("symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+            # 1: git has no such note. One that is there and leads nowhere allows nothing.
+            missing = git.run_with_code(root, *head, timeout=5)[0] == 1
+            main = read("main") if missing else None
+        if main is None:
+            return []
+        # Followed once. The built-in name never is: where the real one is `trunk`, an agent
+        # may push a branch called `main`.
+        base = main.section("team")["base"].removeprefix("origin/")
+        if base != DEFAULTS["team"]["base"]:
+            main = read(base)
+        return _allowed_in(main) if main else []
+    except OSError:  # no git to run
+        return []
+
+
 def _entry(root: Path, ref: str) -> tuple[str, str] | None:
     """(mode, object id) of the config as committed at ``ref``, or None if it has none
     there. A `.clerk` that is a link or a submodule is the entry itself."""
@@ -804,6 +881,7 @@ def load(root: Path | str = ".", ref: str | None = None) -> Config:
     text = _read_text(root, ref, reading)
     if text is not None:
         data = _apply_project(data, text, reading)
+        _keep_allowed(data["paths"], reading)
     for rule in [*RED_LINES, *data.get("pack_red_lines", [])]:
         if data["checks"].get(rule, "block") != "block":
             warnings.append(f"{rule} is a red line and cannot be changed; it stays 'block'")
