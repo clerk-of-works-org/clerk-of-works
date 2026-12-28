@@ -597,6 +597,13 @@ class CosignTests(unittest.TestCase):
             self.assertEqual(self.file.read_bytes(), check.pinned(its, None))
 
 
+class Unread(io.StringIO):
+    """An output that nobody reads any more."""
+
+    def write(self, text: str) -> int:
+        raise BrokenPipeError
+
+
 class CheckoutTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -719,7 +726,7 @@ class CheckoutTests(unittest.TestCase):
         good = check.Answer(check.VERIFIED, "x\ny")
         with mock.patch.object(check, "answer", return_value=good):
             self.assertEqual((0, f"verified: {COMMIT}: x y\n"), self.said())
-            for out in (None, mock.Mock(write=mock.Mock(side_effect=BrokenPipeError))):
+            for out in (None, Unread()):
                 with mock.patch.object(sys, "stdout", out):
                     self.assertEqual(5, check.main([COMMIT]))
 
