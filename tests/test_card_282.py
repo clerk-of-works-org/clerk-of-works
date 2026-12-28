@@ -24,6 +24,8 @@ RULE = "test-weakening"
 PY = "def test_pay():\n    assert 1 + 1 == 2\n    assert 2 + 2 == 4\n"
 JEST = '{"devDependencies": {"jest": "30"}}\n'
 JS = 'test("pays", () => {\n  expect(1 + 1).toBe(2);\n});\n'
+CASE = "import unittest\n\n\nclass PayCase(unittest.TestCase):\n    def test_u(self):\n"
+CASE += "        self.assertEqual(1, 1)\n"
 GO = "package pay\n\nfunc TestPay(t *testing.T) {\n%s\tif pay() != 1 {\n\t\tt.Fatal()\n\t}\n}\n"
 RUST = "#[test]\n%sfn pays() {\n    assert_eq!(1, 1);\n}\n"
 GAPS = {
@@ -38,6 +40,9 @@ GAPS = {
     "gap-code-that-knows-it-is-being-tested",
     "gap-pytest-settings-change-the-names-of-tests",
     "gap-jest-settings-change-the-names-of-test-files",
+    "gap-collect-ignore-in-a-conftest",
+    "gap-settings-below-the-root-leave-a-test-out",
+    "gap-skip-called-by-an-imported-name",
 }
 
 
@@ -100,6 +105,7 @@ class Card282(unittest.TestCase):
     def test_a1_a_file_renamed_out_of_the_runners_sight_is_reported(self):
         moves = {
             "tests/test_pay.py -> tests/pay_disabled.py": PY,
+            "tests/test_u.py -> tests/u_disabled.py": CASE,
             "tests/test_b.py -> attic/b.py": PY.replace("pay", "b"),
             "tests/test_c.py -> tests/test_c.py.off": PY.replace("pay", "c"),
             "tests/test_d.py -> .old/test_d.py": PY.replace("pay", "d"),
@@ -144,6 +150,10 @@ class Card282(unittest.TestCase):
             "pytest": (
                 {"tests/test_pay.py": PY, "pyproject.toml": ini},
                 {"tests/test_pay.py -> tests/check_pay.py": None},
+            ),
+            "settings that name no pattern": (
+                {"tests/test_pay.py": PY, "pyproject.toml": head + 'addopts = "-q"\n'},
+                {"tests/test_pay.py -> tests/testpay.py": None},  # unittest finds it
             ),
             "the pattern changes with the name": (
                 {"tests/test_pay.py": PY},
@@ -196,6 +206,10 @@ class Card282(unittest.TestCase):
             "ignore": toml("", 'addopts = ["--ignore=more"]\n'),
             "testpaths": toml('testpaths = ["tests", "more"]\n', 'testpaths = ["tests"]\n'),
             "python_files": toml("", 'python_files = "check_*.py"\n'),
+            "a unittest file, changed too": (
+                {"tests/test_pay.py": PY, "more/test_u.py": CASE},
+                {"more/test_u.py": CASE + "\n", "pytest.ini": "[pytest]\ntestpaths = tests\n"},
+            ),
             "pytest.toml": ini("pytest.toml", "pytest", 'testpaths = ["tests"]'),
             "settings deleted": (
                 {"tests/check_a.py": PY, "pytest.ini": "[pytest]\npython_files = check_*.py\n"},
@@ -221,6 +235,7 @@ class Card282(unittest.TestCase):
             "ignore": (toml_file, "more/test_b.py"),
             "testpaths": (toml_file, "more/test_b.py"),
             "python_files": (toml_file, "and 1 more"),
+            "a unittest file, changed too": ("pytest.ini", "more/test_u.py"),
             "pytest.toml": ("pytest.toml", "more/test_b.py"),
             "settings deleted": ("pytest.ini", "tests/check_a.py"),
             "norecursedirs": (toml_file, "more/test_b.py"),
@@ -320,6 +335,11 @@ class Card282(unittest.TestCase):
             "tests/test_k.py": (plain + "pytestmark = [\n    pytest.mark.db,\n]\n" + body % "",
                                 plain + "pytestmark = [\n    pytest.mark.db,\n"
                                 "    pytest.mark.~skip,\n]\n" + body % "", 4),
+            "tests/test_l.py": (plain + body % "",
+                                plain + "\n\n@pytest.mark.~xfail"
+                                + "\n" + (body % "")[2:], 4),
+            "tests/l.spec.ts": (JS, 'test("pays", () => {\n  test.~skip();\n'
+                                "  expect(1 + 1).toBe(2);\n});\n", 2),
             "tests/pay.rs": (RUST % "", RUST % '#[ignore = "x"]\n', 2),
             "a_test.go": (GO % "", GO % '\tt.~Skip("x")\n', 4),
             "b_test.go": (GO % "", GO % '\tt.~Skipf("x %d", 1)\n', 4),
@@ -382,6 +402,7 @@ class PayTests(unittest.TestCase):
         go += '\nfunc TestTwo(t *testing.T) {\n\tif a ||\n\t\tb {\n\t\tt.~Skip("x")\n\t}\n}\n'
         go += '\nfunc needsDocker(t *testing.T) {\n\tt.~Skipf("no docker")\n}\n'
         script = 'if (win32) {\n  test.~skip("a", f);\n}\n'
+        script += 'if (ci) test.~skip("c", f);\n'
         script += 'docker ? describe("b", f) : describe.~skip("b", f);\n'
         script += 'test.~skip(\n  browserName === "webkit" && old,\n  "no wallet",\n);\n'
         playwright = 'test("a", async ({ browserName }) => {\n'
@@ -450,6 +471,20 @@ class PayTests(unittest.TestCase):
             self.assertEqual(found, wanted, "N1, A5: a move that nobody staged")
             (self.repo.root / new).unlink()
             self.repo.git("checkout", "-q", "--", ".")
+
+        # A file that only the runner calls a test, not Clerk's own list of test files.
+        self.repo = TempRepo()
+        self.addCleanup(self.repo._tmp.cleanup)
+        self.commit(
+            {"checks/check_pay.py": PY, "pytest.ini": "[pytest]\npython_files=check_*.py\n"}
+        )
+        self.repo.git("commit", "-q", "--no-verify", "-m", "before")
+        self.repo.git("checkout", "-q", "-b", "work")
+        self.commit({"checks/check_pay.py -> checks/pay.py": None})
+        hook = self.check("--staged")
+        self.repo.git("commit", "-q", "--no-verify", "-m", "after")
+        self.assertEqual([path for path, _, _ in hook], ["checks/pay.py"], "A5: the hook")
+        self.assertEqual(self.check("--base", "main"), hook, "A5: CI says something else")
 
     @until_built
     def test_n3_what_is_not_seen_is_recorded_and_named(self):
