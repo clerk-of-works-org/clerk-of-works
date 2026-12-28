@@ -54,44 +54,45 @@ If you have a `.pre-commit-config.yaml`, `clerk init` leaves it alone, and **com
 
 1. Paste this under `repos:`, with its dashes in line with those of your other entries. `clerk init` prints it indented for your file. If the file says `repos: []`, take the brackets away first.
 
-```yaml
-- repo: local
-  hooks:
-    - id: clerk-pre-commit
-      name: clerk pre-commit (runs checks before each commit)
-      entry: sh .clerk/bin/hook pre-commit
-      language: system
-      always_run: true
-      pass_filenames: false
-      stages: [pre-commit]
-    - id: clerk-pre-push
-      name: clerk pre-push (checks for conflicts and shared-core changes before push)
-      entry: sh .clerk/bin/hook pre-push
-      language: system
-      always_run: true
-      pass_filenames: false
-      stages: [pre-push]
-    - id: clerk-prepare-commit-msg
-      name: clerk prepare-commit-msg (labels AI-assisted commits)
-      entry: sh .clerk/bin/hook prepare-commit-msg
-      language: system
-      always_run: true
-      stages: [prepare-commit-msg]
-    - id: clerk-commit-msg
-      name: clerk commit-msg (counts what the clerk caught, once the message is final)
-      entry: sh -c 'sh .clerk/bin/hook prepare-commit-msg "$0" commit-msg'
-      language: system
-      always_run: true
-      stages: [commit-msg]
-```
+    ```yaml
+    - repo: local
+      hooks:
+        - id: clerk-pre-commit
+          name: clerk pre-commit (runs checks before each commit)
+          entry: sh .clerk/bin/hook pre-commit
+          language: system
+          always_run: true
+          pass_filenames: false
+          stages: [pre-commit]
+        - id: clerk-pre-push
+          name: clerk pre-push (checks for conflicts and shared-core changes before push)
+          entry: sh .clerk/bin/hook pre-push
+          language: system
+          always_run: true
+          pass_filenames: false
+          stages: [pre-push]
+        - id: clerk-prepare-commit-msg
+          name: clerk prepare-commit-msg (labels AI-assisted commits)
+          entry: sh .clerk/bin/hook prepare-commit-msg
+          language: system
+          always_run: true
+          stages: [prepare-commit-msg]
+        - id: clerk-commit-msg
+          name: clerk commit-msg (counts what the clerk caught, once the message is final)
+          entry: sh -c 'sh .clerk/bin/hook prepare-commit-msg "$0" commit-msg'
+          language: system
+          always_run: true
+          stages: [commit-msg]
+    ```
 
 2. Add this at the top level of the file, so that every hook is installed:
 
-```yaml
-default_install_hook_types: [pre-commit, pre-push, prepare-commit-msg, commit-msg]
-```
+    ```yaml
+    default_install_hook_types: [pre-commit, pre-push, prepare-commit-msg, commit-msg]
+    ```
 
 3. Run `git add .pre-commit-config.yaml`, then `pre-commit install`. **Everyone runs `pre-commit install` once in each clone.** It needs pre-commit 3.2 or newer; with prek, run `prek install`.
+
 4. See it work: commit a file with a made-up key, such as the `fetch.py` of the [tutorial](../tutorials/try-it-in-10-minutes.md#watch-it-stop-a-bad-commit-2-minutes) without its comment. The commit must be refused, with `[block] secrets`. Then delete the file.
 
 `clerk doctor` says what is still missing. A block from Clerk 0.9.0 or older refuses every commit: `clerk doctor` gives the line to put in its place.
@@ -117,7 +118,7 @@ Large audits are summarised by rule. Add `--full` to see every finding.
 clerk init --ci github   # or gitlab, or azure
 ```
 
-The GitLab and Azure templates have not yet been run on those platforms by this project. Their tests run each check script under the platform's shell, but check the result of your first run. Then [make the check required](make-the-check-required.md), or a failing check does not stop a merge. See [Show findings in CI](show-findings-in-ci.md) for what each platform displays.
+The GitLab and Azure templates have not yet been run on those platforms by this project. Their tests run each check script under the platform's shell, but check the result of your first run. The pipeline installs the newest Clerk each time it runs: [Your pipeline](install.md#your-pipeline) says what that means, and how to stay on one version. Then [make the check required](make-the-check-required.md), or a failing check does not stop a merge. See [Show findings in CI](show-findings-in-ci.md) for what each platform displays.
 
 ## Apply UK public sector standards
 
