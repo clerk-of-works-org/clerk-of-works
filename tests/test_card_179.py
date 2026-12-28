@@ -185,7 +185,11 @@ class CardTests(Project):
                 self.git("branch", "origin/main", "HEAD"),
             ),
             "on a pushed branch that [team] base names": pushed,
-            "on that, named by a local branch origin/main": pushed_and_named_by_a_false_main,
+            "on a local branch that is called as git's note is": lambda: (
+                self.commit(CONFIG, wide),
+                self.git("update-ref", "refs/heads/refs/remotes/origin/HEAD", "HEAD"),
+            ),
+            "on that one, by a local branch origin/main": pushed_and_named_by_a_false_main,
         }
         for way, take in ways.items():
             with self.subTest(way):
@@ -222,6 +226,10 @@ class CardTests(Project):
         self.git("update-ref", "refs/remotes/origin/develop", "HEAD")
         self.assertEqual(self.edit(TEMPLATE), "", "N4: the line on develop does not count")
         self.assertIn("protected-paths", self.edit(PIPELINE), "N4: a file with no line")
+        self.git("checkout", "-q", "--detach", "main")
+        self.commit(CONFIG, develop.replace("develop", "origin/develop"))
+        self.git("update-ref", REMOTE, "HEAD")
+        self.assertEqual(self.edit(TEMPLATE), "", "N4: `origin/` in front of the base's name")
         self.commit(CONFIG, allow(SERVER))
         self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
@@ -229,6 +237,9 @@ class CardTests(Project):
         self.git("update-ref", REMOTE, "HEAD")  # an agent pushed a branch called main
         self.assertEqual(self.edit(SERVER), "", "N4: the line on trunk does not count")
         self.assertIn("protected-paths", self.edit(TEMPLATE), "N1: a pushed main counts")
+        self.git("update-ref", "-d", "refs/remotes/origin/trunk")
+        said = self.edit(TEMPLATE)
+        self.assertIn("protected-paths", said, "N1: main counts where origin/HEAD leads nowhere")
 
     @until_built
     def test_n2_a_line_covers_one_plain_file_in_the_project(self):
@@ -272,6 +283,7 @@ class CardTests(Project):
             "Jenkinsfile": "ci/Jenkinsfile",
             "./CLAUDE.md": "CLAUDE.md",
             "templates/../CLAUDE.md": "CLAUDE.md",
+            "packages//CLAUDE.md": "packages/CLAUDE.md",
             ".github/CODEOWNERS": ".github/CODEOWNERS",
             CONFIG: CONFIG,
             "packages/web\\CLAUDE.md": "packages/web/CLAUDE.md",
