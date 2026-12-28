@@ -543,7 +543,9 @@ class EndToEndCheckTests(unittest.TestCase):
             )
             repo.stage("tests/test_keep.py", keep.replace("== 1", "== 1, 'k'"))
             self.assertEqual(self._weakening(repo), [])
-            self.assertEqual(self._in_ci(repo), [])
+            self.assertEqual(
+                self._in_ci(repo), ["renamed from tests/test_x.py, so its tests no longer run"]
+            )
 
     def test_deleting_a_file_the_branch_moved_into_the_tests_is_counted_as_ci_counts_it(self):
         with TempRepo() as repo:

@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 from dataclasses import replace
 
 from clerk_of_works import git, team
+from clerk_of_works.checks import switched_off
 from clerk_of_works.checks.files import is_forbidden
-from clerk_of_works.code import read_masked
+from clerk_of_works.code import BRACE_SUFFIXES, read_masked
 from clerk_of_works.config import Config
 from clerk_of_works.findings import Finding
 from clerk_of_works.git import FileChange
@@ -20,12 +22,6 @@ from clerk_of_works.paths import matches_any
 _ASSERTION = re.compile(
     r"\b(assert\w*|expect\s*\(|should\b|verify\s*\(|\.to(Be|Equal|Have)\w*|def test_|@Test\b"
     r"|\bit\s*\(|\btest\s*\()"
-)
-# Unconditional skips only: skipIf, skipUnless and pytest's skipif skip for a reason
-# the code states (a missing tool, another platform), which is not weakening.
-_SKIP = re.compile(
-    r"(@pytest\.mark\.(skip|xfail)(?!\w)|unittest\.skip(?!\w)|\b(it|describe|test)\.skip\s*\("
-    r"|\bx(it|describe)\s*\(|@Disabled\b|@Ignore\b|\bt\.Skip\()"
 )
 # Only markers inside a comment count, so code and prose that mention the words do not.
 _TODO = re.compile(r"(#|//|/\*|^\s*\*|<!--|^\s*--|;)\s*(TODO|FIXME|XXX|HACK)\b")
@@ -111,11 +107,22 @@ def change_size(changes: list[FileChange], config: Config) -> list[Finding]:
     return [Finding(rule, severity, message, fix=fix, fingerprint=ident)]
 
 
+def _assertions(path: str, lines: Iterable[str]) -> int:
+    """How many of the lines hold an assertion that is not commented out."""
+    # `#expect(` in Swift and `#[test]` in Rust are code: "#" starts no comment there.
+    hash_is_code = path.endswith(BRACE_SUFFIXES) and not path.endswith(".php")
+    return sum(
+        1
+        for line in lines
+        if _ASSERTION.search(line)
+        and (not _COMMENT_ONLY.match(line) or (hash_is_code and line.lstrip().startswith("#")))
+    )
+
+
 def _assertion_counts(change: FileChange) -> tuple[int, int]:
     """Assertions removed and added."""
-    removed = sum(1 for line in change.removed if _ASSERTION.search(line))
-    added = sum(1 for _, line in change.added if _ASSERTION.search(line))
-    return removed, added
+    added = (line for _, line in change.added)
+    return _assertions(change.path, change.removed), _assertions(change.path, added)
 
 
 def _on_branch(config: Config) -> tuple[int, str, dict[str, str]] | None:
@@ -146,7 +153,7 @@ def _on_branch(config: Config) -> tuple[int, str, dict[str, str]] | None:
             if change.old_path and not is_test(change.old_path, config):
                 # Moved into the tests: every assertion it arrived with is new to them.
                 was = git.run(config.root, "show", f"{start}:{change.old_path}", check=False)
-                net -= sum(1 for line in was.split("\n") if _ASSERTION.search(line))
+                net -= _assertions(change.old_path, was.split("\n"))
     return net, start, renamed
 
 
@@ -159,22 +166,8 @@ def _on_base(config: Config, start: str, renamed: dict[str, str], path: str) -> 
     return is_test(name, config) and git.succeeds(config.root, "cat-file", "-e", f"{start}:{name}")
 
 
-def _skips(change: FileChange, config: Config) -> list[Finding]:
-    return [
-        config.finding(
-            "test-weakening",
-            "test skipped or disabled",
-            "fix the test or link a ticket explaining the skip",
-            change.path,
-            line_no,
-        )
-        for line_no, line in change.added
-        if _SKIP.search(line)
-    ]
-
-
 def test_weakening(changes: list[FileChange], config: Config) -> list[Finding]:
-    """Assertions removed and not replaced, deleted test files, and skipped tests.
+    """Assertions removed and not replaced, deleted test files, and tests switched off.
 
     One rule wherever it runs: the tests are left with fewer assertions than the
     base has. Counts across every test file, so moving assertions from one test
@@ -184,6 +177,7 @@ def test_weakening(changes: list[FileChange], config: Config) -> list[Finding]:
     the branch has already committed is counted with the change, so the total is
     the one `--base` would count. With no merge base, the change is counted alone.
     """
+    changes = switched_off.join_moves(changes)
     tests = [c for c in changes if is_test(c.path, config)]
     counts = {id(c): _assertion_counts(c) for c in tests}
     net, start, renamed = sum(removed - added for removed, added in counts.values()), "", {}
@@ -206,7 +200,7 @@ def test_weakening(changes: list[FileChange], config: Config) -> list[Finding]:
                     change.path,
                 )
             )
-        findings.extend(_skips(change, config))
+        findings.extend(switched_off.skips(change, config))
     if net > 0 and not any("deleted" in f.message for f in findings):
         worst = max(tests, key=lambda c: counts[id(c)][0] - counts[id(c)][1])
         findings.append(
@@ -217,7 +211,7 @@ def test_weakening(changes: list[FileChange], config: Config) -> list[Finding]:
                 worst.path,
             )
         )
-    return findings
+    return findings + switched_off.left_out(changes, config)
 
 
 def todo_without_ticket(changes: list[FileChange], config: Config) -> list[Finding]:
