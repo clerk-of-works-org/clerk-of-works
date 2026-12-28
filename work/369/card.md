@@ -31,7 +31,7 @@ Merge: Ryan
 - **Stop a build.** A card you merge builds, whatever the list says.
 - **Bring back what you closed or ended.** Reopen it, or have an agent request it. What an agent closes comes back.
 - **Notice at once.** It wakes when a pull request closes, or every 6 hours. A silent death shows after a week.
-- **Tell you why nothing is offered,** unless an agent runs `start next`. An agent's comment can hold offers back.
+- **Tell you why nothing is offered,** unless an agent runs `start next`. An agent's comment can pause offers.
 
 ## For the engineer
 ```loop-build
