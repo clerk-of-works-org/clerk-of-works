@@ -37,7 +37,6 @@ UPGRADES = (
     "mise upgrade pipx:clerk-of-works",
 )
 PIN = 'CLERK_PACKAGE: "clerk-of-works==<version>"'
-until_built = unittest.expectedFailure
 
 
 def read(name: str) -> str:
@@ -59,7 +58,6 @@ def section(text: str, heading: str) -> str:
 
 
 class TestCard(unittest.TestCase):
-    @until_built
     def test_1_the_steps_for_the_pre_commit_tool_are_one_list(self):
         text = section(read(SET_UP), "### The pre-commit framework")
         steps = re.findall(r"^(\d+)\. ", text, re.M)
@@ -70,7 +68,6 @@ class TestCard(unittest.TestCase):
                 self.assertRegex(line, r"^(\d+\. | {4})", "1: this line ends the list")
         self.assertEqual(len(re.findall(r"^ {4}```yaml$", inside, re.M)), 2, "1: two code blocks")
 
-    @until_built
     def test_2_the_steps_after_an_upgrade_stand_in_one_place(self):
         text = section(read(INSTALL), "## Update to a newer release")
         self.assertNotIn("Add `--upgrade` to the command", text, "2: mise refuses that")
@@ -93,7 +90,6 @@ class TestCard(unittest.TestCase):
         self.assertNotIn("until then their commits ask", team, "2: only old git hooks ask")
         self.assertIn("0.9.0 or older", team, "2: which git hooks ask")
 
-    @until_built
     def test_3_the_pages_say_what_the_pipeline_installs(self):
         text = section(read(INSTALL), "### Your pipeline")
         self.assertTrue(text, "3: no part on the pipeline")
@@ -129,14 +125,12 @@ class TestCard(unittest.TestCase):
                 repo.write(flow, text.replace('CLERK_PACKAGE: "clerk-of-works"', pinned))
             self.assertIn(pinned, text, "a second init took the version out")
 
-    @until_built
     def test_4_the_tutorial_says_where_a_commit_is_checked(self):
         text = flat(read(TUTORIAL))
         self.assertIn(LIMIT, text, "4: the limit is not said")
         found = re.findall(r"[^.]*\b(?:every|each|all) (?:commit|agent action)s?\b[^.]*\.", text)
         self.assertEqual(found, [], "4: this says that all of them are checked")
 
-    @until_built
     def test_5_the_page_on_requiring_the_check_links_to_its_limits(self):
         limits = "explanation/threat-model.md"
         self.assertIn(STAYS, read(REQUIRED), "5: the limit that is there stays")
@@ -145,7 +139,6 @@ class TestCard(unittest.TestCase):
             "\n## What the clerk does not claim\n", read(f"docs/{limits}"), "5: no such part"
         )
 
-    @until_built
     def test_6_the_page_on_evals_holds_no_number_that_ages(self):
         text = section(read(EVALS), "## Run the evals")
         shown = text.partition("```text\n")[2].partition("```")[0]
@@ -158,7 +151,6 @@ class TestCard(unittest.TestCase):
         for case in (ROOT / "evals/cases").glob("gap-*.toml"):
             self.assertNotIn(case.stem, read(EVALS), "6: a list of gaps that ages")
 
-    @until_built
     def test_7_no_old_version_in_an_example(self):
         self.assertIn(VERSIONS, read(INSTALL), "7: the notice")
         self.assertIn("Release the next version", read(HOW), "7: the row")
@@ -166,7 +158,6 @@ class TestCard(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(re.findall(r"\b\d+\.\d+\.\d+\b", read(name)), [], "7: a version")
 
-    @until_built
     def test_8_the_changelog_says_who_names_an_emptied_launcher(self):
         # A release moves the line into CHANGELOG.md.
         text = flat(read("changelog.d/199.changed.md") + read("CHANGELOG.md"))
