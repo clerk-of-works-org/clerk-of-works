@@ -43,7 +43,7 @@ EXITS = {"verified": 0, "missing": 3, "invalid": 4, "incomplete": 5}
 CLAIMED, NOT_GOOD = "claimed by the author", "nothing of whether the change is good"
 OWNER, AGENT = {"login": "owner-x", "id": 4711}, {"login": "agent-y", "id": 4712}
 HEAD, PULL, ISSUE = "a" * 40, 77, 55
-REQUEST, CARD = "b" * 40, "c" * 40
+REQUEST, CARD, LATER = "b" * 40, "c" * 40, "8" * 40
 # What is trusted, as the card gives it: cosign's own release, and Sigstore's keys as sorted JSON.
 DIGESTS = {
     "linux-x86_64": "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe",
@@ -76,6 +76,10 @@ path, query = path.removeprefix("repos/" + world["repo"] + "/"), parse_qs(query)
 if any(re.search(one, path) for one in world["refused"]):
     sys.exit("gh: HTTP 403")
 key = path + "?" + unquote(query["path"][0]) if "path" in query else path
+if "path" in query and query.get("sha") != [world["commit"]]:
+    key += " now"  # main's newest state, in which there is a later one
+if path.startswith("contents/") and query.get("ref") != [world["commit"]]:
+    sys.exit("gh: HTTP 404")
 if key not in world["answers"]:
     if "path" in query:
         print("[]")
@@ -106,6 +110,10 @@ json.loads(Path(flags["trusted-root"]).read_text())
 bundle = json.loads(Path(flags["bundle"]).read_text())
 if set(bundle) != {{"mediaType", "verificationMaterial", "dsseEnvelope"}}:
     sys.exit(3)
+kept = {{name: bundle["verificationMaterial"].get(name) for name in
+        ("tlogEntries", "timestampVerificationData")}}
+if kept != {{"tlogEntries": [{{"logIndex": "1"}}], "timestampVerificationData": {{"x": 1}}}}:
+    sys.exit(3)  # the real one needs both, to know when it was signed
 der = base64.b64decode(bundle["verificationMaterial"]["certificate"]["rawBytes"])
 envelope = bundle["dsseEnvelope"]
 body, kind = base64.b64decode(envelope["payload"]), envelope["payloadType"].encode()
@@ -173,7 +181,9 @@ def signed(text: bytes, commit: str, by: str = "right", **other: str) -> dict:
              (("der", der), ("text", text), ("sig", run(*sign, given=whole)))}  # fmt: skip
     return {
         "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
-        "verificationMaterial": {"certificate": {"rawBytes": coded["der"]}, "tlogEntries": []},
+        "verificationMaterial": {"certificate": {"rawBytes": coded["der"]},
+                                 "tlogEntries": [{"logIndex": "1"}],
+                                 "timestampVerificationData": {"x": 1}},
         "dsseEnvelope": {"payload": coded["text"], "payloadType": kind.decode(),
                          "signatures": [{"sig": coded["sig"]}]},
     }  # fmt: skip
@@ -272,7 +282,10 @@ class CardTests(unittest.TestCase):
             answers |= {f"contents/{path}": {"sha": "f" * 40}, f"commits?{path}": [{"sha": sha}],
                         f"commits/{sha}/pulls": [its],
                         f"pulls/{number}": its, f"commits/{sha}": tree | {"sha": sha}}  # fmt: skip
-        return {"repo": REPO, "refused": [], "answers": answers}
+            answers[f"commits?{path} now"] = [{"sha": LATER}, {"sha": sha}]
+        answers[f"commits/{LATER}/pulls"] = [self.pull(62, LATER, AGENT)]
+        answers["pulls/62"] = self.pull(62, LATER, AGENT)
+        return {"repo": REPO, "commit": commit, "refused": [], "answers": answers}
 
     # --- the commands ---
 
@@ -338,10 +351,12 @@ class CardTests(unittest.TestCase):
         self.assertTrue(all(json.loads(one)[0] == "api" for one in calls), "card, P1: only reads")
         text = self.checked("P1", "verified", [self.sign(found)])
         self.assertIn(NOT_GOOD, text.splitlines()[0], "card, P1: verified is not good")
+        self.assertIn(f"{HOST}/{REPO} ", text.splitlines()[0], "card, P1: whose main signed it")
         merged = r".*owner-x.*#60.*owner-x.*#61"
         for what, words in {
             "who merged both": rf"1\. if it is for #{ISSUE}, as {CLAIMED}:{merged}",
             "which account did what": r"2\. .*agent-y.*owner-x",
+            "who claims to have written it": rf"3\. {CLAIMED}: .*some-model-5.*session_1a2b",
             "who reviewed": r"4\. agent-y.*who also opened it.*commented",
             "who accepted, and which commit": rf"5\. .*owner-x.*approved.*owner-x.*{HEAD[:7]}",
             "the files": r"merged files are those of the pull request's last commit: yes",
@@ -401,6 +416,14 @@ class CardTests(unittest.TestCase):
         }.items():  # fmt: skip
             with self.subTest(what):
                 self.checked(f"N1, {what}", "invalid", [self.sign(good, **other)])
+        name = f"{HOST}/{REPO}-2"
+        theirs = {one: SIGNER.replace(f"{HOST}/{REPO}", name) for one in ("signer", "caller")}
+        theirs = self.sign(good, repository=name, **theirs)
+        self.checked("N1, another repository's own workflow", "invalid", [theirs])
+        file = self.folder / "statement.jsonl"
+        said = self.tool("check", self.commit, "--checkout", self.checkout, "--statement", file,
+                         "--cosign", self.cosign, "--repo", f"{REPO}-2")  # fmt: skip
+        self.assertEqual(2, said.exit, f"card, N1: nobody chooses whom to trust: {said.text}")
         with self.subTest("somebody else's authority"):
             self.checked("N1, another authority", "invalid", [self.sign(good, by="wrong")])
 
@@ -457,6 +480,13 @@ class CardTests(unittest.TestCase):
         self.world["answers"][path].insert(0, other)
         found = self.collected("N3, one into another branch")
         self.assertEqual(PULL, found["predicate"]["pull_request"]["number"], "card, N3: into main")
+        for one in (self.world["answers"][path][1], self.world["answers"][f"pulls/{PULL}"]):
+            one["merge_commit_sha"] = HEAD
+        found = self.collected("N3, a pull request that did not make this commit")
+        text = self.checked("N3, it lends no approval", "incomplete", [self.sign(found)])
+        self.assertNotIn("owner-x", text, "card, N3: nobody approved this commit")
+        for one in (self.world["answers"][path][1], self.world["answers"][f"pulls/{PULL}"]):
+            one["merge_commit_sha"] = self.commit
         both = [self.world["answers"][path][1], other | {"base": {"ref": "main"}}]
         self.world["answers"][path] = both
         found = self.collected("N3, two into main", exit=6)
@@ -555,7 +585,9 @@ class CardTests(unittest.TestCase):
             self.git("add", file.name)
             self.git("commit", "-q", "-m", "Write over it")
             now = self.git("rev-parse", "HEAD")
-            self.assertIn(now, self.checked("N6, written over", answer, None), "card, N6: in which")
+            said = self.checked("N6, written over", answer, None)
+            self.assertIn(now, said, "card, N6: in which")
+        self.assertRegex(said, rf"(?m)^look at an earlier one: .*{now}", "card, N6: what to do")
         # A merge that keeps only a side which never had the file: git's plain log leaves it out.
         self.git("switch", "-q", "--orphan", "side")
         self.git("commit", "-q", "--allow-empty", "-m", "Aside")
@@ -583,7 +615,7 @@ class CardTests(unittest.TestCase):
             self.assertIn("4711", self.text, "card, N7: the account's number is there")
 
     def test_n8_the_card_starts_a_build_and_nothing_here_signs(self):
-        """A control: it passes today, and goes on passing."""
+        """A control: it passes as soon as the card is there, and goes on passing."""
         card = (ROOT / "work/268/card.md").read_text(encoding="utf-8")
         above, _, below = card.partition("\n## For the engineer\n")
         for line in ("Start: when merged", "Merge: Ryan"):
