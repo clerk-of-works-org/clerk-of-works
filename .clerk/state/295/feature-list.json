@@ -1,5 +1,0 @@
-{
-  "task": "295",
-  "title": "feat: change-size counts source lines by default, so the limit never rewards fewer tests",
-  "features": []
-}
