@@ -1,6 +1,6 @@
 # What a project fills in
 
-The loop's tools can be copied unchanged into another GitHub project. Only the files below change, and only a person changes them. Every command reads the copy on main, so a branch cannot choose its own checks. A setting that is missing or cannot be used stops the loop, and is named.
+The loop's tools can be copied unchanged into another GitHub project. Only the files below change, and only a person changes them. Every command reads the copy on main, so a branch cannot choose its own checks. A setting that is missing or cannot be used stops the loop, and is named. [interface.md](interface.md), for the session that the owner talks to, is copied as it stands.
 
 ## `project.toml`
 
