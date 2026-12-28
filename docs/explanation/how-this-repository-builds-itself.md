@@ -16,7 +16,7 @@ The clerk is built with the clerk, mostly by AI agents, directed by a person who
 
 **One issue per pull request, one fresh session per issue.** Small pull requests are easier to review, and a fresh session stops one task's assumptions leaking into the next.
 
-**Plain-language direction.** The maintainer rarely types a clerk command. Work is driven by short prompts such as "pick up issue 88", "review the latest PR", "rereview" or "is it ready to merge?", and the agents run the commands, as described in [Talk to your agent, not the terminal](how-it-works.md#talk-to-your-agent-not-the-terminal).
+**Plain-language direction.** The maintainer rarely types a clerk command. Work is driven by short prompts such as "pick up issue 88", "review the latest PR", "rereview" or "is it ready to merge?", and the agents run the commands, as described in [Talk to your agent, not the terminal](how-it-works.md#talk-to-your-agent-not-the-terminal). What the session that the maintainer talks to does, and what it never does, is in `tools/loop/interface.md`.
 
 **Review in layers.** Review can come from three places, and you choose how many a change needs: the author's own self-review, a second agent session that reviews without the author's context, and a person. Here every change gets the self-review and a second agent's review, with line-by-line comments, probes that reproduce each problem, and approval only when the probes pass. The maintainer, who is accountable for the code, reviews and merges. The second reviewer has caught things the author's own tests missed: processes left running after a timeout, a block lost on Windows when two hooks overlapped, and an eval that passed without the fix it was meant to guard.
 
