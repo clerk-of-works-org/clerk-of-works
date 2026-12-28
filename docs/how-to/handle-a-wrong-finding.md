@@ -38,6 +38,24 @@ For a file the red line forbids by name, such as a `.netrc` with no real login i
 
 Agents cannot edit `.clerk/config.toml`, so a person makes these changes.
 
+## A template that has a protected name
+
+Names such as `CLAUDE.md`, `.mcp.json` and `azure-pipelines.yml` are protected in every folder, so an agent cannot edit a template, an example or test data with such a name. To allow one file, a person adds its path to `.clerk/config.toml` and merges that to the main branch:
+
+```toml
+[paths]
+protected_allow = ["templates/CLAUDE.md"]
+```
+
+**Know the risk first.** Agents then change that file with no block, and with no notice at commit or in CI. So never list a file that a tool really reads: Claude Code, for example, takes orders from a package's `CLAUDE.md` when it works in that folder. Nor list one that a protected file links to or imports. Clerk cannot always see that.
+
+- **One whole path for each file,** from the top of the project, with letters in the same case. A pattern such as `templates/**` allows nothing, and fails every commit and CI until it is taken out.
+- **Some files can never be allowed:** those at the top of the project, any path that starts with a dot, `docs/CODEOWNERS`, and any place that `paths.protected` names with its folder, such as `.github/workflows/**`. A link or a submodule at an allowed path stays protected too.
+- **Only the list on the main branch of the remote `origin` counts,** so that no agent can allow a file for itself. After the merge, run `git fetch` in each clone. Without a remote of that name the setting does nothing on your machine. CI goes by the branch that the pull request merges into.
+- **If your main branch is not called `main`,** run `git remote set-head origin --auto` once in each clone. Until then Clerk takes `main`, so a branch of that name that an agent pushed would count.
+
+Secrets and all other checks still apply to an allowed file.
+
 ## One wrong blocking finding, just this once
 
 Each blocking finding shows an `id`. A person runs:

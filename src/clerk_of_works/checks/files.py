@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from clerk_of_works.config import Config
+from clerk_of_works.config import CONFIG_PATH, Config, never_let_go
 from clerk_of_works.findings import Finding
 from clerk_of_works.git import FileChange
 from clerk_of_works.paths import matches_any
@@ -19,8 +19,14 @@ def is_forbidden(path: str, config: Config) -> bool:
     )
 
 
-def is_protected(path: str, config: Config) -> bool:
-    return matches_any(path, config.section("paths")["protected"], ignore_case=True)
+def is_protected(path: str, config: Config, plain: bool = True) -> bool:
+    """The one answer for every layer. ``plain`` is false for a link, a submodule or a path
+    outside the project: no line in ``protected_allow`` covers those."""
+    # A pattern's `**` stops at a line break, which a file name may hold.
+    named = path.replace("\n", " ")
+    if not matches_any(named, config.section("paths")["protected"], ignore_case=True):
+        return False
+    return not (plain and config.let_go(path))
 
 
 def forbidden_finding(path: str) -> Finding:
@@ -33,13 +39,20 @@ def forbidden_finding(path: str) -> Finding:
     )
 
 
-def protected_finding(path: str) -> Finding:
+def protected_finding(path: str, config: Config, plain: bool = True) -> Finding:
+    fix = "ask a human to make this change through review"
+    if plain and not never_let_go(path, config.section("paths")["protected"]):
+        fix += (
+            f"; if no tool reads this file, a person can let agents edit it: add"
+            f" {json.dumps(path, ensure_ascii=False)} to protected_allow under [paths] in"
+            f" {CONFIG_PATH.as_posix()}, which counts once it is on the remote's main branch"
+        )
     return Finding(
         rule="protected-paths",
         severity="block",
         message="agents may not edit clerk rules, hooks, CI or AGENTS.md",
         path=path,
-        fix="ask a human to make this change through review",
+        fix=fix,
     )
 
 
