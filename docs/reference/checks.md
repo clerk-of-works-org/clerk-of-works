@@ -27,7 +27,7 @@ Three more rules have no severity setting: `loop-detected` (tuned under `[loops]
 | Check                 | Default | What it catches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `change-size`         | block   | Changes too large to review well. Warns above `change_warn_lines`, blocks above `change_block_lines`. Test files are not counted unless [`change_count`](configuration.md#sections) is `"all"`; the finding always gives source and test lines. Set `"warn"` to never block. Whole deleted files are not counted                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `test-weakening`      | warn    | Net assertions removed while source changed, deleted test files, skipped tests. The count is net, against the branch's base, at commit and in CI alike: see [Test weakening on a branch](#test-weakening-on-a-branch)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `test-weakening`      | warn    | Net assertions removed while source changed, deleted test files, and tests skipped, renamed out of the runner's sight or left out by its settings: see [Tests that are switched off](#tests-that-are-switched-off). The count is net, against the branch's base, at commit and in CI alike: see [Test weakening on a branch](#test-weakening-on-a-branch)                                                                                                                                                                                                                                                                                                                                                              |
 | `todo-without-ticket` | warn    | A TODO, FIXME, XXX or HACK marker inside a comment without a ticket reference (`ticket_pattern`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `debug-statements`    | warn    | `print(`, `console.log(`, `debugger`, `breakpoint()` and similar in non-test source, except `paths.debug_allow`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `binary-text`         | warn    | A text file with a NUL byte in its first 8000 bytes (a stray one in source, or UTF-16 that is mostly ASCII), which git and code review show as a binary file with no lines. The clerk reads it as text, so the other checks still see its lines, and reports it. A file counts as text when under 1% of its characters, NUL bytes aside, are undecodable or control characters, so images, compressed archives and compiled files stay quiet. A data file that is mostly text is read and reported too, and so is an uncompressed archive of text files (a `.tar`)                                                                                                                                                     |
@@ -107,6 +107,46 @@ What a count cannot see:
 - **A swap**: an assertion removed from a test on the base is paid for by any assertion the branch added anywhere, including a test header such as `def test_`.
 
 Only running the tests against changed code can catch these: see `clerk mutate`.
+
+### Tests that are switched off
+
+`test-weakening` also reports a test that no longer runs, though no assertion was touched. **This is a short list, not every way to switch a test off.** It is a warning by default, so CI still passes. To stop such a change, set `test-weakening = "block"` under `[checks]` in `.clerk/config.toml`.
+
+**A test file renamed out of its runner's sight.** The runners it knows are pytest, unittest, Jest, Vitest and Go. It says nothing about any other runner.
+
+- **Python:** a name that neither pytest nor unittest finds, or a folder that starts with a dot. If the root's pytest settings give `python_files`, `testpaths`, `norecursedirs` or `--ignore`, those count.
+- **Jest and Vitest,** if the root `package.json` names one: a name that ends in none of `test`, `spec` and `cy`, outside `__tests__` and `test` folders. Nothing is said if a root config names `testMatch`, `testRegex` or `include`.
+- **Go:** a name that does not end in `_test.go`, or a folder that Go passes over.
+- **Quiet:** a file that only the branch had, one with no test in it, and one in a folder with settings of its own, such as a package in a monorepo.
+
+A pattern that stands only in a command, such as `unittest -p "check_*.py"`, is not known. A rename to such a name is reported, though the test still runs.
+
+**Settings in the root folder that leave tests out.**
+
+- **pytest:** a change to `testpaths`, `python_files`, `norecursedirs` or `--ignore` that leaves out a file with a test in it, and each new `-k`, `-m` or `--deselect` in `addopts`. A loosened filter is reported as well.
+- **Jest:** a new entry in `testPathIgnorePatterns` that matches a test file, in `package.json` or `jest.config.*`. A pattern that repeats a group, such as `(a|b)*`, is not judged, as it could take too long.
+
+**A skip with no condition,** on an added line of a test file. A reason in words alone does not make it quiet.
+
+- **Python:** `@pytest.mark.skip`, `@pytest.mark.xfail`, `@unittest.skip`, `skipif(True)`, the same marks in `pytestmark`, and `pytest.skip`, `self.skipTest` or `raise SkipTest` in a module, a test or its set-up.
+- **JavaScript and TypeScript:** `it`, `test` or `describe` with `.skip` and a name, or with `.skip.each`; a bare `test.skip()`; `xit`, `xtest` and `xdescribe`.
+- **Go:** `t.Skip`, `t.Skipf` and `t.SkipNow` in a test. **Rust:** `#[ignore]`. **Java and Kotlin:** `@Disabled` and `@Ignore`.
+- **Quiet in Python and Go:** a skip in an `if`, `try`, `switch` or `select`, after a guard that returns or goes on to the next round of a loop, or in a helper function. So is a mark with a condition, such as `skipif(sys.platform == "win32")`.
+- **Quiet in JavaScript and TypeScript:** a skip in an `if` block, or after `if (…)`, `&&`, `?` or `:`, and Playwright's `test.skip(browserName === "webkit", …)`. A bare `test.skip()` in a `catch`, a helper function or after `||` is reported.
+
+**What it does not see.** Each of these has a known-gap case in `evals/cases/`:
+
+- a skip behind a condition that always holds, or called by an imported name
+- `unittest.expectedFailure`
+- a new `.only`, which switches off every other test in the file
+- a skip in any other language, such as Ruby, PHP, C# or Swift, and `#[ignore]` on a Rust test beside its source
+- Vitest's settings, Jest's `testMatch` and `testRegex`, and pytest's `python_functions` and `python_classes`
+- `collect_ignore` in a `conftest.py`, and settings below the root folder
+- a changed test command, in CI or in a script
+- an assertion inside a block comment (one on a line that is only a comment does not count)
+- code that knows it is being tested, such as `if "pytest" in sys.modules`
+
+Nor does it see `--collect-only`, `--ignore-glob`, `-o` or `-c` in `addopts`, Go build tags, `b.Skip` and `f.Skip`, `test.skip(name, …)` with the name in a variable, or `unittest.skip(…)(f)` without its `@`.
 
 ## Security and supply chain
 

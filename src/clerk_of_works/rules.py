@@ -108,9 +108,11 @@ RULES: dict[str, dict[str, str]] = {
         "count test files too.",
     },
     "test-weakening": {
-        "what": "Assertions removed while source code changed, a test file deleted, or a test "
-        "skipped. The count is net, against the branch's base, at commit and in CI alike: "
-        "the tests are left with fewer assertions than the base has.",
+        "what": "Assertions removed while source code changed, a test file deleted, or tests "
+        "switched off: skipped with no condition, renamed so that the runner no longer finds "
+        "them, or left out by its settings. The count is net, against the branch's base, at "
+        "commit and in CI alike: the tests are left with fewer assertions than the base has. "
+        "Not every way to switch a test off is seen: docs/reference/checks.md lists them.",
         "why": "AI agents sometimes make tests pass by weakening them. That gives false "
         "confidence.",
         "fix": "Keep the test and fix the code. Change a test only when the requirement "
