@@ -445,7 +445,7 @@ class Card452(Tools):
                 self.assertIn(f"<{place}>", text, f"Done 2: {name}")
         text = (ROOT / "tools/loop/launchers.md").read_text(encoding="utf-8")
         texts = re.findall(r"(?ms)^```text\n(.*?)^```$", text)
-        self.assertEqual(2, len(texts), "Done 2: the texts to copy")
+        self.assertEqual(3, len(texts), "Done 2: the texts to copy")
         for text in texts:
             asks = text.find(f"python3 -m {MODULE} --checkout")
             starts = text.find("python3 -m tools.loop.start")

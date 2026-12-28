@@ -15,7 +15,6 @@ from pathlib import Path
 from tests import test_card_368 as cards
 from tests import test_card_418 as plans
 
-until_built = unittest.expectedFailure  # every mark comes off when it is built
 ROOT = Path(__file__).resolve().parents[1]
 ORDER, START_FILE = "tools/loop/order.toml", "tools/loop/start.toml"
 MAIN_ISSUE, SECOND, THIRD = plans.ISSUE, 501, 502
@@ -126,7 +125,6 @@ class CardTests(unittest.TestCase):
     def passes(self, line: str, issue: int, words: str, text: str) -> None:
         self.assertRegex(text, rf"(?m)^- #{issue}: .*{words}", f"card, {line}: passed over, said")
 
-    @until_built
     def test_n1_only_his_order_counts_and_a_broken_one_is_never_an_empty_one(self):
         world = World(f"order = [{THIRD}, {SECOND}]\n")
         issue = world.data["issues"][str(SECOND)]
@@ -147,7 +145,6 @@ class CardTests(unittest.TestCase):
         self.assertTrue(said.lines[0].startswith(COULD_NOT), f"card, {line}: {said.text[-900:]}")
         self.assertEqual([], said.posted, f"card, {line}: nothing is posted")
 
-    @until_built
     def test_n2_every_issue_passed_over_is_named_with_its_reason(self):
         world = World(f"order = [{MAIN_ISSUE}, 503, 504, 505, {SECOND}, {THIRD}]\n"
                       f"[after]\n504 = [{THIRD}]\n")  # fmt: skip
@@ -173,7 +170,6 @@ class CardTests(unittest.TestCase):
         gone["state_reason"] = "completed"
         self.offers("N2, the other is finished", 504, world)
 
-    @until_built
     def test_n3_no_second_request_or_plan_for_what_is_under_way(self):
         only = f"order = [{MAIN_ISSUE}]\n"
         self.next("N3, merged ten minutes ago, no session yet", NOTHING, World(only))
@@ -207,7 +203,6 @@ class CardTests(unittest.TestCase):
         text = self.offers("N3, the double is not refreshed: it would end the plan", SECOND, world)
         self.assertIn("/pull/602", text, "card, N3: the double is named")
 
-    @until_built
     def test_n4_a_stopped_plan_comes_first_and_what_he_closed_does_not_come_back(self):
         order = f"order = [{SECOND}, {MAIN_ISSUE}]\n"
         world = World(order)
@@ -254,7 +249,6 @@ class CardTests(unittest.TestCase):
         world.comment(cards.AGENT, "LOOP STOPPED: enough", world.at(90))
         self.offers("N4, an end from before this plan began", MAIN_ISSUE, world)
 
-    @until_built
     def test_n5_it_pauses_when_enough_waits_for_him_and_goes_on_by_itself(self):
         world = World()
         first = world.opened(601, SECOND, card=True)
@@ -299,7 +293,6 @@ class CardTests(unittest.TestCase):
         world.switch["state"] = "closed"
         self.next("N5, starts are switched off", NOTHING, world)
 
-    @until_built
     def test_n6_an_open_request_that_cannot_be_merged_as_it_is_gets_refreshed(self):
         world = World()
         one = world.opened(601, SECOND)
@@ -314,7 +307,6 @@ class CardTests(unittest.TestCase):
         text = self.offers("N6, one that cannot be refreshed blocks nothing", THIRD, world)
         self.assertIn("/pull/601", text, "card, N6: it is named")
 
-    @until_built
     def test_n7_taking_an_issue_out_withdraws_it_and_he_is_told(self):
         world = World(f"order = [{SECOND}]\n", minutes=40)
         self.refused("N7, merged, then taken out", (OUTSIDE,), self.start(world))
@@ -327,7 +319,6 @@ class CardTests(unittest.TestCase):
         text = self.offers("N7, a request outside the order takes no place", SECOND, world)
         self.assertIn("/pull/601", text, "card, N7: it is named")
 
-    @until_built
     def test_n8_no_limit_holds_back_what_he_merged(self):
         world = World()
         for number, issue in ((601, 777), (602, 778)):
@@ -348,7 +339,6 @@ class CardTests(unittest.TestCase):
 
 
 class FileTests(unittest.TestCase):
-    @until_built
     def test_the_files_hold_the_order_the_limits_and_the_text_to_copy(self):
         card = (ROOT / "work/369/card.md").read_text(encoding="utf-8")
         first = re.search(r"(?m)^order = \[[0-9, ]*\]$", card)

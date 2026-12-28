@@ -133,6 +133,7 @@
 !/tools/loop/reviewer.md
 !/tools/loop/gates.toml
 !/tools/loop/launchers.md
+!/tools/loop/order.toml
 !/tools/loop/planner.md
 !/tools/loop/project.toml
 !/tools/loop/roles.toml

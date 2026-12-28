@@ -11,6 +11,8 @@ import unicodedata
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from pathlib import Path
+from typing import NamedTuple
+from urllib.parse import quote
 
 from tools.loop import story, wait
 from tools.loop.ask import SETTINGS, Desk, when
@@ -19,6 +21,7 @@ from tools.loop_guard import roles, rules
 
 WEEK = timedelta(days=7)
 FULL = "as many loops run as you allow"
+ORDER, OUTSIDE = "tools/loop/order.toml", "not in the order"
 HIDDEN_KINDS = ("Cc", "Cf", "Co", "Cs", "Cn", "Zl", "Zp")
 JOINER, EMOJI_STYLE = "\u200d", "\ufe0f"
 # Signs of other kinds that show as nothing.
@@ -87,6 +90,9 @@ def request(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
         return "no request:", f"issue #{number} is not open"
     if not (issue["body"] or "").strip():
         return "no request:", f"issue #{number} has no text"
+    kept = order(desk)
+    if kept and number not in kept.issues:
+        return "no request:", f"issue #{number} is {OUTSIDE} ({ORDER} on main), so none would start"
     path = rules.request_path(number)
     held = desk.records.one(f"{path} on main", f"contents/{path}?ref=main", may_be_absent=True)
     text = text_of(issue, 1 + (count_in(desk.text(path, "main")[1]) if held else 0))
@@ -133,7 +139,7 @@ def newest_merged(
     merged into main since then. One that cannot be read is put in `failed`, or raises."""
     found: dict[int, dict[type[Card], int]] = {}
     merged = [one for one in pulls if one["merged_at"] and one["base"]["ref"] == "main"]
-    for pull in sorted(merged, key=_order):
+    for pull in sorted(merged, key=merge_order):
         if story.moment(pull["merged_at"]) < since:
             continue
         number = pull["number"]
@@ -152,7 +158,7 @@ def newest_merged(
     return found
 
 
-def _order(pull: dict) -> tuple[datetime, int]:
+def merge_order(pull: dict) -> tuple[datetime, int]:
     return story.moment(pull["merged_at"]), pull["number"]
 
 
@@ -240,6 +246,9 @@ class Request(Card):
         found = [] if self.desk.switch()[0] else ["switched off"]
         if not self.pull["merged"]:
             return found
+        kept = order(self.desk)  # read for either role: nothing starts on a broken one
+        if kept and self.issue not in kept.issues and not self.records_here:
+            found.append(OUTSIDE)
         self.story.find_issue()
         if self.text != text_of(self.story.issue, count_in(self.text)):
             found.append("not the issue's text now")
@@ -281,8 +290,8 @@ class Request(Card):
     def _goes_first(self, number: int, issue: int) -> bool:
         """Whether another request, merged before this one, may start at any moment."""
         other = Request(self.desk, number, issue)
-        merged, minutes = _order(other.pull), timedelta(minutes=self.desk.settings()[1])
-        if merged > _order(self.pull) or datetime.now(UTC) - merged[0] > minutes:
+        merged, minutes = merge_order(other.pull), timedelta(minutes=self.desk.settings()[1])
+        if merged > merge_order(self.pull) or datetime.now(UTC) - merged[0] > minutes:
             return False
         return not (other.records_here or other.reasons() or other.reasons_to_wait())
 
@@ -294,9 +303,43 @@ class Request(Card):
         )
 
 
-def limit(desk: Desk) -> int:
-    """How many loops may run at once, from main's settings."""
-    most = tomllib.loads(desk.text(SETTINGS, "main")[1]).get("loops")
+def limit(desk: Desk, key: str = "loops") -> int:
+    """One of the limits in main's settings, such as how many loops may run at once."""
+    most = tomllib.loads(desk.text(SETTINGS, "main")[1]).get(key)
     if type(most) is not int or most < 1:
-        raise desk.records.fail(SETTINGS, "loops must be a whole number, 1 or more")
+        raise desk.records.fail(SETTINGS, f"{key} must be a whole number, 1 or more")
     return most
+
+
+# --- the order of work ----------------------------------------------------------------------------
+
+
+class Order(NamedTuple):
+    issues: list[int]
+    after: dict[int, list[int]]  # which others have to be finished before this one is offered
+
+
+def order(desk: Desk) -> Order | None:
+    """Main's order of work now, or None if main never had one. A broken one raises, and so does
+    one that was taken away: neither may look like an empty order, or like none."""
+    path = f"commits?sha=main&path={quote(ORDER)}&per_page=1"
+    if not desk.records.page(f"the history of {ORDER}", path):
+        return None
+    text = desk.text(ORDER, "main")[1]
+    try:
+        held = tomllib.loads(text)
+    except ValueError:
+        raise desk.records.fail(ORDER, "it is not a TOML file") from None
+    issues, after = held.pop("order", None), held.pop("after", {})
+    whole = not held and _are_issues(issues) and isinstance(after, dict)
+    if not whole or not all(map(_are_issues, after.values())):
+        raise desk.records.fail(ORDER, "it needs `order`, a list of issue numbers, each once, and "
+                                "may have the table `[after]` of such lists")  # fmt: skip
+    if strange := after.keys() - set(map(str, issues)):
+        raise desk.records.fail(ORDER, f"{len(strange)} in `[after]` not in `order`")
+    return Order(issues, {int(issue): others for issue, others in after.items()})
+
+
+def _are_issues(found: object) -> bool:
+    numbers = isinstance(found, list) and all(type(one) is int and one > 0 for one in found)
+    return numbers and len(set(found)) == len(found)
