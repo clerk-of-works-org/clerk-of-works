@@ -128,7 +128,15 @@ class PackSetupTests(unittest.TestCase):
             self.assertTrue(any("packs = [" in h for h in hints))
             agents_md = (repo.root / "AGENTS.md").read_text()
             self.assertEqual(agents_md.count("uk-public-sector"), 1)
-            self.assertLess(agents_md.index("uk-public-sector"), agents_md.index(setup.END))
+            self.assertNotIn(setup.END, agents_md)
+            self.assertIn("uk-public-sector", agents_md.splitlines()[-1])
+
+    def test_rules_added_below_an_open_code_sample_are_named(self):
+        with TempRepo() as repo:
+            repo.write("AGENTS.md", "# Ours\n\n```\nmake\n")
+            note = setup.plan(repo.root, [], None, False)[0].note
+            self.assertIn("clerk section added at the end; what follows is not in it", note)
+            self.assertEqual(note.count("\n    - "), 5)
 
     def test_uninstall_removes_pack_skills(self):
         with TempRepo() as repo:
