@@ -111,7 +111,7 @@ def _npm_lock(text: str) -> Iterator[Listed]:
         resolved = package.get("resolved") or ""
         if not (inside or place.startswith("node_modules/")):
             continue  # the project itself, or a folder of its workspace
-        elsewhere = package.get("link") or resolved.lower().startswith(("git", "file:"))
+        elsewhere = package.get("link") or re.match(r"git|file:", resolved, re.I)
         host = None if elsewhere else _other_host(resolved) if resolved else ""
         yield Listed("npm", package.get("name") or name, host=host)
 
