@@ -448,8 +448,10 @@ def _agents_md(root: Path) -> Action:
     if "\0" in current:
         note = "it looks like UTF-16, so clerk's rules are NOT in it"
         return Action("AGENTS.md", "skip", f"{note}: save it as UTF-8, then run `clerk init` again")
-    note = "your content kept; clerk section added at the end"
-    return Action("AGENTS.md", "append", note, _with_added(current, AGENTS_SECTION), exact=True)
+    added = _with_added(current, AGENTS_SECTION)
+    missing = _missing_rules(_items(added))  # below a code sample that never ends
+    note = f"your content kept; clerk section added at the end{missing}"
+    return Action("AGENTS.md", "append", note, added, exact=True)
 
 
 def _claude(root: Path) -> list[Action]:
