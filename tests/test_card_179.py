@@ -15,8 +15,6 @@ from pathlib import Path
 
 from tests.helpers import FAKE_AWS_KEY, TempRepo
 
-until_built = unittest.expectedFailure
-
 HERE = Path(__file__).parent.parent
 CONFIG = ".clerk/config.toml"
 REMOTE = "refs/remotes/origin/main"
@@ -131,7 +129,6 @@ class Project(unittest.TestCase):
 
 
 class CardTests(Project):
-    @until_built
     def test_o1_a_line_on_main_lets_agents_edit_that_file_at_every_layer(self):
         """O1 and N3: with the line, all layers let go the same files, and no other."""
         self.on_main(allow(TEMPLATE, SERVER, PIPELINE))
@@ -140,7 +137,6 @@ class CardTests(Project):
         self.assert_all_say(paths, {*beside, *GOVERNS}, "O1, N3")
         self.assertIn("secrets", self.edit(TEMPLATE, f"key = '{FAKE_AWS_KEY}'\n"), "O1: secrets")
 
-    @until_built
     def test_o2_a_block_says_how_a_person_can_allow_the_file(self):
         for path in (TEMPLATE, SERVER, PIPELINE):
             with self.subTest(path):
@@ -158,7 +154,6 @@ class CardTests(Project):
         paths = (TEMPLATE, SERVER, PIPELINE, "CLAUDE.md", ".mcp.json", *GOVERNS)
         self.assert_all_say((*paths, PLAIN), set(paths), "N5")
 
-    @until_built
     def test_n1_an_agent_cannot_allow_a_file_for_itself(self):
         """Each way starts from a line on main for SERVER, and tries to add one for TEMPLATE."""
         wide = allow(SERVER, TEMPLATE)
@@ -205,7 +200,6 @@ class CardTests(Project):
                 self.git("add", "-f", TEMPLATE)
                 self.assertIn(TEMPLATE, self.named("--staged"), f"N1: {way}: the commit hook")
 
-    @until_built
     def test_n1_with_no_remote_no_line_counts(self):
         """The control is the same project once the remote's main is known."""
         self.commit(CONFIG, allow(TEMPLATE))
@@ -217,7 +211,6 @@ class CardTests(Project):
         self.git("update-ref", REMOTE, "main")
         self.assertEqual(self.edit(TEMPLATE), "", "N1: the remote's main holds the line")
 
-    @until_built
     def test_n4_the_main_branch_may_have_another_name(self):
         """By `origin/HEAD`, or by the `[team] base` that main's own copy sets."""
         develop = '[team]\nbase = "develop"\n'
@@ -241,7 +234,6 @@ class CardTests(Project):
         said = self.edit(TEMPLATE)
         self.assertIn("protected-paths", said, "N1: main counts where origin/HEAD leads nowhere")
 
-    @until_built
     def test_n2_a_line_covers_one_plain_file_in_the_project(self):
         """Not a git hook, a link, a file outside, or one that main also lists as reported."""
         hook, linked, odd = "githooks/pre-commit", "far/CLAUDE.md", "a b/CLAUDE.md"
@@ -271,7 +263,6 @@ class CardTests(Project):
         self.assertIn(TEMPLATE, named, "N2: a link is not named at commit")
         self.assertTrue([p for p in named if p.startswith("a\n")], "N3: the commit hook")
 
-    @until_built
     def test_n2_a_line_that_is_too_wide_allows_nothing_and_clerk_says_so(self):
         held = {
             "**": "CLAUDE.md",
@@ -318,14 +309,12 @@ class CardTests(Project):
         self.assertEqual(done.returncode, 0, "N2: CI fails a good line")
         self.assertIn(TEMPLATE, done.stdout, "N2: CI does not show the new line to a reviewer")
 
-    @until_built
     def test_n4_a_branch_is_judged_by_the_line_on_its_base(self):
         """The branch takes main's line out and puts its own in."""
         self.on_main(allow(SERVER))
         self.commit(CONFIG, allow(TEMPLATE))
         self.assert_all_say((SERVER, TEMPLATE), {TEMPLATE}, "N4")
 
-    @until_built
     def test_d1_the_docs_say_how_and_what_the_risk_is(self):
         """That the words are there, and not that they are good."""
         for page in ("reference/configuration.md", "how-to/handle-a-wrong-finding.md"):
