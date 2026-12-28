@@ -1169,6 +1169,20 @@ class NextTests(offers.CardTests):
         world.shut(601, 360, OWNER)
         self.offers("its card, by its brief, closed first", 501, world)
 
+    def test_an_older_plans_card_that_is_closed_ends_no_newer_plan(self):
+        for has_records in (True, False):
+            with self.subTest(has_records=has_records):
+                world = offers.World("order = [360, 501]\n")
+                if has_records:
+                    world.runs()
+                old = world.shut(601, 360, card.AGENT, card=True)
+                old["created_at"] = world.at(-900)
+                double = world.opened(602, 360)
+                world.data["behind"] = [double["head"]["sha"]]
+                text = self.offers("the newer plan runs", 501, world)
+                self.assertRegex(text, "(?m)^- .*/pull/602 is not needed: ")
+                self.next("its double goes", offers.CLOSE, world, "--mine", "602")
+
     def test_what_is_in_work(self):
         world = offers.World()
         world.opened(601, 501, card=True)

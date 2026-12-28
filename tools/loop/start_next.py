@@ -296,8 +296,9 @@ class Backlog:
         if not request:
             return None
         merged, comments = moment(request["merged_at"]), self.desk.comments(issue)
+        # A card from before the merge is an older plan's, unless a record's pull request is it.
         shut = [pull for pull in self.cards[issue]
-                if pull["state"] != "open" and moment(pull["closed_at"]) > merged]  # fmt: skip
+                if pull["state"] != "open" and moment(pull["created_at"]) > merged]  # fmt: skip
         if records:
             if not shut and not any(
                 is_over(self.desk, one, comments, self.pulls) for one in records
