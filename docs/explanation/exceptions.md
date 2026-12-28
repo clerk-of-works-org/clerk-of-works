@@ -51,4 +51,4 @@ An agent's file tools are refused the marker comment as well, and `clerk check` 
 
 ## Why other rules can be switched off
 
-A project can set any other rule to `"warn"` or `"off"` because teams differ, and a rule that is wrong for a project teaches people to ignore the clerk. The red lines (secrets, forbidden files, protected paths and hook bypasses) are different: a leaked credential cannot be un-leaked, only rotated, and the other three would let the checks themselves be switched off. So no setting, prompt or commit message switches them off.
+A project can set any other rule to `"warn"` or `"off"` because teams differ, and a rule that is wrong for a project teaches people to ignore the clerk. The red lines (secrets, forbidden files, protected paths and hook bypasses) are different: a leaked credential cannot be un-leaked, only rotated, and the other three would let the checks themselves be switched off. So no setting, prompt or commit message switches them off. A setting can only make an exception for a file that a person names.

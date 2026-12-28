@@ -403,12 +403,19 @@ def _is_hook(key: str, folders: list[str]) -> bool:
     return key.rpartition("/")[0] in (*folders, ".husky")
 
 
-def _let_go(key: str, old: str, new: str, config: Config) -> bool:
+def _let_go(key: str, old: str, new: str, folders: list[str], config: Config) -> bool:
     """Whether main lets agents edit this file. Not a link or a folder, before or now, nor a
-    file that a linked folder leads to: each can be the copy that governs."""
+    file that a linked folder leads to: each can be the copy that governs. Nor a git hook."""
     root = config.root
-    plain = all(not there or there.startswith("file:") for there in (old, new))
-    return plain and (root / key).resolve() == root.resolve() / key and config.let_go(key)
+    if not all(not there or there.startswith("file:") for there in (old, new)):
+        return False
+    # Not ``resolve``: before Python 3.13 it raises on a link that leads back to itself.
+    if os.path.realpath(root / key) != os.path.join(os.path.realpath(root), *key.split("/")):
+        return False
+    if _is_hook(key, folders) or not config.let_go(key):
+        return False
+    # Another worktree is looked at without its hooks, so its folders are asked for here.
+    return bool(folders) or not _is_hook(key, [_name(root, p) for p in _git_answers(root, True)[1]])
 
 
 def _differences(first: Look, now: Look, state: SessionState) -> dict[str, str]:
@@ -432,7 +439,7 @@ def _differences(first: Look, now: Look, state: SessionState) -> dict[str, str]:
             continue
         settled = [_CANNOT + key]
         same = old == new or {old, new} <= {"", _FOLDER}
-        if same or (not _is_hook(key, now.folders) and _let_go(key, old, new, config)):
+        if same or _let_go(key, old, new, now.folders, config):
             settled.append(key)
         else:
             found[key] = new

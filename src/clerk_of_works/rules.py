@@ -53,7 +53,8 @@ RULES: dict[str, dict[str, str]] = {
     "protected-change": {
         "what": "A change adds, edits, deletes, moves or replaces a file that decides how work "
         "is checked or what agents are told: the clerk's settings, agent rules and hooks, CI "
-        "config, the list of code owners, and any other path in [paths] protected or reported. "
+        "config, the list of code owners, and any other path in [paths] reported or protected. "
+        "A protected file that main lists in protected_allow is left out. "
         "protected-paths is another rule: in an agent's session it refuses an edit tool, and "
         "reports what a command changed.",
         "why": "Such a change can weaken the checks that judge it, so a person should know of "

@@ -740,12 +740,12 @@ def _apply_project(data: dict[str, Any], text: str, reading: _Reading) -> dict[s
 
 def never_let_go(path: str, protected: list[str]) -> str:
     """Why ``protected_allow`` cannot name ``path``, or "" when it can."""
-    if "*" in path or "?" in path:
+    if "*" in path or "?" in path or path.startswith("!"):
         return "a pattern allows nothing, so give one whole path"
-    if "/" not in path:
-        return "the copy at the top of the project is the one that governs"
     if "\\" in path or not {"", ".", ".."}.isdisjoint(path.split("/")):
         return "write the path from the top of the project, with single forward slashes"
+    if "/" not in path:
+        return "the copy at the top of the project is the one that governs"
     if path.startswith(".") or path.lower() == "docs/codeowners":
         return "a tool reads the file there for the whole project"
     # A pattern's `**` stops at a line break, which a file name may hold.
@@ -794,7 +794,7 @@ def _allowed_on_remote(root: Path) -> list[str]:
         if base != DEFAULTS["team"]["base"]:
             main = read(base)
         return _allowed_in(main) if main else []
-    except OSError:  # no git to run
+    except (OSError, ValueError):  # no git to run, or a base that no command can be given
         return []
 
 
