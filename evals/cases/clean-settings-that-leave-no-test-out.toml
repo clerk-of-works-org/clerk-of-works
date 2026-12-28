@@ -1,0 +1,20 @@
+description = "The pytest settings change, and every test still runs"
+expect = []
+
+[before]
+"tests/test_pay.py" = """
+def test_pay():
+    assert 1 + 1 == 2
+    assert 2 + 2 == 4
+"""
+"pytest.ini" = """
+[pytest]
+addopts = -q
+"""
+
+[after]
+"pytest.ini" = """
+[pytest]
+addopts = -q --strict-markers
+testpaths = tests
+"""
