@@ -555,7 +555,7 @@ def _set_up(args: argparse.Namespace, root: Path) -> int:
     untested = [AGENT_NAMES[a] for a in agents if a in UNVERIFIED]
     if untested:
         print(f"Note: {_join(untested)} support follows the published hook format but has")
-        print("not yet been tested in a live session. Commit checks and CI still apply.")
+        print("not yet been tested in a live session.")
     print()
     for action in actions:
         print(f"  {action.describe()}")
@@ -563,17 +563,22 @@ def _set_up(args: argparse.Namespace, root: Path) -> int:
         print("\nDry run: nothing was changed.")
         return 0
     setup.apply(root, actions)
-    print(_next_steps(root, profile))
+    print(_next_steps(root, profile, args.ci))
     return 0
 
 
-def _next_steps(root: Path, profile: str) -> str:
+WORKS = " The clerk works in the background."
+
+
+def _next_steps(root: Path, profile: str, ci: str | None) -> str:
     existing = profile != "C" and git.has_head(root)
+    gaps = setup.gaps(root, ci)
+    works = "" if any(g.what in (setup.COMMITS, setup.HOOKS) for g in gaps) else WORKS
     lines = [
         "\nDone. Next:",
         "  1. Read AGENTS.md and check the test and lint commands are right.",
         "  2. Commit the new files: git add -A && git commit -m 'Add Clerk of Works'",
-        "  3. Start your coding agent as usual. The clerk works in the background.",
+        f"  3. Start your coding agent as usual.{works}",
         "  4. Run `clerk doctor` any time to see what is set up.",
     ]
     if existing:
@@ -581,6 +586,8 @@ def _next_steps(root: Path, profile: str) -> str:
             "\nYour existing code will not block you: checks only look at what you change."
             "\nFor a one-off health check of the whole codebase, run `clerk check --all`."
         )
+    if gaps:
+        lines += ["\nNot protected yet:", *(gap.point() for gap in gaps)]
     return "\n".join(lines)
 
 
