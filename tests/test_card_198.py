@@ -137,11 +137,15 @@ LISTS = {
         packages__app={"version": "1.0.0"},
         node_modules__app={"resolved": "packages/app", "link": True},
         node_modules__fork={"resolved": "git+ssh://git@example.com/fork.git#1"},
-        node_modules__real={"resolved": NPM},
-        node_modules__real__node_modules__invented={"resolved": NPM},
+        node_modules__real={"version": "1.0.0"},
+        node_modules__real__node_modules__alias={"name": "invented", "resolved": NPM},
     ),
     "package.json": '{"dependencies": {"real": "1.0.0", "fork": "file:../fork", '
     '"alias": "npm:invented@1.0.0"}}\n',
+    "pyproject.toml": "[project]\nname = 'app'\ndependencies = ['real>=1', 'invented>=2']\n",
+    "Cargo.toml": '[dependencies.real]\nversion = "1"\n\n[dependencies.invented]\nversion = "1"\n',
+    "dev-requirements.txt": "real==1\ninvented==1\n",
+    "requirements/dev.txt": "real==1\ninvented==1\n",
 }
 
 
@@ -166,6 +170,7 @@ class CardTests(unittest.TestCase):
         base: dict[str, str] | None = None,
         *,
         ci: bool = True,
+        named: bool = True,
         command: str = "deps",
         shell: tuple[list[str], str, dict[str, str]] | None = None,
     ) -> tuple[int, str]:
@@ -183,7 +188,8 @@ class CardTests(unittest.TestCase):
             for path, text in branch.items():
                 repo.stage(path, text)
             repo.git("commit", "-q", "-m", "change")
-            args = [sys.executable, "-m", "clerk_of_works", command, "--base", "main"]
+            args = [sys.executable, "-m", "clerk_of_works", command]
+            args += ["--base", "main"] if named else []
             if shell:
                 repo.git("remote", "add", "origin", str(repo.root))
                 repo.git("fetch", "-q", "origin", "main")
@@ -225,8 +231,9 @@ class CardTests(unittest.TestCase):
             with self.subTest(path):
                 self._left_out(self._clerk({path: "real\n"}), 0, "N1", path, "[notice]")
         with self.subTest("from git"):
-            git = {REQS: "real==1\ngit+https://example.com/fork\n"}
-            self._left_out(self._clerk(git), 0, "N1", "[notice]", "1 added packages found")
+            for spec in ("git+https://example.com/fork", "fork @ git+https://example.com/fork"):
+                result = self._clerk({REQS: f"real==1\n{spec}\n"})
+                self._left_out(result, 0, "N1", "[notice]", "1 added packages found")
         for path in ("uv.lock", "package-lock.json"):
             with self.subTest(path, state="cannot be read"):
                 self._left_out(self._clerk({path: "<<<<<<< HEAD\n"}), 1, "N1", path)
@@ -241,6 +248,7 @@ class CardTests(unittest.TestCase):
                 line = next(n for n, x in enumerate(text.splitlines(), 1) if "invented" in x)
                 self.assertIn(f"{path}:{line} [block] dependency-missing: `invented`", finding)
                 self.assertIn("| fix: ", finding)
+                self.assertNotIn(ALL, said)
                 self.assertEqual(code, 1, said)
                 self.assertIn("real", asked)
                 for other in ("app", "fork", "alias"):
@@ -262,6 +270,9 @@ class CardTests(unittest.TestCase):
             source = 'source = { registry = "https://pkgs.example.com/simple" }\n'
             result = self._clerk({"uv.lock": _toml_lock(("acme", source))}, "[checks]\n")
             self._left_out(result, 1, "N2", "acme", "pkgs.example.com", "pypi_url")
+        with self.subTest("main's config cannot be used"):
+            result = self._clerk({REQS: "acme==1\n"}, "[deps]\npypi_url = 7\n")
+            self._left_out(result, 1, "N2", "[deps]")
         with self.subTest("a login in the address"):
             word = "hunter" + "2"
             config = self._config(self.own.url.replace("//", f"//me:{word}@"))
@@ -275,6 +286,8 @@ class CardTests(unittest.TestCase):
         code, said = self._clerk({REQS: "invented==1\n", CONFIG: off})
         self.assertEqual(code, 1, f"N3\n{said}")
         self.assertIn("[block] dependency-missing", said, "N3")
+        code, said = self._clerk({REQS: "invented==1\n", CONFIG: off}, named=False)
+        self.assertEqual(code, 1, f"N3, with no --base\n{said}")
         code, said = self._clerk({REQS: "invented==1\n"}, off)
         self.assertEqual((code, self.own.asked), (0, []), said)
         self.assertIn("no package was looked up", said, "N1")
