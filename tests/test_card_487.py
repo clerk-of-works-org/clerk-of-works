@@ -65,6 +65,14 @@ if not mark.exists():
     mark.write_text("ran")
     time.sleep(max(0, soon + 0.05 - time.time()))
 """
+# A build step that copies the code and gives each file the same time, as some do so that two builds
+# are alike. The time of the file that was changed then never reaches Python.
+COPIED = """\
+import os, pathlib, shutil
+shutil.copytree("src", "build", dirs_exist_ok=True)
+for file in pathlib.Path("build").rglob("*.py"):
+    os.utime(file, (10**9, 10**9))
+"""
 
 
 @earlier.posix_only
@@ -89,10 +97,12 @@ class Card487(earlier.Tools):
         self.save(folder, files)
         return folder
 
-    def runner(self, first: str = "", quick: bool = False) -> str:
+    def runner(self, first: str = "", quick: bool = False, copied: bool = False) -> str:
         """The command that runs the project's tests."""
         folder = self.new_folder()
         text = RUNNER.replace("FIRST", repr([first] if first else []))
+        if copied:
+            text = COPIED + text
         if quick:
             text = QUICK.replace("MARK", repr(str(folder / "ran"))) + text + QUICK_END
         (folder / "run.py").write_text(text, encoding="utf-8")
@@ -127,6 +137,8 @@ class Card487(earlier.Tools):
         checkout = self.branch(files)
         _, said = self.mutate(checkout, self.runner(quick=True))
         self.assertIn("1 selected, 1 tested (1 killed)", said, "N1: `* 2` to `/ 2` fails the test")
+        _, said = self.mutate(checkout, self.runner(first="build", copied=True))
+        self.assertIn("1 selected, 1 tested (1 killed)", said, "N1: nor when a build copies it")
 
     @unittest.expectedFailure
     def test_n2_a_weak_test_is_named_after_a_strong_one_in_the_same_file(self):
@@ -171,6 +183,12 @@ class Card487(earlier.Tools):
         self.assertIn(f"2 {NOT_JUDGED}", said, "N1: no test uses the other file")
         self.assertNotRegex(said, r"alone\.py.*tests still pass when", "N1: the other file")
         self.assertEqual(two, (checkout / "src/widgets/alone.py").read_text("utf-8"), "N3")
+        strong = {"tests/test_two.py": STRONG, "src/widgets/alone.py": two}
+        killed = self.branch({"src/widgets/__init__.py": DOUBLE} | strong)
+        _, said = self.mutate(killed, self.runner())
+        self.assertIn("3 selected, 1 tested (1 killed)", said, "N1: a kill speaks for one file")
+        self.assertIn(f"2 {NOT_JUDGED}", said, "N1: and not for the other")
+        self.assertNotIn("tests still pass when", said, "N1: the other file")
         status = subprocess.run(["git", "-C", str(checkout), "worktree", "list"],
                                 capture_output=True, encoding="utf-8", check=True)  # fmt: skip
         self.assertEqual(1, len(status.stdout.splitlines()), "N3: nothing is left behind")
