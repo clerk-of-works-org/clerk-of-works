@@ -21,6 +21,7 @@ from clerk_of_works.checks import secrets as known_secrets
 
 ISSUE = re.compile(r"(?<![\w/&])#([1-9][0-9]{0,8})(?![0-9])")
 SAID = {"APPROVED": "approved", "CHANGES_REQUESTED": "asked for changes", "COMMENTED": "commented"}
+LETTERS = 200  # the most in a word that the author or the branch chose
 SAID |= {"DISMISSED": "gave a verdict, since dismissed"}
 
 
@@ -30,6 +31,11 @@ def person(user: dict | None) -> dict:
 
 def at(text: str) -> str:
     return f"{story.moment(text):%Y-%m-%dT%H:%M:%SZ}"
+
+
+def _copied(text: str) -> bool:
+    """Whether someone else's words can stand in a statement, which is shown and kept for good."""
+    return text.isprintable() and 0 < len(text) <= LETTERS and not _secret(text)
 
 
 def _secret(text: str) -> bool:
@@ -42,14 +48,13 @@ def _secret(text: str) -> bool:
 
 def check_name(text: str) -> str:
     """The branch chose it, so it can hold anything."""
-    bad = "@" in text or text.splitlines() != [text] or _secret(text)
-    return story.NOT_SHOWN if bad else text
+    return text if "@" not in text and _copied(text) else story.NOT_SHOWN
 
 
 def claim(text: str) -> str:
     """A model or a session, if it has the form of one. A person's name can look like a model."""
     form = re.fullmatch(r"[^\s@?=#%]*[0-9][^\s@?=#%]*", text)
-    return text if form and not _secret(text) else story.NOT_SHOWN
+    return text if form and _copied(text) else story.NOT_SHOWN
 
 
 class Facts:
@@ -202,7 +207,8 @@ class Facts:
         return commit
 
     def accepted(self) -> dict:
-        """Who merged, and the approvals that stood: a person's newest verdict counts."""
+        """Who merged, and the approvals that stood: a person's newest verdict counts. Deleted
+        accounts count as one. That can leave out an approval, and never adds one taken back."""
         newest = {one["by"]["account"]: one for one in self.reviews()
                   if one["said"] != SAID["COMMENTED"]}  # fmt: skip
         approved = [one for one in newest.values() if one["said"] == SAID["APPROVED"]]
