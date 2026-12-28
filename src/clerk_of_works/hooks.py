@@ -208,6 +208,15 @@ def _relative(path: str, root: Path, base: Path | None = None) -> str:
         return path
 
 
+def _protected(path: str, rel: str, base: Path, config: Config) -> list[Finding]:
+    """``rel`` is what ``_relative`` made of ``path``: as typed when it leads out of the
+    project, so it can then look like a file in it."""
+    inside = _absolute(path, base).is_relative_to(config.root)
+    if not files.is_protected(rel, config, plain=inside):
+        return []
+    return [files.protected_finding(rel, config, plain=inside)]
+
+
 # --- guardrails -------------------------------------------------------------
 
 
@@ -215,8 +224,8 @@ def guard_write(event: Event, config: Config) -> list[Finding]:
     rel = _relative(event.path, config.root, event.base(config))
     if not rel:
         return []
-    if files.is_protected(rel, config):
-        return [files.protected_finding(rel)]
+    if protected := _protected(event.path, rel, event.base(config), config):
+        return protected
     if files.is_forbidden(rel, config):
         return [files.forbidden_finding(rel)]
     team = files.guard_team_files(rel, config)
@@ -378,8 +387,8 @@ def _patch_guard(text: str, base: Path, config: Config) -> list[Finding]:
         if name == "/dev/null":
             continue
         rel = _relative(name, config.root, base)
-        if files.is_protected(rel, config):
-            return [files.protected_finding(rel)]
+        if protected := _protected(name, rel, base, config):
+            return protected
         findings += guards.scope_fence(_absolute(name, base), config)
     return findings[:5]
 
