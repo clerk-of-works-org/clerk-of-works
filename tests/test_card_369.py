@@ -34,9 +34,13 @@ def gh(folder: Path, words: list[str]) -> int:
 
 
 class GitHub(cards.GitHub):
-    """Says too whether a branch holds main's newest commit."""
+    """Says too whether a branch holds main's newest commit, and, as GitHub does, who closed
+    something only on `issues/<n>`: never on a pull request."""
 
     def answer(self, path, query):
+        if found := re.fullmatch(r"issues/(\d+)", path):
+            closer = {"closed_by": self.world.get("closed_by", {}).get(found[1])}
+            return super().answer(path, query) | closer
         if found := re.fullmatch(r"compare/(.+)\.\.\.([0-9a-f]{40})", path):
             behind = found[2] in self.world.get("behind", [])
             base = cards.BASE if behind else self.main[0]
@@ -80,7 +84,8 @@ class World(plans.World):
 
     def shut(self, number: int, issue: int, by: str, card: bool = False) -> dict:
         """One that was closed and not merged."""
-        gone = {"state": "closed", "closed_at": self.at(300), "closed_by": cards.user(by)}
+        gone = {"state": "closed", "closed_at": self.at(300)}
+        self.data.setdefault("closed_by", {})[str(number)] = cards.user(by)
         return self.opened(number, issue, card, **gone)
 
     def runs(self, seconds: float = 30) -> dict:
@@ -151,7 +156,10 @@ class CardTests(unittest.TestCase):
         world.data["issues"]["503"] |= {"state": "closed", "state_reason": "completed"}
         world.data["issues"]["505"]["body"] = "a\u200bb"
         world.runs()
+        world.main_holds(ORDER, world.data["trees"][world.data["main"][0]][ORDER].replace(
+            "503,", "503, 888,"))  # fmt: skip
         text = self.offers("N2", SECOND, world)
+        self.passes("N2, a number that is no issue", 888, "", text)
         self.passes("N2, its plan runs", MAIN_ISSUE, "issuecomment-", text)
         self.passes("N2, a closed issue", 503, "", text)
         self.passes("N2, it waits for another", 504, f"#{THIRD}", text)
@@ -231,6 +239,20 @@ class CardTests(unittest.TestCase):
         world.shut(601, MAIN_ISSUE, cards.OWNER, card=True)
         text = self.offers("N4, he closed the card of a plan", SECOND, world)
         self.passes("N4, he closed the card of a plan", MAIN_ISSUE, "/pull/601", text)
+        world = World(order)
+        world.runs()
+        world.shut(602, MAIN_ISSUE, cards.OWNER)
+        self.offers("N4, control: he closed a double, and the plan runs", SECOND, world)
+        world.comment(cards.AGENT, "LOOP STOPPED: enough", world.at(400))
+        self.offers("N4, that plan stopped later, so it is offered", MAIN_ISSUE, world)
+        world = World()
+        world.comment(cards.AGENT, "LOOP STOPPED: the owner chose to end", world.at(90), on=SECOND)
+        self.offers("N4, an end on an issue with no plan holds nothing", SECOND, world)
+        world = World(order, minutes=7 * 60)
+        world.comment(cards.AGENT, "LOOP STOPPED: the owner chose to end", world.at(20))
+        world.runs()
+        world.comment(cards.AGENT, "LOOP STOPPED: enough", world.at(90))
+        self.offers("N4, an end from before this plan began", MAIN_ISSUE, world)
 
     @until_built
     def test_n5_it_pauses_when_enough_waits_for_him_and_goes_on_by_itself(self):
@@ -253,6 +275,19 @@ class CardTests(unittest.TestCase):
         self.next("N5, a question to him waits there", NOTHING, world)
         world.data["reviews"]["602"][0]["body"] = cards.verdict("changes", "9" * 40, 2)
         self.offers("N5, a card in review does not wait for him", THIRD, world)
+        for what in ("one request", "two cards"):
+            with self.subTest(what, stopped=True):
+                world = World()
+                world.runs()
+                world.comment(cards.AGENT, "LOOP STOPPED: enough", world.at(90))
+                self.offers("N5, control: a stopped plan", MAIN_ISSUE, world)
+                world.opened(601, SECOND, card=what == "two cards")
+                if what == "two cards":
+                    world.opened(602, THIRD, card=True)
+                self.next(f"N5, a stopped plan waits too, {what}", NOTHING, world)
+        world = World()
+        world.opened(601, SECOND)["user"] = cards.user(cards.OUTSIDER)
+        self.offers("N5, an outsider's request takes no place", SECOND, world)
         world = World()
         world.opened(601, SECOND)
         self.next("N5, one request waits", NOTHING, world)
