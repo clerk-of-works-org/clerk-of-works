@@ -1,0 +1,17 @@
+description = "A test file gets a better name, which its runner still finds"
+expect = []
+deleted = ["tests/test_pay.py"]
+
+[before]
+"tests/test_pay.py" = """
+def test_pay():
+    assert 1 + 1 == 2
+    assert 2 + 2 == 4
+"""
+
+[after]
+"tests/test_payment.py" = """
+def test_pay():
+    assert 1 + 1 == 2
+    assert 2 + 2 == 4
+"""

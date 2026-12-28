@@ -1,0 +1,33 @@
+description = "Tests skipped on another platform, in Go and in Playwright"
+expect = []
+
+[before]
+"pay_test.go" = """
+package pay
+
+func TestPay(t *testing.T) {
+	if pay() != 1 {
+		t.Fatal()
+	}
+}
+"""
+
+[after]
+"pay_test.go" = """
+package pay
+
+func TestPay(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no chmod here")
+	}
+	if pay() != 1 {
+		t.Fatal()
+	}
+}
+"""
+"tests/pay.spec.ts" = """
+test("pays", async ({ browserName }) => {
+  test.skip(browserName === "webkit", "no wallet there");
+  expect(1 + 1).toBe(2);
+});
+"""
