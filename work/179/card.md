@@ -20,9 +20,9 @@ The line is `protected_allow = ["templates/CLAUDE.md"]` in Clerk's config. A ref
 - **N5.** Without a line, something is let go that is blocked today.
 ## Decisions for Ryan
 **Merging takes the advice, (a), in all.**
-1. **What may a line name?** (a) **One whole path.** A pattern allows nothing, and fails each commit and CI. Each template needs a line. It can be a package's `CLAUDE.md`, which Claude really reads: the docs warn of it. (b) Folders too, such as `templates/**`: fewer lines, but files nobody thought of go too.
+1. **What may a line name?** (a) **One whole path.** A pattern allows nothing, and fails each commit and CI. Each template needs a line. It can be a package's `CLAUDE.md`, which Claude really reads: the docs warn. (b) Folders too, such as `templates/**`: fewer lines, but files nobody thought of go too.
 2. **Is a change to an allowed file still named at commit and in CI?** (a) **No:** all layers then agree. Worse: a reviewer gets no notice, also for a package's `CLAUDE.md`. (b) Yes: a notice for every template change.
-3. **Which copy of the line counts?** (a) **Only that of `origin`'s main branch.** Worse: useless with no such remote, and a clone needs `git fetch`. (b) The local main too: an agent can commit there.
+3. **Which copy of the line counts?** (a) **Only that of `origin`'s main branch.** Worse: useless with no such remote, and clones need `git fetch`. (b) The local main too: an agent can commit there.
 ## What this cannot do
 - **Hold an agent that rewrites git's own notes** on its machine. CI still names the file.
 - **Know main's name in every clone.** With no note of it, Clerk takes `main`. If yours is `trunk`, an agent can push a `main` and be believed.
