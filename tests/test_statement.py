@@ -372,12 +372,19 @@ class CertificateTests(unittest.TestCase):
             "a time of another kind": written(start=der(0x0C, b"261228100000Z")),
             "a long kind": der(0x30, b"\x1f\x00"),
             "a length left open": b"\x30\x80" + good,
-            "a long way to write a short length": b"\x30\x81\x02\x30\x00",
-            "a small length in two bytes": b"\x30\x81\x7f" + b"\0" * 127,
-            "a length with a zero in front": b"\x30\x82\x00\x80" + b"\0" * 128,
         }.items():
             with self.subTest(what), self.assertRaises(ValueError):
                 certificate.read(data)
+
+    def test_a_length_is_written_one_way(self):
+        for what, size in {"long": b"\x81\x02", "in two bytes": b"\x81\x7f", "a zero in front":
+                           b"\x82\x00\x80"}.items():  # fmt: skip
+            data = b"\x04" + size + b"\0" * 128
+            with self.subTest(what), self.assertRaisesRegex(ValueError, "the short way"):
+                list(certificate._parts(data))
+        self.assertEqual(
+            [(4, b"\0" * 128)], list(certificate._parts(b"\x04\x81\x80" + b"\0" * 128))
+        )
 
 
 # endregion
@@ -420,13 +427,14 @@ class CheckTests(unittest.TestCase):
     def judge(self) -> check.Judge:
         return check.Judge(certificate.settings(), "o/r", COMMIT, mock.Mock(), None)
 
-    def test_a_day_is_the_limit_both_ways(self):
+    def test_a_day_is_the_limit(self):
         day, second = timedelta(hours=24), timedelta(seconds=1)
         late = self.judge()._late
-        for start in (NOW, NOW + day, NOW - day):
+        clocks = timedelta(minutes=5)
+        for start in (NOW, NOW + day, NOW - clocks):
             self.assertEqual([], late(certificate.MADE_THEN, start, NOW))
         self.assertIn("made afterwards", late(certificate.MADE_THEN, NOW + day + second, NOW)[0])
-        self.assertIn("later date", late(certificate.MADE_THEN, NOW - day - second, NOW)[0])
+        self.assertIn("later date", late(certificate.MADE_THEN, NOW - clocks - second, NOW)[0])
         self.assertIn("made afterwards", late(certificate.MADE_AFTERWARDS, NOW, NOW)[0])
         self.assertIn("does not say when", late(None, NOW, NOW)[0])
 
@@ -459,9 +467,28 @@ class CheckTests(unittest.TestCase):
         whole = part(made=certificate.MADE_THEN, files={"merged_tree": "t", "same": True})
         self.assertEqual("verified", judge._signed_answer(good, whole, NOW).word)
         twice = {"subject": good["subject"] * 2}
+        for files in ({"same": True}, {"merged_tree": None}):
+            with self.assertRaisesRegex(check.Trouble, "which files were merged"):
+                judge._signed_answer(good, whole | {"files": files}, NOW)
         for other in ({"_type": "x"}, {"predicateType": "x"}, twice, {"subject": []}):
             with self.subTest(other), self.assertRaises(check.Wrong):
                 judge._signed_answer(good | other, whole, NOW)
+
+    def test_the_facts_stand_below_whatever_else_is_wrong(self):
+        text = json.dumps({"predicate": part(made=certificate.MADE_THEN)}).encode()
+        bundle = mock.Mock(payload=text)
+        signer = certificate.Certificate({}, NOW)
+        for error, word in ((check.Wrong, "invalid"), (check.Trouble, "incomplete")):
+            judge = self.judge()
+            with (
+                mock.patch.object(check.Bundle, "read", return_value=bundle),
+                mock.patch.object(certificate, "read", return_value=signer),
+                mock.patch.object(judge, "_signed"),
+                mock.patch.object(judge, "_signed_answer", side_effect=error("x")),
+            ):
+                found = judge.one("x")
+            self.assertEqual((word, NOW), (found.word, found.start))
+            self.assertIn("4. reviewed by: nobody", found.lines)
 
     def test_a_long_word_hides_nothing_after_it(self):
         long = {"name": "t" * 5000, "by": "ci", "result": "failure",
@@ -527,8 +554,9 @@ class CosignTests(unittest.TestCase):
         self.ask(self.its("sys.exit(0)"))
         with self.assertRaises(check.Wrong):
             self.ask(self.its("sys.exit(1)"))
-        with self.assertRaises(check.Trouble):
-            self.ask(self.its("sys.exit(2)"))
+        for code in (2, 3):
+            with self.assertRaises(check.Trouble):
+                self.ask(self.its(f"sys.exit({code})"))
         with mock.patch.object(check, "LONGEST", 0.2), self.assertRaises(check.Trouble):
             self.ask(self.its("import time; time.sleep(5)"))
 
@@ -604,6 +632,36 @@ class CheckoutTests(unittest.TestCase):
         self.assertEqual((None, gone), (text, touched[0]))
         self.assertIn(f"deleted in {gone}", why)
 
+    def test_a_folder_in_its_place_is_an_overwrite(self):
+        self.keep("one")
+        name = f"{COMMIT}.jsonl"
+        (self.folder / name).unlink()
+        (self.folder / name).mkdir()
+        (self.folder / name / "x").write_text("x")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "Over it")
+        code, text = self.said()
+        self.assertEqual(4, code)
+        last = self.git("rev-parse", "HEAD")
+        self.assertRegex(text, rf"(?m)^look at an earlier one: 2 commits .* {last}$")
+
+    def test_a_true_one_needs_no_earlier_one(self):
+        self.keep("one")
+        self.keep("two")
+        good = check.Answer(check.VERIFIED, "x")
+        with mock.patch.object(check.Judge, "one", return_value=good):
+            self.assertEqual((0, f"verified: {COMMIT}: x\n"), self.said())
+
+    def test_a_graft_cuts_nothing_out(self):
+        self.keep("one")
+        self.git("rm", "-q", f"{COMMIT}.jsonl")
+        self.git("commit", "-q", "-m", "Gone")
+        self.git("commit", "-q", "--allow-empty", "-m", "More")
+        grafts = self.folder / ".git/info/grafts"
+        grafts.parent.mkdir(exist_ok=True)
+        grafts.write_text(self.git("rev-parse", "HEAD") + "\n")
+        self.assertEqual(2, len(self.checkout.kept(COMMIT)[1]))
+
     def test_a_clone_with_part_of_the_history_says_so(self):
         self.keep("one")
         self.git("rm", "-q", f"{COMMIT}.jsonl")
@@ -617,6 +675,7 @@ class CheckoutTests(unittest.TestCase):
             code, text = self.said("--checkout", name)
         self.assertEqual(3, code)
         self.assertRegex(text, r"(?m)^this clone holds only part of the history")
+        self.assertIn("none is in the part of the history that is here", text)
 
     def test_a_replaced_commit_does_not_lend_its_files(self):
         one, two = self.keep("one"), self.keep("two")

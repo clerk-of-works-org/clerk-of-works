@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -32,6 +32,7 @@ PARTS = ("pull_request", "files", "checks", "authorised", "accounts", "reviews",
          "claimed_by_author")  # fmt: skip
 LONGEST = 60  # seconds that git or cosign may take
 TOGETHER = 120  # seconds after which no further line of a kept file is judged
+SKEW = timedelta(minutes=5)  # by which two clocks may differ
 NEVER = datetime.max.replace(tzinfo=UTC)
 FIELDS = {
     certificate.ISSUER: "who issued it",
@@ -161,6 +162,7 @@ class Checkout:
                    str(self.folder), *words]  # fmt: skip
         # Inside a hook, git's own names would point it at another repository.
         clean = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        clean["GIT_GRAFT_FILE"] = os.devnull  # this one could cut a deletion out of the history
         clean["GIT_ALLOW_PROTOCOL"] = "none"  # or a clone without every file asks its host for one
         try:
             done = subprocess.run(command, env=clean, capture_output=True, timeout=LONGEST)
@@ -194,11 +196,16 @@ class Checkout:
                        f":(top){name}").split()  # fmt: skip
         touched = list(dict.fromkeys(log))
         is_there = self.git("ls-tree", "--full-tree", ref, "--", name)
-        text = self.git("cat-file", "blob", f"{ref}:{name}") if is_there else None
+        text = "a folder, or something else that is no file" if is_there else None
+        if is_there.split()[1:2] == ["blob"]:
+            text = self.git("cat-file", "blob", f"{ref}:{name}")
         if touched:
             how = "is empty since" if is_there else "was deleted in"
             return text, touched, f"the one that was kept {how} {touched[0]}"
-        return text, touched, f"none was ever kept on {ref}; {fetch}"
+        none = (
+            "none is in the part of the history that is here" if self.is_cut() else "none was kept"
+        )
+        return text, touched, f"{none}, on {ref}; {fetch}"
 
     def is_cut(self) -> bool:
         return self.git("rev-parse", "--is-shallow-repository").strip() != "false"
@@ -227,7 +234,7 @@ class Judge:
         return found[0], found[1:]
 
     def one(self, line: str) -> Answer:
-        start = NEVER
+        start, lines = NEVER, []
         try:
             bundle = Bundle.read(line)
             try:
@@ -239,11 +246,12 @@ class Judge:
                 raise Wrong("its certificate or its text cannot be read") from None
             start = signer.start
             self._signed(bundle, signer, made)
-            return self._signed_answer(statement, predicate, start)
+            lines = facts(predicate)
+            return replace(self._signed_answer(statement, predicate, start), lines=lines)
         except Wrong as error:
-            return Answer(INVALID, str(error), start=start)
+            return Answer(INVALID, str(error), lines, start)
         except Trouble as error:
-            return Answer(INCOMPLETE, str(error), start=start)
+            return Answer(INCOMPLETE, str(error), lines, start)
         except Exception as error:  # a fault here must not hide a true one beside it
             return Answer(INCOMPLETE, f"it could not be judged ({type(error).__name__})")
 
@@ -278,16 +286,17 @@ class Judge:
             raise Wrong("it is about another commit")
         tree, committed = self.checkout.commit(self.commit)
         files = predicate.get("files")
+        if files and files.get("merged_tree") is None:
+            raise Trouble("it does not say which files were merged")
         if files and files["merged_tree"] != tree:
             raise Wrong("its files are not those of this commit")
         reasons = self._late(predicate.get("made"), start, committed) + _gaps(predicate)
-        lines = facts(predicate)
         if reasons:
-            return Answer(INCOMPLETE, "; ".join(reasons), lines, start)
+            return Answer(INCOMPLETE, "; ".join(reasons), start=start)
         ours = f"{self.its['host']}/{self.repository}"
         why = (f"signed for {ours} by its own workflow on {self.its['branch']}, which says "
                "nothing of whether the change is good")  # fmt: skip
-        return Answer(VERIFIED, why, lines, start)
+        return Answer(VERIFIED, why, start=start)
 
     def _late(self, made: object, start: datetime, committed: datetime) -> list[str]:
         """The true run can be started again days later, with every field the same but the time."""
@@ -298,7 +307,7 @@ class Judge:
         late = timedelta(hours=self.its["late_hours"])
         if start - committed > late:
             return [f"made afterwards, at {story.shown(start)}"]
-        if committed - start > late:
+        if committed - start > SKEW:
             return ["the commit gives itself a later date than the certificate has"]
         return []
 

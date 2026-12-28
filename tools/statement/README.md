@@ -14,6 +14,8 @@ It needs `gh` and the `clerk-of-works` package. It only reads, and it signs noth
 
 ## Check one
 
+The first command fails until there is a branch `statements`:
+
 ```sh
 git fetch origin statements:refs/remotes/origin/statements
 python3 -m tools.statement.check <commit>
