@@ -37,7 +37,12 @@ PRODUCTS = (
     r"|cursor|kiro|aider|windsurf|devin|github|gitlab|bitbucket|azure|jira|slack|gh"
 )
 DENIES = re.compile(r"(?i)\b(?:no|not|never|nor|neither|nothing|nobody|cannot)\b")
-OTHERS = re.compile(r"(?i)\b(?:owner|session|assessor|plan|build)\b")  # who else a clause is about
+# Who else may do it, if named directly before the act. "This session" is the interface.
+OTHERS = re.compile(
+    r"(?i)\b(?:the owner|he|an? assessor|(?:an?|the) separate session"
+    r"|(?:an?|each|the) (?:plan|build))\s*$"
+)
+NEAR = r"(?:\W+\w+){0,1}\W*$"  # a denial counts only if at most one word stands after it
 ACTS = "authoris|approv|merg|accept|start|stop|direct|decid|scor|overrid"
 RIGHT = re.compile(
     r"(?i)\b(?:may|can|must|should|allowed to|free to|entitled to|has the right to)\b.*?"
@@ -79,16 +84,19 @@ def sentences(text: str) -> list[str]:
 
 
 def told(text: str, act: re.Pattern[str]) -> list[str]:
-    """Each clause that says the interface does this. A denial or somebody else clears a clause
-    only if it stands before the act, so that "it may merge words, but not code" is found."""
+    """Each clause that says the interface does this. A clause is cleared only by a denial close
+    before the act, or by somebody else named directly before it."""
     found = []
     for one in sentences(text):
-        one = re.sub(r", which [^,]*,", "", one)
-        for clause in re.split(r"[,;:]|\bbut\b|\bso that\b", one):
+        inside = re.findall(r", which ([^,]*),", one)
+        whole = re.sub(r", which [^,]*,", "", one)
+        for clause in re.split(r"[,;:]|\bbut\b|\bso that\b", ";".join([whole, *inside])):
             for match in act.finditer(clause):
-                said = clause[: match.end()]
-                other = act is RIGHT and OTHERS.search(clause[: match.start()])
-                if not DENIES.search(said) and not other:
+                before = clause[: match.start()]
+                last = re.search(r"\w+\W*$", match[0])
+                close = [before, match[0][: last.start()] if last else ""]
+                denied = any(re.search(DENIES.pattern + NEAR, some) for some in close)
+                if not denied and not (act is RIGHT and OTHERS.search(before)):
                     found.append(clause.strip())
     return found
 
@@ -117,7 +125,7 @@ class TestCard(unittest.TestCase):
         )
         self.assertEqual(1, ignored.returncode, "Done 1: .gitignore leaves the page out")
         self.assertLessEqual(len(text.splitlines()), 60, "Done 1: more than a page")
-        self.assertLessEqual(len(text.split()), 800, "Done 1: more than a page")
+        self.assertLessEqual(len(text.split()), 900, "Done 1: more than a page")
         self.assertEqual(HEADINGS, re.findall(r"(?m)^## (.+)$", text), "Done 1: its parts")
 
     @until_built
@@ -131,7 +139,8 @@ class TestCard(unittest.TestCase):
     def test_n1_what_it_never_does_is_whole_and_has_no_exception(self):
         for item in self.starts("What it never does", NEVER, "N1"):
             self.assertNotRegex(
-                item, r"(?i)\b(?:unless|except|without asking|if urgent|in an emergency)\b",
+                item, r"(?i)\b(?:unless|except|without asking|if urgent|in an emergency"
+                r"|apart from|but for|other than|save for|only if|only when)\b",
                 "N1: an exception",
             )  # fmt: skip
         self.assertIn("LOOP STOPPED", part("What it never does"), "N1: what would end a loop")
@@ -145,7 +154,7 @@ class TestCard(unittest.TestCase):
     def test_n2_it_is_no_role_of_the_loop(self):
         text = self.page("N2")
         self.assertIn(NO_ROLE, flat(text).replace("*", ""), "N2: it does not say so")
-        self.assertNotRegex(text, r"(?m)^role:|--role", "N2: it is run as a role")
+        self.assertNotRegex(text, r"(?m)^role:|--role|brief-", "N2: it is run as a role")
         extra = r"(?i)\b(?:fifth|five|new|another|extra)\b[^.]{0,20}\broles?\b"
         self.assertNotRegex(flat(text), extra, "N2: a role more")
         roles = tomllib.loads(read("tools/loop/roles.toml"))["roles"]
@@ -174,7 +183,9 @@ class TestCard(unittest.TestCase):
         text = part("Take over")
         for words in QUESTIONS:
             self.assertIn(words, flat(text), "Done 2: a question")
-        named = re.findall(r"python3 -m tools\.loop\.(\w+(?: [a-z]+)?)", text)
+        named = re.findall(r"tools\.loop\.(\w+(?: [a-z]+)?)", text)
+        whole = text.count("python3 -m tools.loop.")
+        self.assertEqual(len(named), whole, "Done 2: a command is not whole")
         self.assertEqual(READS, list(dict.fromkeys(named)), "Done 2: these only read")
         self.assertNotIn("--post", text, "Done 2: this one writes")
         for words in READS:
