@@ -1,0 +1,10 @@
+# What `collect` needs to know of this repository. Only a person changes this file. Which
+# repository it is stands in tools/loop/project.toml, and nowhere else.
+
+branch = "main"
+host = "https://github.com"
+
+# Where the request and the card of an issue are. A project with no loop leaves this table out.
+[authorised]
+request = "work/plans/{issue}.md"
+card = "work/{issue}/card.md"
