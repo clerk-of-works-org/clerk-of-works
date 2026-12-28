@@ -92,7 +92,6 @@ class _Trees:
 
     def __init__(self, changes: list[FileChange], config: Config) -> None:
         self.changes, self.config = changes, config
-        self._pytest: dict[bool, _Pytest] = {}
         self.commit = (config.ref and branch_start(config)) or git.head(config.root)
         there = _names(config, self.commit) if self.commit else set()
         gone = {c.path for c in changes if c.deleted} | {c.old_path for c in changes} - {""}
@@ -138,10 +137,10 @@ class _Trees:
         names = (name.removeprefix(f"{self.commit}:") for name in found.split("\0"))
         return sorted(name for name in names if name in self.before and self.on_base(name))
 
-    def pytest(self, after: bool) -> _Pytest:
-        if after not in self._pytest:
-            self._pytest[after] = self._read_pytest(after)
-        return self._pytest[after]
+    @cached_property
+    def pytest(self) -> tuple[_Pytest, _Pytest]:
+        """pytest's settings before the change and after it."""
+        return self._read_pytest(after=False), self._read_pytest(after=True)
 
     def _read_pytest(self, after: bool) -> _Pytest:
         names = self.after if after else self.before
@@ -329,8 +328,9 @@ def _lost(old: str, new: str, trees: _Trees) -> str:
     """How a test starts in the file, if its runner found it by the old name and does not by
     the new one; else ""."""
     if old.endswith(".py"):
-        ran = trees.pytest(after=False).collects(old, _EITHER_NAMES)
-        return _PY_TEST if ran and not trees.pytest(after=True).collects(new, _EITHER_NAMES) else ""
+        before, after = trees.pytest
+        ran = before.collects(old, _EITHER_NAMES)
+        return _PY_TEST if ran and not after.collects(new, _EITHER_NAMES) else ""
     if old.endswith(".go"):
         return _GO_TEST if _go_name(old) and not _go_name(new) else ""
     lost = _javascript_name(old) and not _javascript_name(new) and trees.javascript
@@ -360,7 +360,7 @@ def _renamed(trees: _Trees) -> Iterator[Finding]:
 
 def _pytest_settings(trees: _Trees) -> Iterator[tuple[str, str]]:
     """(settings file, what it leaves out)"""
-    before, after = trees.pytest(after=False), trees.pytest(after=True)
+    before, after = trees.pytest
     if before.options == after.options:
         return
     ran = [p for p in trees.tests(_PY_TEST, (".py",)) if before.collects(p, _PYTEST_NAMES)]
@@ -501,24 +501,19 @@ def _unconditional(body: list[ast.stmt]) -> Iterator[ast.stmt]:
 
 
 def _skips_here(statement: ast.stmt) -> bool:
-    if isinstance(statement, ast.Raise):
+    if isinstance(statement, ast.Raise) and statement.exc:
         raised = statement.exc.func if isinstance(statement.exc, ast.Call) else statement.exc
-        return raised is not None and ast.unparse(raised) in ("SkipTest", "unittest.SkipTest")
+        return ast.unparse(raised) in ("SkipTest", "unittest.SkipTest")
     value = statement.value if isinstance(statement, (ast.Expr, ast.Return)) else None
-    return isinstance(value, ast.Call) and ast.unparse(value.func) in (
-        "pytest.skip",
-        "self.skipTest",
-    )
+    name = ast.unparse(value.func) if isinstance(value, ast.Call) else ""
+    return name in ("pytest.skip", "self.skipTest")
 
 
 def _marked(statement: ast.stmt) -> list[ast.AST]:
     """What skips in a `pytestmark = ...`: the entries of a list, or the whole statement."""
-    if isinstance(statement, ast.Assign):
-        targets = statement.targets
-    elif isinstance(statement, (ast.AnnAssign, ast.AugAssign)):
-        targets = [statement.target]
-    else:
+    if not isinstance(statement, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
         return []
+    targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
     if not any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets):
         return []
     if isinstance(statement.value, (ast.List, ast.Tuple)):
@@ -545,14 +540,8 @@ def _python_skips(text: str) -> list[_Span] | None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             tree = ast.parse(text)
-        marks = [
-            mark
-            for node in ast.walk(tree)
-            if isinstance(node, (*_Function, ast.ClassDef))
-            for mark in node.decorator_list
-            if _always(mark)
-        ]
-        found = [*marks, *_in_body(tree.body, True)]
+        marks = (mark for node in ast.walk(tree) for mark in getattr(node, "decorator_list", ()))
+        found = [*filter(_always, marks), *_in_body(tree.body, True)]
     except (SyntaxError, ValueError, RecursionError):
         return None
     return [(node.lineno, node.end_lineno or node.lineno) for node in found]
@@ -662,13 +651,10 @@ def _go_skips(masked: str) -> Iterator[int]:
             stack[-1].guarded = True
         elif what in ("continue", "break") and stack:
             stack[-1].jumped = True
-        elif (
-            what.startswith("t.")
-            and stack
-            and _GO_RUN.search(stack[0].head)
-            and not any(block.silent for block in stack)
-        ):
-            yield at
+        elif stack and what.startswith("t."):
+            called = _GO_RUN.search(stack[0].head)
+            if called and not any(block.silent for block in stack):
+                yield at
 
 
 def _skip_spans(path: str, text: str) -> list[_Span] | None:
@@ -680,12 +666,11 @@ def _skip_spans(path: str, text: str) -> list[_Span] | None:
         masked = "\n".join(code.mask("a.js" if path.endswith(_JS) else path, text))
         if path.endswith(".go"):
             places = _go_skips(masked)
-        elif path.endswith(".rs"):
-            places = (match.start() for match in _RUST_SKIP.finditer(masked))
         elif path.endswith(_JS):
             places = _javascript_skips(text, masked)
         else:
-            places = (match.start() for match in _SKIP.finditer(masked))
+            skip = _RUST_SKIP if path.endswith(".rs") else _SKIP
+            places = (match.start() for match in skip.finditer(masked))
         lines = [masked.count("\n", 0, at) + 1 for at in places]
         return [(line, line) for line in lines]
     return None
@@ -698,9 +683,9 @@ def skips(change: FileChange, config: Config) -> list[Finding]:
     if spans is None:
         lines = {number for number, line in change.added if _SKIP.search(line)}
     else:
-        added = sorted(number for number, _ in change.added)
-        first = (next((n for n in added if a <= n <= b), 0) for a, b in spans)
-        lines = {number for number in first if number}
+        added = {number for number, _ in change.added}
+        hits = (added.intersection(range(start, end + 1)) for start, end in spans)
+        lines = {min(hit) for hit in hits if hit}
     message = "test skipped or disabled"
     fix = "fix the test or link a ticket explaining the skip"
     return [config.finding("test-weakening", message, fix, change.path, n) for n in sorted(lines)]
