@@ -41,13 +41,47 @@ The clerk runs on Windows. Agent hooks differ by tool:
 
 ## Update to a newer release
 
-Add `--upgrade` to the command you installed with, for example `pip install --upgrade clerk-of-works`.
+1. Read what changed in the [changelog](https://github.com/clerk-of-works-org/clerk-of-works/blob/main/CHANGELOG.md).
 
-Like pip, the clerk tells you when a newer release is out, with the exact command to update:
+2. Upgrade with the tool you installed with:
+
+    - pipx: `pipx upgrade clerk-of-works`
+    - pip: `pip install --upgrade clerk-of-works`
+    - uv: `uv tool upgrade clerk-of-works`
+    - mise: `mise upgrade pipx:clerk-of-works`
+    - pip, from git: your install command again with `--upgrade --force-reinstall`, such as `pip install --upgrade --force-reinstall "clerk-of-works @ git+https://github.com/clerk-of-works-org/clerk-of-works"`. Without `--force-reinstall`, pip keeps the old code while the version number is the same
+
+    If you installed an exact version, uv and mise stay on it. Run `uv tool install clerk-of-works@latest` or `mise use -g pipx:clerk-of-works@latest` instead.
+
+3. Run `clerk init` in your project. Everyone does this once in each clone, at every upgrade, because git does not share its hooks. Then read `git diff`, and `git status` for new files. The git hooks do not show there: `clerk init` lists them. One person commits those changes, once everyone has upgraded: an older Clerk's `clerk init` can write the older launcher, `.clerk/bin/hook`, back. The others undo their own copy of those changes before they pull, or git may refuse the pull. Their git hooks stay as they are.
+
+4. Run `clerk doctor` in the same clone, and do what each `fix` or `warn` line says. The `info` lines are optional.
+
+### Your pipeline
+
+The pipeline that `clerk init --ci` writes installs the newest Clerk on a fresh machine at each run. So it can move to a new release before the people on your team do, and a new check can fail what passed the day before.
+
+To stay on one version, change this line in the pipeline file:
+
+```yaml
+CLERK_PACKAGE: "clerk-of-works==<version>"
+```
+
+Running `clerk init --ci` again leaves that line as it is. You then get no fixes in CI until you raise it. Raise it in the same pull request as the files that `clerk init` changed, as an older Clerk in CI can fail them.
+
+A pipeline with the secret `CLERK_SSH_KEY` ignores `CLERK_PACKAGE`: it installs the default branch, usually main, of the copy that `CLERK_REPO` names. So it moves at each merge there, not on release day. To stay on one version, write `.git@v<version>` for `.git` in the line that installs over SSH. The copy needs that tag.
+
+Not tried: a run on GitHub, GitLab or Azure DevOps, or the install over SSH.
+
+### The notice of a new release
+
+Like pip, the clerk tells you when a newer release is out:
 
 ```text
-clerk: a new release is available: 0.7.1 -> 0.7.2. To update, run: pip install --upgrade clerk-of-works
+clerk: a new release is available: <your version> -> <newest version>. To update, run: pip install --upgrade clerk-of-works
 ```
+
+The notice may name pip, and so may `clerk doctor`, when you installed with uv or mise. Upgrade with the tool you installed with, as in the steps above.
 
 It looks at the release tags on the project's repository, or on the repository you installed from if you installed from git, using the access you already have. It checks at most once a day, in the background, so commands never wait for it. It stays quiet when you are offline, in CI, inside agent hooks and the git hooks `clerk init` installs (the hooks set `CLERK_NO_UPDATE_CHECK=1`), and when output is not going to a terminal. `clerk doctor` checks straight away. To turn it off, set `CLERK_NO_UPDATE_CHECK=1`.
 
