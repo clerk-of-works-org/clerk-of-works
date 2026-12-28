@@ -156,6 +156,10 @@
 !/tools/main_check/README.md
 !/tools/main_check/config.toml
 !/tools/main_check/main-check.yml
+!/tools/statement/
+!/tools/statement/*.py
+!/tools/statement/README.md
+!/tools/statement/settings.toml
 
 # endregion
 
