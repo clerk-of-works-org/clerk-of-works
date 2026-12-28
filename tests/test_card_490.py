@@ -121,7 +121,6 @@ class Card490(unittest.TestCase):
         self.assertEqual(LACKS in said, any(f"- {rule}\n" in said for rule in RULES), said)
         return [rule for rule in RULES if f"- {rule}\n" in said]
 
-    @unittest.expectedFailure
     def test_a_file_that_clerk_wrote_stays_as_it_is(self):
         filled = WROTE.replace("(add your test command)", "`make test`").replace(
             "(add your lint command)", "`make lint`"
@@ -147,7 +146,6 @@ class Card490(unittest.TestCase):
                 self.assertIn(CLERKS, said, "card: what init says")
                 self.assertEqual(self.named(said), [], "card: every rule is there")
 
-    @unittest.expectedFailure
     def test_a_rule_that_clerks_file_lacks_is_named(self):
         cases = {
             "from 0.5.0": (WROTE_OLD, [KEYS, STATE]),
@@ -176,7 +174,6 @@ class Card490(unittest.TestCase):
                     self.assertIn(CLERKS, said, "card: what init says")
                     self.assertEqual(self.named(said), list(lacks), f"card, N2: {name}")
 
-    @unittest.expectedFailure
     def test_a_pack_is_still_listed_in_clerks_file(self):
         for name, text in {
             "its own end": WROTE,
@@ -192,7 +189,6 @@ class Card490(unittest.TestCase):
                 self.init("--pack", PACK)
                 self.assertEqual(self.file.read_bytes(), after, "card: the pack, once")
 
-    @unittest.expectedFailure
     def test_a_marked_section_without_its_rules_is_named(self):
         for text, lacks in (
             (OURS + SECTION, []),
@@ -207,7 +203,6 @@ class Card490(unittest.TestCase):
                 self.assertIn("clerk section already present", said)
                 self.assertEqual(self.named(said), lacks, "card, N2: a marked section")
 
-    @unittest.expectedFailure
     def test_a_projects_own_text_keeps_every_byte(self):
         windows = OURS.replace("\n", "\r\n")
         for name, text in {
@@ -225,7 +220,6 @@ class Card490(unittest.TestCase):
                 if b"\r\n" in before:
                     self.assertEqual(added.count("\n"), added.count("\r\n"), "card: line endings")
 
-    @unittest.expectedFailure
     def test_a_file_in_utf_16_is_left_and_not_called_safe(self):
         for more in ((), ("--pack", PACK)):
             with self.subTest(more=more):
@@ -265,7 +259,6 @@ class Card490(unittest.TestCase):
                 want = OURS + SECTION.replace(END, f"{POINTER}\n{END}")
                 self.assertEqual(after.decode().replace("\r\n", "\n"), want)
 
-    @unittest.expectedFailure
     def test_a_pack_changes_nothing_else_in_a_projects_file(self):
         quoted = f"{OURS}\nWe end sections with `{END}` here.\n"
         for name, text in {
