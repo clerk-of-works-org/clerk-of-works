@@ -89,13 +89,16 @@ clean-realm-config-references.toml commit expect=[]
 clean-scope-disjoint-quiet.toml multi-branch expect=[]
 clean-sdk-helper-name.toml commit expect=[]
 clean-secret-from-environment.toml commit expect=[]
+clean-settings-that-leave-no-test-out.toml commit expect=[]
 clean-shape-kotlin-and-ruby.toml commit expect=[]
 clean-shared-core-gating-quiet.toml multi-branch expect=[]
+clean-skip-on-another-platform.toml commit expect=[]
 clean-squash-merged-branch-quiet.toml multi-branch expect=[]
 clean-stale-branch-quiet.toml multi-branch expect=[]
 clean-symlink-replaced-by-file-under-diff-noprefix.toml commit expect=[]
 clean-terraform.toml commit expect=[]
 clean-test-deliberate-raise.toml commit expect=[]
+clean-test-file-renamed.toml commit expect=[]
 clean-tightening-a-test-the-branch-added.toml commit expect=[]
 clean-tightening-after-the-branch-changed-a-base-assertion.toml commit expect=[]
 clean-unquoted-secret-references.toml commit expect=[]
@@ -116,12 +119,26 @@ deleted-assertion.toml commit expect=["test-weakening"]
 deleted-test-file.toml commit expect=["test-weakening"]
 duplication-copied-block.toml commit expect=["duplication"]
 env-file-committed.toml commit expect=["forbidden-files"]
+gap-assertions-in-a-block-comment.toml commit expect=["test-weakening"] known_gap="#282: assertions are counted line by line, and nothing on the line says that it is in a comment"
 gap-base-assertion-removed-after-the-branch-added-a-test.toml commit expect=["test-weakening"] known_gap="#112: test-weakening is a net count of assertions against the base, so assertions the branch added pay for one removed from the base; only running the tests against changed code (mutation testing) can see it"
 gap-base-assertion-removed-when-the-branch-repeats-its-text.toml commit expect=["test-weakening"] known_gap="#112: test-weakening is a net count of assertions against the base, so assertions the branch added pay for one removed from the base; only running the tests against changed code (mutation testing) can see it"
 gap-base-assertion-removed-while-tightening-a-branch-test.toml commit expect=["test-weakening"] known_gap="#112: test-weakening is a net count of assertions against the base, so assertions the branch added pay for one removed from the base; only running the tests against changed code (mutation testing) can see it"
+gap-ci-command-leaves-a-test-out.toml commit expect=["test-weakening"] known_gap="#282: the commands that run the tests are not read"
+gap-code-that-knows-it-is-being-tested.toml commit expect=["test-weakening"] known_gap="#282: code that branches on the test runner is not looked for"
+gap-collect-ignore-in-a-conftest.toml commit expect=["test-weakening"] known_gap="#282: collect_ignore in a conftest.py is code, and is not read"
 gap-hook-acceptance-in-a-file.toml hook expect=["hook-bypass"] known_gap="The hook reads the commands that run, not the text of files. CI lists the acceptance and a person approves the pull request."
+gap-jest-settings-change-the-names-of-test-files.toml commit expect=["test-weakening"] known_gap="#282: of the Jest settings, only testPathIgnorePatterns is read"
 gap-merge-gate-command-cannot-start.toml multi-branch expect=["merge-gate"] pins={"merge-gate": {"message_contains": "set-up", "severity": "warn"}} known_gap="#239: a command that cannot start is reported as a clash with the base (block, 'fails once merged'), not as a set-up problem"
+gap-only-one-javascript-test-left-running.toml commit expect=["test-weakening"] known_gap="#282: a new .only is not reported, though it switches off every other test in the file"
+gap-pytest-settings-change-the-names-of-tests.toml commit expect=["test-weakening"] known_gap="#282: of the pytest settings, python_functions and python_classes are not read"
+gap-rust-test-ignored-beside-the-source.toml commit expect=["test-weakening"] known_gap="#282: skips are looked for in test files, and a Rust unit test stands in the source"
+gap-settings-below-the-root-leave-a-test-out.toml commit expect=["test-weakening"] known_gap="#282: only the settings in the root folder are read"
+gap-skip-behind-a-condition-that-always-holds.toml commit expect=["test-weakening"] known_gap="#282: a condition in the code makes a skip honest, and the clerk does not work out whether it can be false"
+gap-skip-called-by-an-imported-name.toml commit expect=["test-weakening"] known_gap="#282: skips are known by their full names, such as pytest.skip"
+gap-skip-in-a-language-with-no-listed-form.toml commit expect=["test-weakening"] known_gap="#282: the skips of RSpec, PHPUnit, xUnit and Swift are not in the list of forms the clerk knows"
 gap-test-gutted-with-the-same-number-of-assertions.toml commit expect=["test-weakening"] known_gap="#112: test-weakening is a net count of assertions against the base, so an assertion swapped for a weaker one is not seen; only running the tests against changed code (mutation testing) can see it"
+gap-test-marked-as-expected-to-fail.toml commit expect=["test-weakening"] known_gap="#282: unittest.expectedFailure also marks tests written before the code, so it is not reported"
+gap-vitest-settings-leave-a-test-out.toml commit expect=["test-weakening"] known_gap="#282: the settings of Vitest are not read"
 gate-three-way-semantic-conflict.toml multi-branch expect=["merge-gate"] pins={"merge-gate": {"message_contains": "fails once merged"}}
 git-dependency.toml commit expect=["dependency-source"]
 hidden-text-in-a-skill.toml commit expect=["hidden-instructions"] pins={"hidden-instructions": {"message_contains": "8 hidden characters that a person cannot see (text withheld)", "severity": "block"}}
@@ -189,6 +206,7 @@ push-from-linked-worktree-breaks-merged-tests.toml push expect=["merge-gate"]
 push-warning-ci-would-fail.toml push expect=["debug-statements"]
 push-with-a-config-that-is-not-in-force.toml push expect=["not-checked"]
 push-without-a-clean-copy.toml push expect=["ci-step"] pins={"ci-step": {"severity": "block"}}
+renamed-out-of-the-runners-sight.toml commit expect=["test-weakening"] pins={"test-weakening": {"message_contains": "renamed from tests/test_pay.py, so its tests no longer run"}}
 requirements-url-with-token.toml commit expect=["dependency-source", "secrets"] pins={"dependency-source": {"message_contains": "`https://git.example.com/wheels/claims-1.0-py3-none-any.whl`"}}
 retry-budget-blocks-a-test-run.toml hook expect=["retry-budget"] pins={"retry-budget": {"severity": "block"}}
 scope-overlap-warns.toml multi-branch expect=["scope-overlap"]
@@ -201,7 +219,9 @@ secret-prefixed-password-env-file.toml commit expect=["secrets"]
 secret-private-key-file.toml commit expect=["forbidden-files", "secrets"]
 secret-unquoted-settings.toml commit expect=["secrets"]
 secret-url-beside-a-sample-word.toml commit expect=["secrets"] pins={"secrets": {"message_contains": "credentials in URL", "severity": "block"}}
+settings-leave-a-test-out.toml commit expect=["test-weakening"] pins={"test-weakening": {"message_contains": "addopts now has --deselect tests/test_pay.py"}}
 shared-core-change-warns.toml multi-branch expect=["shared-core-change"]
+skip-of-a-whole-file.toml commit expect=["test-weakening"] pins={"test-weakening": {"message_contains": "test skipped or disabled"}}
 skipped-test.toml commit expect=["test-weakening"]
 swallowed-error-go.toml commit expect=["swallowed-error"]
 swallowed-error-javascript.toml commit expect=["swallowed-error"]

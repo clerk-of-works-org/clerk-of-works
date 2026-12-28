@@ -17,7 +17,6 @@ from pathlib import Path
 from tests.helpers import TempRepo
 
 ROOT = Path(__file__).resolve().parents[1]
-until_built = unittest.expectedFailure
 RULE = "test-weakening"
 # A "~" in a file below is dropped as it is written: it keeps the clerk of today, which
 # reads strings as code, quiet about the test data.
@@ -101,7 +100,6 @@ class Card282(unittest.TestCase):
                 said[name] = found
         return said
 
-    @until_built
     def test_a1_a_file_renamed_out_of_the_runners_sight_is_reported(self):
         moves = {
             "tests/test_pay.py -> tests/pay_disabled.py": PY,
@@ -188,7 +186,6 @@ class Card282(unittest.TestCase):
         }
         self.assertEqual(self.each(cases, {}), {}, "N1")
 
-    @until_built
     def test_a2_settings_that_leave_tests_out_are_reported(self):
         head = "[tool.pytest.ini_options]\n"
         base = {"tests/test_pay.py": PY, "more/test_b.py": PY, "src/a.test.js": JS}
@@ -299,7 +296,6 @@ class Card282(unittest.TestCase):
         }
         self.assertEqual(self.each(cases, {}), {}, "N1")
 
-    @until_built
     def test_a3_each_named_skip_on_a_test_that_ran_is_reported(self):
         body = "\n\ndef test_pay():\n%s    assert 1 + 1 == 2\n"
         plain = "import pytest\n"
@@ -355,7 +351,6 @@ class Card282(unittest.TestCase):
         wanted = sorted((name, line) for name, (_, _, line) in changes.items())
         self.assertEqual([(path, line) for path, line, _ in found], wanted, "A3")
 
-    @until_built
     def test_n2_an_honest_skip_is_not_reported(self):
         self.commit({"README": "x\n"})
         python = """import sys
@@ -420,7 +415,6 @@ class PayTests(unittest.TestCase):
         }
         self.assertEqual(self.branch({}, new), [], "N2")
 
-    @until_built
     def test_a4_an_assertion_in_a_comment_does_not_count(self):
         three = PY + "    assert 3 + 3 == 6\n"
         after = (
@@ -444,7 +438,6 @@ class PayTests(unittest.TestCase):
         }
         self.assertEqual(self.each(cases, wanted), {}, "A4")
 
-    @until_built
     def test_a5_the_commit_hook_says_what_ci_says(self):
         self.commit({"tests/test_pay.py": PY})
         self.repo.git("commit", "-q", "--no-verify", "-m", "before")
@@ -486,7 +479,6 @@ class PayTests(unittest.TestCase):
         self.assertEqual([path for path, _, _ in hook], ["checks/pay.py"], "A5: the hook")
         self.assertEqual(self.check("--base", "main"), hook, "A5: CI says something else")
 
-    @until_built
     def test_n3_what_is_not_seen_is_recorded_and_named(self):
         cases = ROOT / "evals" / "cases"
         there = {path.stem for path in cases.glob("gap-*.toml")}
