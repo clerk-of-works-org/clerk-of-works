@@ -170,7 +170,7 @@ class Action:
     note: str = ""
     content: str = ""
     executable: bool = False
-    exact: bool = False  # a git hook: keep every byte, Windows line endings included
+    exact: bool = False  # a git hook or AGENTS.md: keep every byte, line endings included
 
     def describe(self) -> str:
         verbs = {
@@ -342,8 +342,91 @@ def _secrets_ignored(root: Path) -> bool:
     return ignored == set(GITIGNORE_PROBES)
 
 
+# How Markdown is read, to tell which of Clerk's rules an AGENTS.md holds. Code between backticks
+# may run on to the next line of its paragraph, and a comment to the end of the file.
+_CODE = r"(?<!`)(`+)(?!`)(?:.|\n(?! *(?:\n|```|~~~|<!--|#|>|[-*+] |\d+[.)] )))*?(?<!`)\1(?!`)"
+_CODE_OR_COMMENT = rf"\\.|{_CODE}|<!--[\s\S]*?(?:-->|\Z)"
+_LINE = re.compile(rf"(?:{_CODE_OR_COMMENT}|.)*")
+_HIDDEN = re.compile(_CODE_OR_COMMENT)
+_FENCE = re.compile(r"`{3,}(?=[^`\n]*(?:\n|\Z))|~{3,}")
+_HEADING = re.compile(r"#{1,6}(?=\s|\Z)|([-*_])(?: *\1){2,} *(?=\n|\Z)")  # or a line across
+_MARK = re.compile(r"(?:[-*+]|\d{1,9}[.)])(?: {1,4}(?! )| |(?=\n|\Z))")
+
+
+def _items(text: str) -> list[str]:
+    """Each paragraph, list entry and heading as one line, without its list mark. What stands in a
+    comment or a fenced code sample is left out."""
+    text = text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    text = text.expandtabs(4) + "\n"
+    items: list[list[str]] = []
+    entries: list[tuple[int, int, list[str]]] = []  # the columns of the mark and of the text
+    current: list[str] | None = None  # what the next line goes on with, if it is not blank
+    fence, base, start = "", 0, 0
+    while start < len(text):
+        end = text.index("\n", start)
+        at = start + len(text[start:end]) - len(text[start:end].lstrip(" "))
+        if fence:
+            line = text[at:end].rstrip()
+            if line.startswith(fence) and not line.strip(fence[0]) and at - start - base < 4:
+                fence = ""
+            start = end + 1
+            continue
+        base = max((column for _, column, _ in entries if column <= at - start), default=0)
+        block = at - start - base < 4  # deeper than that, a sign opens nothing
+        while block and not _HEADING.match(text, at) and (mark := _MARK.match(text, at)):
+            current = []
+            items.append(current)
+            entries = [entry for entry in entries if entry[1] <= at - start]
+            base = mark.end() - start
+            entries.append((at - start, base, current))
+            at = mark.end()
+        if block and (sign := _FENCE.match(text, at)):
+            fence, current, start = sign[0], None, end + 1
+            continue
+        line = _LINE.match(text, at)[0]
+        words = _HIDDEN.sub(lambda m: "" if m[0].startswith("<!--") else m[0], line).split()
+        if not words:
+            current = None
+        elif block and _HEADING.match(text, at):
+            items.append(words)
+            entries, current = [entry for entry in entries if entry[1] <= at - start], None
+        else:
+            if current is None:  # an indented paragraph belongs to the entry above it
+                entries = [entry for entry in entries if entry[0] < at - start]
+                current = entries[-1][2] if entries else []
+                if not entries:
+                    items.append(current)
+            current += words
+        start = at + len(line) + 1
+    return [" ".join(item) for item in items]
+
+
+def _missing_rules(items: list[str]) -> str:
+    """What to say of Clerk's rules that are not among ``items``; empty if all are."""
+    section = _items(AGENTS_SECTION)
+    rules = [item for item in _items(template("AGENTS.md")) if item in section]
+    lines = "".join(f"\n    - {rule}" for rule in rules if rule not in items)
+    said = "; what follows is not in it word for word, so add the rules you want"
+    return said + lines if lines else ""
+
+
+def _clerk_wrote(items: list[str]) -> bool:
+    """Whether two different lines are there that only the file Clerk writes has."""
+    section = _items(AGENTS_SECTION)
+    own = {i for i in _items(template("AGENTS.md")) if i not in section and not i.startswith("#")}
+    return len(own.intersection(items)) > 1
+
+
+def _with_added(text: str, added: str) -> str:
+    """``text`` as it is, then ``added`` on a line of its own, with the line endings of ``text``."""
+    line_end = "\r\n" if "\r\n" in text else "\n"
+    first = "" if not text or text.endswith(("\n", "\r")) else "\n"
+    return text + (first + added).replace("\n", line_end)
+
+
 def _agents_md(root: Path) -> Action:
-    current = _read(root, "AGENTS.md")
+    """What to do with AGENTS.md. One to leave brings its text, if a pack may be listed in it."""
+    current = _read_hook(root / "AGENTS.md")
     if current is None:
         text = template("AGENTS.md")
         commands = stacks.detect(root)
@@ -355,14 +438,20 @@ def _agents_md(root: Path) -> Action:
                 text = text.replace("(add your lint command)", f"`{commands.lint}`")
             note = f"{commands.stack} commands filled in; check they are right"
         return Action("AGENTS.md", "create", note, text)
+    items = _items(current)
+    missing = _missing_rules(items)
     if START in current:
-        return Action("AGENTS.md", "skip", "clerk section already present")
-    return Action(
-        "AGENTS.md",
-        "append",
-        "your content kept; clerk section added at the end",
-        current.rstrip("\n") + "\n" + AGENTS_SECTION,
-    )
+        return Action("AGENTS.md", "skip", f"clerk section already present{missing}", current)
+    if _clerk_wrote(items):
+        note = f"clerk wrote it{missing or ', and its rules are in it'}"
+        return Action("AGENTS.md", "skip", note, current)
+    if "\0" in current:
+        note = "it looks like UTF-16, so clerk's rules are NOT in it"
+        return Action("AGENTS.md", "skip", f"{note}: save it as UTF-8, then run `clerk init` again")
+    added = _with_added(current, AGENTS_SECTION)
+    missing = _missing_rules(_items(added))  # below a code sample that never ends
+    note = f"your content kept; clerk section added at the end{missing}"
+    return Action("AGENTS.md", "append", note, added, exact=True)
 
 
 def _claude(root: Path) -> list[Action]:
@@ -426,7 +515,7 @@ _SHELL = re.compile(
 
 
 def _read_hook(path: Path) -> str | None:
-    """A hook's text with every byte kept, or None if there is no file."""
+    """A file's text with every byte kept, or None if there is no file."""
     return path.read_bytes().decode("utf-8", "surrogateescape") if path.exists() else None
 
 
@@ -593,9 +682,11 @@ def _pack_pointer(name: str) -> str:
 def _with_pointer(text: str, line: str) -> str:
     if line in text:
         return text
-    if END in text:
-        return text.replace(END, f"{line}\n{END}", 1)
-    return text.rstrip("\n") + f"\n{line}\n"  # a new AGENTS.md ends with "Detail on demand"
+    ends = list(re.finditer(rf"^[ \t]*{END}[ \t]*\r?$", text, re.M)) if START in text else []
+    if ends:  # the last one: a person may have written about the mark
+        at = ends[-1].start()
+        return _with_added(text[:at], f"{line}\n") + text[at:]
+    return _with_added(text, f"{line}\n")  # a new AGENTS.md ends with "Detail on demand"
 
 
 def _pack_skills(root: Path, name: str, agents: list[str]) -> list[Action]:
@@ -616,15 +707,15 @@ def _pack_actions(root: Path, packs: list[str], agents: list[str], actions: list
     for action in actions:  # files this run is about to create
         if action.path == str(CONFIG_PATH) and action.kind == "create":
             action.content = f"{listed}\n\n{action.content}"
-        elif action.path == "AGENTS.md" and action.kind in ("create", "append"):
+        elif action.path == "AGENTS.md" and action.content:
+            updated = action.content
             for line in pointers:
-                action.content = _with_pointer(action.content, line)
-    current_md = _read(root, "AGENTS.md") or ""
-    updated = current_md
-    for line in pointers:
-        updated = _with_pointer(updated, line)
-    if START in current_md and updated != current_md:
-        extra.append(Action("AGENTS.md", "update", "standards pack listed", updated))
+                updated = _with_pointer(updated, line)
+            if action.kind != "skip":
+                action.content = updated
+            elif updated != action.content:
+                note = "standards pack listed"
+                extra.append(Action("AGENTS.md", "update", note, updated, exact=True))
     current_config = _read(root, str(CONFIG_PATH))
     try:  # read the setting itself: the template mentions packs in a comment
         enabled = tomllib.loads(current_config or "").get("packs", [])

@@ -4,7 +4,7 @@ description: "Install the clerk, watch it stop a bad commit and add it to your p
 icon: lucide/rocket
 ---
 
-In this tutorial you install Clerk of Works, watch it stop a bad commit, deal with a wrong finding, and put it in your pipeline. By the end the clerk checks every commit and every agent action in your project.
+In this tutorial you install Clerk of Works, watch it stop a bad commit, deal with a wrong finding, and put it in your pipeline. By the end the clerk checks the commits you make in your project, and guards much of what your agent does there.
 
 You need Python 3.11 or newer, git, and a project you can try it on. A throwaway copy is fine.
 
@@ -34,9 +34,11 @@ clerk init
 
 It looks for the coding agents you use (Claude Code, GitHub Copilot or Kiro) and adds:
 
-- hooks, so the clerk checks each agent action as it happens
-- git hooks, so every commit is checked, whoever or whatever wrote it
+- hooks for those agents, so the clerk can check what they do as they work
+- git hooks, so the clerk checks a commit made in this clone, whoever or whatever wrote it
 - a short `AGENTS.md` with your project's test and lint commands, and `.clerk/config.toml` for settings
+
+A commit is checked only where the git hooks are set up and nobody skips them. Git does not share its hooks, so each clone needs its own `clerk init`. If your project uses the pre-commit tool, commits are not checked until you [add Clerk's entry to its config](../how-to/set-up-a-project.md#the-pre-commit-framework).
 
 Read `AGENTS.md`, fix the commands if they are wrong, then commit the new files:
 
@@ -117,7 +119,7 @@ This adds a pipeline that runs the same checks on every pull request, plus a sec
 
 ## What you have now
 
-The clerk checks every agent action, every commit and every pull request in your project. Where to go next:
+The clerk checks the commits made in this clone, guards much of what your agent does there, and checks pull requests in your pipeline. [What the clerk protects](../explanation/threat-model.md) says what it does not stop. Where to go next:
 
 - [Work on your own with the clerk](../how-to/work-solo.md): a good day-to-day loop.
 - [Work in a team](../how-to/work-in-a-team.md): shared rules, parallel agents and conflict warnings.
