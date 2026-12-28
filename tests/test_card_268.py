@@ -598,7 +598,6 @@ class CardTests(unittest.TestCase):
         text = self.checked("N6, never there", "missing", None, commit=HEAD)
         self.assertNotIn(gone, text, "card, N6: nobody deleted that one")
 
-    @until_built
     def test_n7_nobody_is_named_beyond_an_account_and_no_secret_is_copied(self):
         report = "```loop-report\nmodel: {}\nsession: {}\n```\n"
         for model, session in (("jo.bloggs1@example.org", "https://x.org/a?key=1"),
