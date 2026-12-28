@@ -130,6 +130,7 @@
 !/tools/loop/*.py
 !/tools/loop/carry.toml
 !/tools/loop/engineer.md
+!/tools/loop/interface.md
 !/tools/loop/reviewer.md
 !/tools/loop/gates.toml
 !/tools/loop/launchers.md

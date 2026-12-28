@@ -16,7 +16,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = "tools/loop/interface.md"
 DOCS = "docs/explanation/how-this-repository-builds-itself.md"
-until_built = unittest.expectedFailure
 
 HEADINGS = ["What it does", "What it never does", "Take over"]
 GUIDANCE = "This page is guidance. It gives no right to anyone."
@@ -117,7 +116,6 @@ class TestCard(unittest.TestCase):
             )
         return found
 
-    @until_built
     def test_done_the_page_is_one_page_that_git_keeps(self):
         text = self.page("Done 1")
         ignored = subprocess.run(
@@ -128,14 +126,12 @@ class TestCard(unittest.TestCase):
         self.assertLessEqual(len(text.split()), 900, "Done 1: more than a page")
         self.assertEqual(HEADINGS, re.findall(r"(?m)^## (.+)$", text), "Done 1: its parts")
 
-    @until_built
     def test_n1_the_page_says_that_it_is_guidance(self):
         above = flat(self.page("N1").partition("\n## ")[0])
         self.assertIn(GUIDANCE, above.replace("*", ""), "N1: it does not say that it is guidance")
         self.assertIn(HOLDS, above, "N1: what holds")
         self.assertIn(UNCOUNTED, above, "N1: what holds")
 
-    @until_built
     def test_n1_what_it_never_does_is_whole_and_has_no_exception(self):
         for item in self.starts("What it never does", NEVER, "N1"):
             self.assertNotRegex(
@@ -145,12 +141,10 @@ class TestCard(unittest.TestCase):
             )  # fmt: skip
         self.assertIn("LOOP STOPPED", part("What it never does"), "N1: what would end a loop")
 
-    @until_built
     def test_n1_no_sentence_gives_it_a_right(self):
         found = told(self.page("N1"), RIGHT)
         self.assertEqual([], found, "N1: this gives it a right")
 
-    @until_built
     def test_n2_it_is_no_role_of_the_loop(self):
         text = self.page("N2")
         self.assertIn(NO_ROLE, flat(text).replace("*", ""), "N2: it does not say so")
@@ -164,20 +158,17 @@ class TestCard(unittest.TestCase):
                 file.read_text(encoding="utf-8"), r"[\"']interface[\"']", f"N2: {file.name}"
             )
 
-    @until_built
     def test_n3_no_sentence_tells_it_to_act_as_the_owner(self):
         found = [one for one in told(self.page("N3"), AS_OWNER) if "Acts as the owner" not in one]
         self.assertEqual([], found, "N3: this lets it act as the owner")
         self.assertNotRegex(flat(read(PAGE)), r"(?i)\byou are the owner\b", "N3")
 
-    @until_built
     def test_done_what_it_does_is_there(self):
         self.starts("What it does", DOES, "Done 1")
         text = flat(part("What it does"))
         self.assertIn(STARTS_NOTHING, text, "Done 1: what a request does")
         self.assertIn("tools.loop.start request <n>", text, "Done 1: how a request is written")
 
-    @until_built
     def test_done_a_new_session_is_told_how_to_take_over(self):
         self.page("Done 2")
         text = part("Take over")
@@ -195,7 +186,6 @@ class TestCard(unittest.TestCase):
             )  # fmt: skip
             self.assertEqual(0, said.returncode, f"Done 2: {words}: {said.stderr[-300:]}")
 
-    @until_built
     def test_done_the_page_names_no_product_and_others_name_the_page(self):
         found = re.findall(rf"(?i)\b(?:{PRODUCTS})\b", self.page("Done 1"))
         self.assertEqual([], found, "Done 1: a product's name")
