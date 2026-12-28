@@ -41,4 +41,4 @@ These steps were not tried. They are for Azure Repos.
 3. Open a pull request. The check must fail, and **the merge must be blocked**. If you can still merge, the check is not required.
 4. Close the pull request and delete the branch.
 
-A required check does not stop a change that edits the pipeline file which runs the check, as the host usually takes that file from the branch. Have a person review every change to it.
+A required check does not stop a change that edits the pipeline file which runs the check, as the host usually takes that file from the branch. Have a person review every change to it. [What the clerk does not claim](../explanation/threat-model.md#what-the-clerk-does-not-claim) lists the other limits.
