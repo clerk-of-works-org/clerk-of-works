@@ -40,6 +40,10 @@ clerk:
       clerk check --base "$BASE" --format codequality > gl-code-quality-report.json || true
       # Warnings fail here too when [checks] ci_fail_on = "warn" in .clerk/config.toml.
       clerk check --base "$BASE"
+      # Looks up each package that the change adds, so it needs the network. It fails on
+      # one that does not exist, and on one it could not look up. For a private package,
+      # see [deps] known in .clerk/config.toml.
+      clerk deps --base "$BASE"
       # Your project's own linter and type checker catch what the clerk does not, such
       # as type errors. Uncomment once this job installs your project's tools:
       # __PROJECT_LINT__

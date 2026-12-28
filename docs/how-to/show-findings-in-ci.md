@@ -4,11 +4,11 @@ description: "Show findings in GitHub, GitLab, Azure DevOps and Jenkins."
 icon: lucide/git-pull-request
 ---
 
-The clerk only needs git, so it works the same on any hosting platform. Only the way findings are displayed differs. Start with `clerk init --ci <platform>`, which writes a ready-made pipeline that runs `clerk check` and `clerk scan` on every pull request. A failing check stops a merge only once you [make it required](make-the-check-required.md).
+The clerk only needs git, so it works the same on any hosting platform. Only the way findings are displayed differs. Start with `clerk init --ci <platform>`, which writes a ready-made pipeline that runs `clerk check`, `clerk deps` and `clerk scan` on every pull request. A failing check stops a merge only once you [make it required](make-the-check-required.md).
 
 ## GitHub
 
-`clerk init --ci github` adds a workflow that runs the checks, a Semgrep scan of changed code and a [zizmor](https://docs.zizmor.sh) check of any workflow file the change touches.
+`clerk init --ci github` adds a workflow that runs the checks, a lookup of each new package, a Semgrep scan of changed code and a [zizmor](https://docs.zizmor.sh) check of any workflow file the change touches.
 
 To show findings on the pull request's changed lines, upload SARIF to code scanning. Code scanning is free on public repositories; private ones need GitHub Advanced Security.
 
@@ -49,9 +49,26 @@ Write JUnit XML, which Jenkins (`junit 'clerk.xml'`), GitLab and Azure DevOps di
 clerk check --base origin/main --format junit > clerk.xml
 ```
 
+## Look up new packages
+
+The pipelines from `clerk init --ci` run `clerk deps`, which fails on an added package that does not exist, and on one it [could not look up](../explanation/how-the-checks-work.md#dependencies). It needs the network. A pipeline you already have does not change, so add the line yourself, after `clerk check`.
+
+GitHub, as a step of its own (on a push, use `--base HEAD~1`):
+
+```yaml
+- name: Package lookup
+  env:
+    BASE_REF: ${{ github.base_ref }}
+  run: clerk deps --base "origin/$BASE_REF"
+```
+
+GitLab and Azure, in the script that runs `clerk check --base "$BASE"`: `clerk deps --base "$BASE"`.
+
+For private packages, first read [Private packages](work-on-a-restricted-network.md#private-packages).
+
 ## Make warnings fail pull requests
 
-New projects get `ci_fail_on = "warn"` under `[checks]`: in CI, warnings fail a pull request too, but only for lines the change adds, so existing code never blocks anyone, while local commits stay gentle. The warnings of `clerk scan` count too. Set it to `"block"` if only blocking findings should fail, or set `fail_on = "warn"` to apply it everywhere, including commits and the agent's stop guard. See [What fails a check](../reference/configuration.md#what-fails-a-check) for how the clerk detects CI.
+New projects get `ci_fail_on = "warn"` under `[checks]`: in CI, warnings fail a pull request too, but only for lines the change adds, so existing code never blocks anyone, while local commits stay gentle. The warnings of `clerk scan` and `clerk deps` count too, such as a package first published last week. Set it to `"block"` if only blocking findings should fail, or set `fail_on = "warn"` to apply it everywhere, including commits and the agent's stop guard. See [What fails a check](../reference/configuration.md#what-fails-a-check) for how the clerk detects CI.
 
 ## Run your own linters
 

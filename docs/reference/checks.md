@@ -154,8 +154,8 @@ Nor does it see `--collect-only`, `--ignore-glob`, `-o` or `-c` in `addopts`, Go
 | --------------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
 | `security-issue`      | block   | `clerk scan`: Semgrep found a likely security flaw that the change caused. High-severity results block, others warn |
 | `security-scan`       | warn    | `clerk scan` did not run or finish: in CI that always blocks. Or it did not read a changed file: a warning if someone can cure it, else a notice |
-| `dependency-missing`  | block   | `clerk deps`: a new dependency does not exist on its registry                                                 |
-| `dependency-new`      | warn    | `clerk deps`: a new dependency was first published under `min_age_days` ago                                   |
+| `dependency-missing`  | block   | `clerk deps`: a new dependency does not exist on its registry, or was `not looked up` (in CI always a block)  |
+| `dependency-new`      | warn    | `clerk deps`: a new dependency, not in Go, was first published under `min_age_days` ago                       |
 | `dependency-unpinned` | warn    | A new dependency with no version, `*` or `latest`                                                             |
 | `dependency-source`   | warn    | A new dependency from git, a URL or a path instead of a registry                                              |
 | `lockfile-drift`      | warn    | A manifest gained dependencies but its lockfile did not change                                                |

@@ -57,6 +57,16 @@ jobs:
           else
             clerk check --base HEAD~1
           fi
+      # Looks up each package that the change adds, so it needs the network. It fails on
+      # one that does not exist, and on one it could not look up. For a private package,
+      # see [deps] known in .clerk/config.toml.
+      - name: Package lookup
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            clerk deps --base "origin/$BASE_REF"
+          else
+            clerk deps --base HEAD~1
+          fi
       # Your project's own linter and type checker catch what the clerk does not, such
       # as type errors. Uncomment once this job installs your project's tools, or run
       # them in your existing pipeline.

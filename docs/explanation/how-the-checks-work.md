@@ -32,7 +32,15 @@ Mutants live in a throwaway detached worktree, so the developer's files are neve
 
 Dependency checks read manifests in the diff (package.json, requirements files, pyproject.toml, Cargo.toml, go.mod). Offline checks run on every commit: unpinned versions, git, URL or path sources, and a lockfile that did not change with its manifest.
 
-`clerk deps` is the one online command. It looks each new registry dependency up with the standard library's HTTP client, blocks names that do not exist (the main defence against invented package names) and warns on packages first published within `min_age_days`, since a squatted name is usually new. Registry URLs are configurable for mirrors. A network failure warns rather than blocks.
+`clerk deps` reads manifests and lockfiles whole, and compares them with the same files where the branch began, so a new version of a package is not looked up again. It looks each new registry dependency up with the standard library's HTTP client, blocks names that do not exist (the main defence against invented package names) and warns on packages first published within `min_age_days`, since a squatted name is usually new. Registry URLs are configurable for mirrors. Where it could not look, it says `not looked up`: that blocks in CI and warns elsewhere, the agent's install check and the push included. In CI a branch is judged by the settings of its base, and nobody is asked while those have a mistake. The install check and the push do not have that last guard. No redirect to another host is followed.
+
+What it cannot do:
+
+- **Undo an install.** A package that an agent installed has already run by the time CI looks.
+- **Tell a squatted name from a real one** once it is over `min_age_days` old, or a new Go module from an old one.
+- **Know a private registry that only `.npmrc`, `pyproject.toml` or `requirements.txt` names.** Unless a lockfile shows it, the name goes to the public registry.
+- **Read every lockfile.** It reads those of uv, Poetry, PDM, Cargo and npm (not version 1). A changed `yarn.lock`, `pnpm-lock.yaml` or other unread one gets a notice that names it.
+- **Read every table.** Packages under `[tool.hatch.build]`, `[tool.uv.extra-build-dependencies]` or another tool's own table in `pyproject.toml` are not seen, unless a lockfile names them.
 
 ## Security analysis
 
