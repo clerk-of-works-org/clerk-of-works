@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 from pathlib import Path
@@ -435,7 +436,8 @@ class PageTests(unittest.TestCase):
         self.assertIn("make-the-check-required.md", (HERE / "zensical.toml").read_text())
         setting_up = page("how-to/set-up-a-project.md")
         self.assertIn("### The pre-commit framework\n", setting_up)
-        self.assertIn(pre_commit_yaml_block(), setting_up, "card: the page gives the entry")
+        entry = textwrap.indent(pre_commit_yaml_block(), "    ")
+        self.assertIn(entry, setting_up, "card: the page gives the entry")
         self.assertIn("pre-commit install", setting_up)
         guards = " ".join(page("explanation/runtime-guards.md").split())
         self.assertIn("Clerk cannot stop an agent deleting `.git`", guards)
