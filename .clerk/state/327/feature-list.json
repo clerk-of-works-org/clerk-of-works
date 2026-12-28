@@ -1,5 +1,0 @@
-{
-  "task": "327",
-  "title": "fix: guard the person-only commands in the commands themselves, not by searching text (#199 step 5)",
-  "features": []
-}

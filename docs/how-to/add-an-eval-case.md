@@ -13,9 +13,10 @@ mise run evals
 ```
 
 ```text
-Caught 61 of 61 problems.
-Stayed quiet on 27 of 27 clean changes.
-Known gaps: 0 (not caught yet; see each case's known_gap note).
+Caught <n> of <n> problems.
+Stayed quiet on <n> of <n> clean changes.
+Said what it could not check in <n> of <n> cases.
+Known gaps: <n> (not caught yet; see each case's known_gap note).
 ```
 
 The numbers grow as cases are added. Any miss or false alarm fails the run. The unit test suite runs every case too, so CI fails if the clerk stops catching something or starts raising a false alarm.
@@ -44,7 +45,4 @@ A new rule needs a case that catches it: the unit tests fail without one. [Eval 
 
 [Eval case format](../reference/eval-cases.md) lists every key and placeholder.
 
-## Current known gaps
-
-- `gap-merge-gate-command-cannot-start`: a gate command that cannot start is reported as a clash (#239).
-- `gap-tightening-after-the-branch-changed-a-base-assertion`: once a branch changes an assertion on main, tightening a test it added is reported as `test-weakening` (#251).
+The known gaps are the cases in `evals/cases/` whose names start with `gap-`. Each has a `known_gap` note that says why it is not caught yet.

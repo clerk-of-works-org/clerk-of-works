@@ -21,6 +21,7 @@ from pathlib import Path
 
 from clerk_of_works import git, paths, setup
 from clerk_of_works.checks import files
+from clerk_of_works.config import Config
 from clerk_of_works.config import load as load_config
 from clerk_of_works.findings import Finding, shown
 from clerk_of_works.session import SessionState, saved
@@ -402,9 +403,26 @@ def _is_hook(key: str, folders: list[str]) -> bool:
     return key.rpartition("/")[0] in (*folders, ".husky")
 
 
+def _let_go(key: str, old: str, new: str, folders: list[str], config: Config) -> bool:
+    """Whether main lets agents edit this file. Not a link or a folder, before or now, nor a
+    file that a linked folder leads to: each can be the copy that governs. Nor a git hook."""
+    root = config.root
+    if not all(not there or there.startswith("file:") for there in (old, new)):
+        return False
+    # Not ``resolve``: before Python 3.13 it raises on a link that leads back to itself.
+    if os.path.realpath(root / key) != os.path.join(os.path.realpath(root), *key.split("/")):
+        return False
+    if _is_hook(key, folders) or not config.let_go(key):
+        return False
+    # Another worktree is looked at without its hooks, so its folders are asked for here.
+    return bool(folders) or not _is_hook(key, [_name(root, p) for p in _git_answers(root, True)[1]])
+
+
 def _differences(first: Look, now: Look, state: SessionState) -> dict[str, str]:
     """What differs from the first look, or cannot be compared with it, and what is there."""
     root = Path(first.root)
+    # Made anew at each look, so that a `git fetch` in the session counts.
+    config = Config(root, {"paths": {"protected": first.patterns}})
     before = first.seen | state.clerk_hooks
     unlisted = tuple("" if k == "./" else k for k in now.seen if k.endswith("/"))
     found = {}
@@ -420,7 +438,8 @@ def _differences(first: Look, now: Look, state: SessionState) -> dict[str, str]:
             found[_CANNOT + key] = new  # apart, so that what was said of a change is kept
             continue
         settled = [_CANNOT + key]
-        if old == new or {old, new} <= {"", _FOLDER}:
+        same = old == new or {old, new} <= {"", _FOLDER}
+        if same or _let_go(key, old, new, now.folders, config):
             settled.append(key)
         else:
             found[key] = new

@@ -1,5 +1,0 @@
-{
-  "task": "331",
-  "title": "harden: the working-folder and end-of-session checks read tracked files as commit and CI do (#272 step 2)",
-  "features": []
-}
