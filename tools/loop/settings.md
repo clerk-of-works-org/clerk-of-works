@@ -43,7 +43,8 @@ For pytest, `all` and `some` can both be `python -m pytest -q`, and `count` `'(\
 | --- | --- |
 | `gates.toml` | `owner`, the account that decides |
 | `roles.toml` | The models, if others do the work |
-| `start.toml` | `switch`, the number of the project's own issue that turns starts on, or 0 |
+| `start.toml` | `switch`, the number of the project's own issue that turns starts on, or 0. `requests` and `cards`: how many open requests, or cards that wait for the owner, pause new offers |
+| `order.toml` | `order`, the project's own issues in the order to offer them, and `[after]`, which of them wait for others. Without the file no order is kept: nothing is offered, and any merged request starts |
 | `carry.toml` | `ci`: the project's own steps, each with the CI checks that show it. Name only `test` and names from `[steps]`, and none that the project lacks, or nothing is carried. `defining`: see below |
 | `loop_guard/config.toml` | `trusted_authors`, `agent_authors`, `former_repositories`, where a name left there still leads here, and `required_checks` |
 | `main_check/config.toml` | `app`, `people`, `defining`, `judge` and `tests`. A project without main-check deletes the file |

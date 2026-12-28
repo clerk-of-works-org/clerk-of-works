@@ -24,6 +24,7 @@ EXITS = dict.fromkeys(
 EXITS |= dict.fromkeys(("would start:", "would tell:", "would ask:", "no answer yet:"), 3)
 EXITS |= dict.fromkeys(("no start:", "stop:", "already asking:", "no longer asked:", "no:"), 4)
 EXITS |= {"request:": 0, "not yet:": 3, "no request:": 4}
+EXITS |= {"next:": 0, "refresh:": 0, "keep:": 0, "nothing next:": 3, "close:": 4}
 EXITS |= {"could not read:": wait.COULD_NOT_READ}
 BY_SETTINGS = "settings"  # what a card says in place of a model
 FIELDS = ("engineer", "reviewer", "size", "first-line", "files")
@@ -362,7 +363,7 @@ def github_number(text: str) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    from tools.loop import start_plan, start_watch  # they need this file
+    from tools.loop import start_next, start_plan, start_watch  # they need this file
 
     parser = argparse.ArgumentParser(
         prog="python3 -m tools.loop.start",
@@ -380,6 +381,7 @@ def _parser() -> argparse.ArgumentParser:
             "start one role's part of the plan that this request asks for",
         ),
         ("request", start_plan.request, "issue", "write the request for a plan of this issue"),
+        ("next", start_next.offer, "", "what main's order offers next, and why; it only reads"),
         ("still", still, "comment", "whether what this record started may go on"),
         ("watch", start_watch.watch, "", "tell the owner what waits for them"),
         ("ask", ask.ask, "number", "ask the owner on this pull request, or issue if none"),
@@ -389,13 +391,16 @@ def _parser() -> argparse.ArgumentParser:
         made[name].set_defaults(run=run)
         if number:
             made[name].add_argument(number, type=github_number)
-        if name not in ("still", "request"):
+        if name not in ("still", "request", "next"):
             made[name].add_argument("--post", action="store_true", help="write to GitHub")
     for name, kind in (("card", Card), ("plan", start_plan.Request)):
         made[name].set_defaults(kind=kind)
         made[name].add_argument("--role", choices=kind.pair, required=True)
         made[name].add_argument("--model", required=True, help="the session's own")
     made["request"].add_argument("--checkout", default=".", help="the folder to write it in")
+    made["next"].add_argument(
+        "--mine", type=github_number, metavar="pull", help="whether this open request stays"
+    )
     for name in ("--question", "--advice", "--if-no-answer"):
         made["ask"].add_argument(name, required=True)
     made["ask"].add_argument("--option", action="append", required=True, help="two to four times")

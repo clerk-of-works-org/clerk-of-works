@@ -1,0 +1,9 @@
+# The order of work: which issue `start next` offers for a plan, first to last. It starts nothing:
+# a plan starts when the owner merges its request, and only while its issue is in this list.
+# Taking a number out withdraws it. Anybody may propose a change, and only the owner's merge makes
+# it. tools/loop/start_plan.py reads this file from main.
+order = [179, 490, 491, 477, 268, 487, 198, 498]
+
+# An issue that is offered only once others are closed as completed: `268 = [477]`. It holds back
+# offers only, never an open or a merged request.
+[after]

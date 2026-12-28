@@ -15,9 +15,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.loop import start, start_plan
+from tools.loop import start, start_plan, wait
 
 from tests import test_card_368 as card
+from tests import test_card_369 as offers
 from tests import test_card_418 as plans
 from tests.test_card_368 import (
     AGENT,
@@ -143,7 +144,7 @@ class AskTests(unittest.TestCase):
             "--advice": whole[:4] + whole[6:] + [*self.TWO],
             "--if-no-answer": [*whole[:6], *self.TWO],
             "--option": whole,
-            "{card,plan,request,still,watch,ask,answer}": [],
+            "{card,plan,request,next,still,watch,ask,answer}": [],
             "--role": ["card", "377", "--model", OPUS],
             "--model": ["card", "377", "--role", "engineer"],
             "pull": ["card", "--role", "engineer", "--model", OPUS],
@@ -1074,6 +1075,158 @@ class PlanTests(plans.CardTests):
                 self.assertEqual([] if told else [(360, [OWNER])], said.taken_off)
                 self.assertEqual(told != [], any(merged in one["body"] for one in said.comments))
 
+
+class NextTests(offers.CardTests):
+    """What the card for #369 says and its own tests let through, with their helpers."""
+
+    run_it = StartTests.run_it
+    DAY = 24 * 60  # minutes
+
+    def test_every_other_broken_order(self):
+        for broken in ("order = [0]\n", "order = [501]\nafter = 1\n", "order = 501\n",
+                       "order = [501]\n[after]\n501 = 502\n", "order = [501]\nmore = 1\n",
+                       "order = [501]\n[after]\n501 = [502, 502]\n",
+                       "order = [501]\n[after]\n0501 = [502]\n"):  # fmt: skip
+            with self.subTest(broken):
+                self.next("N1", offers.COULD_NOT, offers.World(broken))
+        said = self.run_it(offers.World("order = [\n"), "request", "501", "--checkout", "/nowhere")
+        self.says_unread("N1, no request on a broken order", said)
+
+    def test_an_order_that_was_taken_away_is_not_no_order(self):
+        world = offers.World()
+        del world.data["trees"][world.data["main"][0]][offers.ORDER]
+        self.next("N1", offers.COULD_NOT, world)
+        self.says_unread("N1, nor does a request start", self.start(world))
+
+    def test_a_missing_limit(self):
+        world = offers.World()
+        world.main_holds(offers.START_FILE, SETTINGS + "loops = 2\nrequests = 1\n")
+        self.next("the limits", offers.COULD_NOT, world)
+
+    def test_a_number_that_is_no_issue_here(self):
+        world = offers.World("order = [601, 503, 501, 502]\n")
+        world.opened(601, 777)["user"] = user(card.OUTSIDER)
+        moved = world.other(503) | {"html_url": "https://github.com/a/b/issues/9"}
+        world.data["issues"]["503"] = moved
+        text = self.offers("a pull request, and a moved issue", 501, world)
+        self.passes("a pull request", 601, "no issue", text)
+        self.passes("a moved issue", 503, "no issue", text)
+        get = wait.Reader.get
+
+        def deleted(reader, path, status="HTTP 410"):
+            if path == "issues/501":
+                raise wait.ReadError(status)
+            return get(reader, path)
+
+        with mock.patch.object(wait.Reader, "get", deleted):
+            self.offers("a deleted issue", 502, world)
+        with mock.patch.object(wait.Reader, "get", lambda *a: deleted(*a, status="HTTP 500")):
+            self.next("an issue that cannot be read", offers.COULD_NOT, world)
+
+    def test_an_issue_with_no_text(self):
+        world = offers.World()
+        world.data["issues"]["501"]["body"] = " \n"
+        self.passes("no text", 501, "no text", self.offers("no text", 502, world))
+
+    def test_who_closed_it(self):
+        world = offers.World()
+        world.shut(601, 501, card.OUTSIDER)
+        world.data["closed_by"]["601"] = None
+        self.offers("closed by nobody that GitHub names", 502, world)
+        world = offers.World("order = [501, 360]\n", minutes=7 * 60)
+        world.shut(601, 360, OWNER, card=True)["closed_at"] = world.at(-60)
+        self.offers("he closed a card before that request was merged", 360, world)
+        world = offers.World("order = [501, 360]\n", minutes=7 * 60)
+        gone = world.shut(601, 360, OWNER)
+        self.offers("he closed a double while it could still start", 360, world)
+        gone["closed_at"] = world.at(6 * 3600 + 60)
+        self.offers("he closed the next request, after 6 hours", 501, world)
+
+    def test_when_a_plan_ended(self):
+        order = "order = [501, 360]\n"
+        world = offers.World(order, minutes=8 * self.DAY)
+        world.runs()
+        gone = world.shut(601, 360, OWNER)
+        gone["closed_at"] = world.at(6 * self.DAY * 60)
+        self.offers("a week after its start, closed before that", 360, world)
+        gone["closed_at"] = world.at(7 * self.DAY * 60 + 60)
+        self.offers("a week after its start, closed after that", 501, world)
+        world = offers.World(order)
+        record = world.runs()
+        world.shut(601, 360, card.AGENT, card=True)
+        self.offers("the loop closed its card", 360, world)
+        world = offers.World(order)
+        record = world.runs()
+        world.comment(card.AGENT, f"BUILD ENDED {record['id']}: x", world.at(90))
+        world.shut(601, 360, OWNER)
+        self.offers("an end in other words, then he closed the next request", 501, world)
+        world = offers.World(order)
+        planner = world.data["comments"]["360"]
+        world.runs()
+        world.loop(400, 360, brief=planner[0]["html_url"], card=True).update(
+            state="closed", closed_at=world.at(100), body=card.report(planner[0]["html_url"], 360)
+        )
+        world.shut(601, 360, OWNER)
+        self.offers("its card, by its brief, closed first", 501, world)
+
+    def test_what_is_in_work(self):
+        world = offers.World()
+        world.opened(601, 501, card=True)
+        world.data["reviews"]["601"] = []
+        text = self.offers("a card with no review", 502, world)
+        self.passes("a card with no review", 501, "in work .*/pull/601", text)
+        for change in ({"base": {"ref": "other", "sha": card.BASE}}, {"body": "Refs #501\n"}):
+            with self.subTest(change):
+                world = offers.World()
+                world.opened(601, 501).update(change)
+                self.offers("no request into main", 501, world)
+        world = offers.World()
+        world.opened(601, 501)
+        world.loop(400, 501)
+        text = self.offers("a request beside a build", 502, world)
+        self.assertRegex(text, "(?m)^- .*/pull/601 is not needed: a build .*/pull/400")
+
+    def test_a_ready_that_does_not_count(self):
+        for change in ({"state": "DISMISSED"}, {"commit_id": "8" * 40}, {"state": "PENDING"},
+                       {"user": user(card.OUTSIDER)}):  # fmt: skip
+            with self.subTest(change):
+                world = offers.World()
+                world.main_holds(offers.START_FILE, SETTINGS + "requests = 1\ncards = 1\n")
+                world.opened(601, 777, card=True)
+                self.next("control: it waits", offers.NOTHING, world)
+                world.data["reviews"]["601"][0].update(change)
+                self.offers("it does not wait", 501, world)
+
+    def test_which_request_is_refreshed(self):
+        world = offers.World()
+        for number, issue in ((601, 502), (602, 501)):
+            world.data["behind"] = [*world.data.get("behind", []),
+                                    world.opened(number, issue)["head"]["sha"]]  # fmt: skip
+        text = self.next("the first in the order", offers.REFRESH, world)
+        self.assertIn("/pull/602", text.splitlines()[0])
+        world = offers.World()
+        head = world.opened(601, 501)["head"]["sha"]
+        del world.data["trees"][head][plans.path_of(501)]
+        self.next("one that lost its file", offers.REFRESH, world)
+        world.data["trees"][head][plans.path_of(501)] = plans.asks(501, count=2)
+        self.next("the file's own count", offers.NOTHING, world)
+
+    def test_mine_that_is_no_open_request(self):
+        world = offers.World()
+        world.shut(601, 501, card.AGENT)
+        for number in ("601", "999"):
+            self.next("not open", offers.CLOSE, world, "--mine", number)
+        self.next("no order", offers.NOTHING, offers.World(""), "--mine", "601")
+
+    def test_the_other_role_does_not_start_on_a_broken_order(self):
+        world = offers.World()
+        self.keep(world)
+        world.main_holds(offers.ORDER, "order = [\n")
+        self.says_unread("N1", self.start(world, "challenger"))
+
+
+for inherited in [name for name in dir(offers.CardTests) if name.startswith("test_")]:
+    setattr(NextTests, inherited, None)  # they run in their own file
 
 for inherited in [name for name in dir(plans.CardTests) if name.startswith("test_")]:
     setattr(PlanTests, inherited, None)  # they run in their own file

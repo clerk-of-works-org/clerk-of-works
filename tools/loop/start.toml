@@ -8,3 +8,7 @@ switch = 456
 minutes = 30
 # How many loops may run at once before a new plan waits. Builds count, but never wait.
 loops = 5
+# How many open requests for a plan pause new offers (`start next`). It holds back nothing merged.
+requests = 1
+# How many cards that wait for the owner pause new offers. It holds back nothing merged either.
+cards = 2
