@@ -249,6 +249,7 @@ class CardTests(unittest.TestCase):
                 self.assertIn(f"{path}:{line} [block] dependency-missing: `invented`", finding)
                 self.assertIn("| fix: ", finding)
                 self.assertNotIn(ALL, said)
+                self.assertIn("1 missing", said)
                 self.assertEqual(code, 1, said)
                 self.assertIn("real", asked)
                 for other in ("app", "fork", "alias"):
@@ -270,9 +271,25 @@ class CardTests(unittest.TestCase):
             source = 'source = { registry = "https://pkgs.example.com/simple" }\n'
             result = self._clerk({"uv.lock": _toml_lock(("acme", source))}, "[checks]\n")
             self._left_out(result, 1, "N2", "acme", "pkgs.example.com", "pypi_url")
+        there = "https://pkgs.example.com"
+        legacy = f'[package.source]\ntype = "legacy"\nurl = "{there}/simple"\n'
+        resolved = {"node_modules/acme": {"resolved": f"{there}/acme-1.0.0.tgz"}}
+        for path, setting, text in (
+            ("poetry.lock", "pypi_url", _toml_lock(("acme", legacy))),
+            ("Cargo.lock", "crates_url", _toml_lock(("acme", f'source = "registry+{there}/i"\n'))),
+            ("Cargo.lock", "crates_url", _toml_lock(("acme", f'source = "sparse+{there}/i/"\n'))),
+            ("package-lock.json", "npm_url", _npm_lock(**resolved)),
+        ):
+            with self.subTest("a registry of its own", path=path):
+                result = self._clerk({path: text}, "[checks]\n")
+                self._left_out(result, 1, "N2", "acme", "pkgs.example.com", setting)
         with self.subTest("main's config cannot be used"):
             result = self._clerk({REQS: "acme==1\n"}, "[deps]\npypi_url = 7\n")
             self._left_out(result, 1, "N2", "[deps]")
+        with self.subTest("main's config has a setting from a later release"):
+            code, said = self._clerk({REQS: "acme==1\n"}, self._config() + "\n[wibble]\nx = 1\n")
+            self.assertEqual(code, 0, said)
+            self.assertIn(ALL, said)
         with self.subTest("a login in the address"):
             word = "hunter" + "2"
             config = self._config(self.own.url.replace("//", f"//me:{word}@"))
@@ -286,8 +303,10 @@ class CardTests(unittest.TestCase):
         code, said = self._clerk({REQS: "invented==1\n", CONFIG: off})
         self.assertEqual(code, 1, f"N3\n{said}")
         self.assertIn("[block] dependency-missing", said, "N3")
-        code, said = self._clerk({REQS: "invented==1\n", CONFIG: off}, named=False)
-        self.assertEqual(code, 1, f"N3, with no --base\n{said}")
+        for config in (off, self._config() + '[team]\nbase = "feature"\n'):
+            with self.subTest("no --base, so the branch would name its own judge", config=config):
+                result = self._clerk({REQS: "invented==1\n", CONFIG: config}, named=False)
+                self._left_out(result, 1, "N3", "--base")
         code, said = self._clerk({REQS: "invented==1\n"}, off)
         self.assertEqual((code, self.own.asked), (0, []), said)
         self.assertIn("no package was looked up", said, "N1")
