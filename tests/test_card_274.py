@@ -30,6 +30,7 @@ FILES = {
 ZEROS = "0" * 40
 NO_PUSH = ("web", "schedule", "api", "trigger", "pipeline")
 GONE = "1234567890" * 4  # a full id that no clone holds
+FLOW = ".github/workflows/ours.yml"
 CLEAN, KEY = "x = 1\n", f'KEY = "{FAKE_AWS_KEY}"\n'
 
 # The fixed words on the card. The tests read no others.
@@ -190,12 +191,16 @@ class Card274(unittest.TestCase):
     @unittest.expectedFailure
     def test_n2_a_push_is_compared_with_where_it_began(self):
         for host in ("github", "gitlab"):
-            before = self.commits(CLEAN, CLEAN + "y = 2\n", CLEAN + "z = 3\n")
+            before = self.repo.git("rev-parse", "HEAD").strip()
+            self.repo.stage(FLOW, "name: ours\n")
+            self.commits(CLEAN, CLEAN + "y = 2\n", CLEAN + "z = 3\n")
             with self.subTest(host, key="none"):
                 code, said = self.run_it(host, before)
                 self.assertEqual(code, 0, said)
                 self.assertNotIn(LAST_ONLY, said, "card: the whole push was checked")
                 self.assertEqual(self.bases(), {before}, "card: every step uses the same start")
+                if host == "github":
+                    self.assertIn(f"zizmor {FLOW}", self.calls, "card: the workflow check too")
             for place in range(3):
                 files = [CLEAN + f"n = {place}\n"] * 3
                 files[place] = KEY
@@ -219,6 +224,8 @@ class Card274(unittest.TestCase):
                     self.assertIn(LAST_ONLY, said, "N2")
                     self.assertNotEqual(code, 0, "N2: it reads as a pass")
                     self.assertIn(BY_HAND, said, "card: how to check the rest")
+                    last = self.repo.git("rev-parse", "HEAD~1").strip()
+                    self.assertEqual(self.bases(), {last}, "card: the other steps still run")
         self.commits(KEY)
         for host in ("github", "gitlab"):
             with self.subTest(host, key="in the last commit"):
@@ -227,7 +234,11 @@ class Card274(unittest.TestCase):
     @unittest.expectedFailure
     def test_a_run_that_no_push_began_passes_and_says_what_it_checked(self):
         self.commits(CLEAN, CLEAN)
-        runs = [("github", "web"), *(("gitlab", source) for source in NO_PUSH)]
+        runs = [
+            ("github", "web"),
+            ("github", "schedule"),
+            *(("gitlab", source) for source in NO_PUSH),
+        ]
         for host, source in runs:
             with self.subTest(host, source=source):
                 code, said = self.run_it(host, "", source)
@@ -237,7 +248,7 @@ class Card274(unittest.TestCase):
             with self.subTest("gitlab", source=source):
                 self.assertNotEqual(self.run_it("gitlab", "", source)[0], 0, "N2: maybe a push")
         self.commits(KEY)
-        for host, source in runs[:2]:
+        for host, source in runs[:3]:
             with self.subTest(host, source=source, key="in the last commit"):
                 self.assertNotEqual(self.run_it(host, "", source)[0], 0, "a finding still fails")
 
@@ -312,6 +323,12 @@ class Card274(unittest.TestCase):
                 self.assertRegex(said('"clerk-of-works==0.0.1"', path), want, "card: doctor")
                 self.assertRegex(said('"clerk-of-works"', path), "^info .*newest", "card: doctor")
                 self.assertEqual(said(f'"clerk-of-works=={__version__}"', path), "")
+                self.assertEqual(said('"clerk-of-works>=0.0.1"', path), "", "card: doctor")
+                old = said('"clerk-of-works"', path)
+                self.assertIn("CLERK_PACKAGE", old, "card: doctor says what to change")
+                self.assertNotIn("CLERK_REF", old, "card: this file has no such line")
+                both = said('"clerk-of-works==0.0.1"\n  CLERK_REF: "v0.0.1"', path)
+                self.assertIn("CLERK_REF", both, "card: doctor names both lines")
                 login = "me:" + "hunter" + "2"
                 own = f'"clerk-of-works @ https://{login}@mirror.example/clerk.whl"'
                 self.assertEqual(said(own, path), "", "your own source is your business")
