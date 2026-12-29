@@ -19,7 +19,7 @@ from clerk_of_works.caught import CI_VARIABLES
 from tests.helpers import FAKE_AWS_KEY, TempRepo
 
 ROOT = Path(__file__).parent.parent
-CONFIG = '[paths]\nsecrets_allow = ["fixtures/**"]\nforbidden_allow = ["fixtures/**"]\n'
+CONFIG = '[paths]\nsecrets_allow = ["fixtures/**"]\nforbidden_allow = ["samples/**"]\n'
 STRICT = CONFIG + '[checks]\nfail_on = "warn"\nci_fail_on = "warn"\n'
 MODES = {"commit": ["--staged"], "folder": ["--worktree"], "ci": ["--base", "main"]}
 FILLER = "".join(f"value_{n} = {n}\n" for n in range(20))
@@ -45,6 +45,14 @@ def put(path: str, text: str) -> Change:
 def put_bytes(repo: TempRepo, path: str, data: bytes) -> None:
     (repo.root / path).write_bytes(data)
     repo.git("add", path)
+
+
+def both(*changes: Change) -> Change:
+    return lambda repo: [change(repo) for change in changes]
+
+
+def delete(path: str) -> Change:
+    return lambda repo: repo.git("rm", "-q", path)
 
 
 def move(old: str, new: str, text: str | None = None, staged: bool = True) -> Change:
@@ -129,6 +137,14 @@ def nothing(repo: TempRepo) -> None:
     pass
 
 
+LONG = pointer("0", "".join(f"x-{n} {n}\n" for n in range(9)))
+
+
+def runs(repo: TempRepo) -> None:
+    (repo.root / "big.bin").chmod(0o755)
+    repo.git("update-index", "--chmod=+x", "big.bin")
+
+
 STAND_INS: dict[str, tuple[Change, Change, str, str]] = {
     "a pointer that is new": (nothing, put("big.bin", pointer("a")), "big.bin", "lfs-pointer"),
     "a pointer that changed": (
@@ -161,6 +177,46 @@ STAND_INS: dict[str, tuple[Change, Change, str, str]] = {
         "big.bin",
         "lfs-pointer",
     ),
+    "a pointer with blank lines before it": (
+        nothing,
+        put("big.bin", f"\n\n{pointer('a')}"),
+        "big.bin",
+        "lfs-pointer",
+    ),
+    "a pointer renamed and changed": (
+        put("a.bin", LONG.replace("oid sha256:0", "oid sha256:1")),
+        move("a.bin", "big.bin", LONG),
+        "big.bin",
+        "lfs-pointer",
+    ),
+    "a pointer that git shows as binary": (
+        put(".gitattributes", "*.bin -diff\n"),
+        put("big.bin", pointer("a")),
+        "big.bin",
+        "lfs-pointer",
+    ),
+    "a pointer that can be run": (
+        nothing,
+        both(put("big.bin", pointer("a")), runs),
+        "big.bin",
+        "lfs-pointer",
+    ),
+    "a file that becomes a submodule": (
+        put("vendor/lib", "a file\n"),
+        both(delete("vendor/lib"), library(1)),
+        "vendor/lib",
+        "submodule",
+    ),
+    "a submodule renamed and moved": (
+        library(1, "old/lib"),
+        lambda repo: (
+            repo.git("rm", "-q", "-f", "--cached", "old/lib"),
+            (repo.root / "old").rename(repo.root / "vendor"),
+            library(2)(repo),
+        ),
+        "vendor/lib",
+        "submodule",
+    ),
     "a submodule that leaves the folder": (
         library(1, "fixtures/lib"),
         lambda repo: (
@@ -185,13 +241,22 @@ class Card272Tests(unittest.TestCase):
         cases = {
             "no line changed": move("fixtures/a.py", "src/a.py"),
             "another line changed": move("fixtures/a.py", "src/a.py", f"{KEYED}other = 1\n"),
+            "another file deleted": both(move("fixtures/a.py", "src/a.py"), delete("lib/z.py")),
         }
+        start = both(start, put("lib/z.py", "z = 1\n"))
         for name, change in cases.items():
             for mode, said in judge(start, change).items():
                 with self.subTest(name, mode=mode):
                     what = "card: a file that leaves an allowed folder is scanned whole"
                     self.assertEqual(([STOPS], 1), (found(said), said[0]), what)
                     self.assertEqual(21, json.loads(said[1])["findings"][0]["line"])
+
+        copies = both(*(put(f"{name}.py", KEYED) for name in ("fixtures/a", "fixtures/b", "lib/z")))
+        moves = [move(f"fixtures/{name}.py", f"src/{name}.py") for name in "ab"]
+        for mode, said in judge(copies, both(*moves, delete("lib/z.py"))).items():
+            with self.subTest("two moved, one ordinary copy deleted", mode=mode):
+                what = "card: one deletion excuses one file"
+                self.assertEqual([("secrets", "block")], [f[:2] for f in found(said)], what)
 
     @unittest.expectedFailure
     def test_a_moved_file_is_read_as_a_new_one_is(self):
@@ -279,12 +344,12 @@ class Card272Tests(unittest.TestCase):
 
     @unittest.expectedFailure
     def test_the_summary_does_not_count_it_as_checked(self):
-        def both(repo: TempRepo) -> None:
+        def all_three(repo: TempRepo) -> None:
             library(2)(repo)
             repo.stage("big.bin", pointer("b"))
             repo.stage("notes.txt", "one line\n")
 
-        for mode, (_, out) in judge(library(1), both, form="text").items():
+        for mode, (_, out) in judge(library(1), all_three, form="text").items():
             with self.subTest(mode=mode):
                 last = next(line for line in out.splitlines() if line.startswith("clerk: "))
                 expected = "clerk: 0 blocking, 0 warnings, 2 to review (1 file, 1 added line)"
@@ -356,7 +421,7 @@ class Card272Tests(unittest.TestCase):
                     self.assertEqual(([], 0), (found(said), said[0]))
 
     def test_a_forbidden_file_that_leaves_an_allowed_folder_is_blocked(self):
-        said = judge(put("fixtures/x.pfx", FILLER), move("fixtures/x.pfx", "src/x.pfx"))
+        said = judge(put("samples/x.pfx", FILLER), move("samples/x.pfx", "src/x.pfx"))
         for mode, answer in said.items():
             with self.subTest(mode=mode):
                 self.assertEqual([("forbidden-files", "block", "src/x.pfx")], found(answer))
