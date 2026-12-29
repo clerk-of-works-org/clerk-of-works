@@ -1,7 +1,7 @@
 # Card for #477: the main check runs on a project that is not Clerk's own
 **Outcome.** Another project copies the main check, says how its tests run and which files matter, and gets the same answers as here. Whatever it forgets to list waits for a person.
 
-Start: when merged
+Start: when approved
 Merge: Ryan
 
 ## Now, and after
@@ -20,7 +20,7 @@ Merge: Ryan
 - **N4.** A verdict for one commit counts for another, or does not say which main gave it. `test_n4_*`, and #364's `test_n3_*`
 
 ## Decisions for Ryan
-**Merging takes the advice, (a), in all.**
+**Approving takes the advice, (a), in all.**
 1. **How are the lists complete?** (a) They name what is ordinary, and all else waits. **Worse:** a new project waits often at first. (b) Only a command that looks for gaps: fewer waits, unseen gaps stay open.
 2. **And here?** (a) All else counts as ordinary, so today's files wait as before. **Worse:** the gap stays open, and later files with a usual name wait, such as `tests/conftest.py` or an edited `test_notes.md`. (b) List what is ordinary here too: safer, more waits.
 3. **The set-up steps move to a file of their own,** as each project installs differently. (a) Yes. **Worse:** Dependabot misses the `mise` action, unless you add that folder (step 1 at the end). (b) Each project edits the workflow.
@@ -36,11 +36,11 @@ Merge: Ryan
 ```loop-build
 engineer: settings
 reviewer: settings
-size: warn 460, block 580
+size: warn 540, block 680
 first-line: Closes #477
 files: tools/main_check/settings.py, tools/main_check/change.py, tools/main_check/cli.py, tools/main_check/suite.py, tools/main_check/files.py, tools/main_check/config.toml, tools/main_check/main-check.yml, tools/main_check/setup/action.yml, tools/main_check/README.md, tools/loop/settings.md, .gitignore, tests/test_card_477.py, tests/test_card_364.py, tests/test_card_438.py, tests/test_main_check.py, .clerk/state/477/
 ```
-Size counts all but tests, lines added and lines removed. In `tests/test_card_477.py` only the marks come off, and the line that defines `until_built`. Any other file: stop and ask. Never `.github/`: a person copies the draft. `tools/main_check` imports nothing from `tools/loop`: a project may have this check and no loop. It gets no version number: main's commit names the exact copy, and a number kept by hand can be wrong.
+Size counts all but tests, lines added and lines removed, this card's own too: about 85. In `tests/test_card_477.py` only the marks come off, and the line that defines `until_built`. Any other file: stop and ask. Never `.github/`: a person copies the draft. `tools/main_check` imports nothing from `tools/loop`: a project may have this check and no loop. It gets no version number: main's commit names the exact copy, and a number kept by hand can be wrong.
 ### Earlier tests that change, and no other
 - **`tests/test_card_364.py`:** its `SETTINGS` gets the line `ordinary = ["**"]`, or its ordinary changes would wait (N2). `test_e6_*`: the settings' `[suite]` `tests` is `{main}/.venv/bin/python {main}/tools/run_tests.py`, and each job in `runs` holds `python3 -m tools.main_check.suite` and `--change "$RUNNER_TEMP/change"`, and still no `discover`.
 - **`tests/test_card_438.py`, `test_n3_every_card_that_can_be_used_today_still_can`:** where the card's first file is under `tools/main_check/`, the answer is `WAITING`, not `PASSES`, as the check's own code now always waits. The words about the card stay.
@@ -51,7 +51,7 @@ Size counts all but tests, lines added and lines removed. In `tests/test_card_47
 - **Usual names of tests** stand there too: `test`, `tests` or `__tests__` as a folder anywhere, and `test_*`, `*_test.*`, `*.test.*`, `*.spec.*` in any. `KNOWN` holds them under `tests`. They make an edit or a deletion wait as `existing tests`, and put no file on a list: a new `more/tests/deploy.sh` waits as on no list.
 - **It must change nothing for the files that are here.** Files to come with a usual name do wait: decision 2. I compared the kinds of every path in this repository's history, 974 with the trial's own, old rule and new: none differed. Do that again and paste it, as no test shows a kind that is gained.
 - **A file on none of the project's `defining`, `judge`, `tests` and `ordinary`, nor in `KNOWN` for `defining`,** is of the kind `files on no list`, last in the order, decided like the others. `ordinary` takes nothing off another list. A new test on `tests` does not wait, as today. A deleted file counts, for every kind.
-- **Here:** `ordinary = ["**"]`, with a comment that says what that switches off. No other list changes.
+- **Here:** `ordinary = ["**"]`, with a comment that says what that switches off. No other list changes, nor the table `[cards]`, which #563 added while this was planned.
 ### How the tests run
 - **`[suite]`, new:** `prepare`, a list of commands, may be left out; `tests`, one command; `count`, a pattern with exactly one group, the number of tests that ran, the last match with `re.MULTILINE` in output and errors together. Only the output of `tests` counts, never that of `prepare`. The table may be missing, as #364's settings have none: the job then fails (N3). A table that cannot be used is a Trouble for every command. The README says that `count` must leave out skipped tests where the runner counts them apart. `tools/run_tests.py` does not, and stays as it is.
 - **`python3 -m tools.main_check.suite --settings <file> --change <folder>`** runs from main's checkout, and `{main}` is that folder, as a full path. `prepare` runs in main's folder: in the change's, `mise` would read the change's settings (N1). `tests` runs in the change's. Split as a shell would, with no shell, and the two folders put in after the split. Main's `.venv/bin` stands first in `PATH`. It exits 0 only if every command does and the count is above 0, and otherwise 1. The output is shown as it comes.
