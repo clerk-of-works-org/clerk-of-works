@@ -785,10 +785,19 @@ def _mutate(args: argparse.Namespace, root: Path) -> int:
 
 
 def _deps(args: argparse.Namespace, root: Path) -> int:
-    config = _load(root)
+    in_ci = _in_ci()
+    if in_ci and not (args.base or args.worktree):
+        return _report(deps.without_base().findings, "")
+    config = _branch_policy(root, args.base)
+    if config.severity("dependency-missing") == "off":
+        print('clerk: no package was looked up: [checks] dependency-missing is "off"')
+        return 0
     changes = _branch_changes(root, config, args.base, args.worktree)
-    count = len(deps.added_dependencies(changes, config.root))
-    return _report(deps.verify(changes, config), f"{count} new dependencies checked, all found")
+    refused = deps.unsettled(config)
+    result = deps.look_up(changes, config, required=in_ci, refused=refused)
+    print("\n".join([*(f.render() for f in result.findings), f"clerk: {result.summary()}"]))
+    fail_on = _fail_on(config, False, "worktree" if args.worktree else "base")
+    return 1 if has_blocking(result.findings, fail_on) else 0
 
 
 def _scan(args: argparse.Namespace, root: Path) -> int:
