@@ -12,6 +12,7 @@ from functools import cached_property
 
 from tools.loop import ask, wait
 from tools.loop.ask import Desk, when
+from tools.loop.in_place import builds_in_place
 from tools.loop.start import record_in
 from tools.loop.start_plan import (
     OUTSIDE,
@@ -243,7 +244,7 @@ class Backlog:
             for one in self._said(issue, HIS_END):
                 if when(one) > when(record):
                     return f"the owner chose to end its plan ({one['html_url']})"
-        for pull in self.requests[issue] + self.cards[issue]:
+        for pull in self.requests[issue] + self.cards[issue] + self._built(issue):
             if pull["state"] == "open" or pull["merged_at"]:
                 continue
             closed, number = moment(pull["closed_at"]), pull["number"]
@@ -256,6 +257,12 @@ class Backlog:
             if not self.desk.by_loop({"user": by}):
                 return f"a person closed {pull['html_url']} unmerged"
         return ""
+
+    def _built(self, issue: int) -> list[dict]:
+        """The pull requests that held its card, until its engineer took them over. Their first
+        line is then the build's."""
+        found = builds_in_place(self.desk, issue, self.pulls)
+        return [pull for pull in found if pull not in self.cards[issue]]
 
     def _after(self, issue: int) -> str:
         others = []
@@ -297,7 +304,7 @@ class Backlog:
             return None
         merged, comments = moment(request["merged_at"]), self.desk.comments(issue)
         # A card from before the merge is an older plan's, unless a record's pull request is it.
-        shut = [pull for pull in self.cards[issue]
+        shut = [pull for pull in self.cards[issue] + self._built(issue)
                 if pull["state"] != "open" and moment(pull["created_at"]) > merged]  # fmt: skip
         if records:
             if not shut and not any(

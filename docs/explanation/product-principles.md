@@ -13,7 +13,7 @@ Clerk of Works is a set of deterministic guardrails for AI-assisted software del
 ## What makes it different: protect these
 
 1. **It works in the background.** Most people never type a clerk command. New capability should reach people through a hook, CI output or the agent's context before it becomes a new command.
-2. **Agent-agnostic.** One core with thin adapters for Claude Code, GitHub Copilot and Kiro. Git hooks and CI cover every other agent, so a missing adapter never leaves a gap.
+2. **Agent-agnostic.** One core with thin adapters for Claude Code, GitHub Copilot and Kiro. Git hooks, and CI once you add it, cover every other agent, so a missing adapter costs the early feedback and the guards that run only in agent hooks, such as the scope fence, but not the checks at commit.
 3. **Deterministic.** Checks are code, not model calls. Every finding gives a file, line, rule and fix, and costs the agent one line of context.
 4. **Offline, standard library only.** The core has no runtime dependencies, so it installs and runs on locked-down networks. Network calls (registry lookups, the update check) are optional, time-limited, and give up quietly.
 5. **Language agnostic.** Quality checks work the same in C, C++, C#, Dart, Go, Java, JavaScript, Kotlin, PHP, Python, Ruby, Rust, Scala, Swift and TypeScript, plus Terraform.
@@ -24,7 +24,7 @@ Clerk of Works is a set of deterministic guardrails for AI-assisted software del
 ## Principles that settle arguments
 
 - **Only the code host's rules stop a merge.** The commit hook can be got round on the machine, and CI only shows what it found. [What the clerk protects](threat-model.md) says what we claim: never claim more. The runtime agent guards are early feedback and best effort. A shell has endless spellings, so close a runtime gap when it is common or cheap, not spelling by spelling. Never describe the runtime guards as the boundary.
-- **Red lines always block.** These are secrets, forbidden files, protected paths and hook bypasses. A shell command that changes a protected path is reported after it ran instead. Exceptions to a red line must be visible in the change itself (a `clerk:allow-secret` comment, or `secrets_allow` and `forbidden_allow` in the protected config), never a commit trailer. CI cannot tell who wrote a trailer.
+- **Nobody can accept a red line, and an exception to one is written down.** Red lines are secrets, forbidden files, protected paths and hook bypasses. The clerk refuses a secret that it recognises, or a forbidden file, at commit, and fails its check in CI, if you added it. Where agent hooks run, an edit tool is refused a protected path, and most changes by a shell command are reported after it ran. An exception stands in the repository, where a person can review it (a `clerk:allow-secret` comment, or `secrets_allow` and `forbidden_allow` in the protected config), never in a commit trailer. CI cannot tell who wrote a trailer.
 - **Right when it fires.** Keep checks narrow, start new rules as warnings, and treat false alarms as bugs. Noise teaches people to ignore everything.
 - **Judge only what a change adds.** Existing code never blocks new work.
 - **The clerk's own errors must be handled, not raised.** Hooks fail open when the clerk crashes, so an unhandled exception is a silent bypass.

@@ -35,6 +35,7 @@ _RAN = re.compile(r"^(?:\[[^\]]*\] )?Ran (\d+) tests? in .*$", re.MULTILINE)
 _VERDICT = re.compile(r"^(?:\[[^\]]*\] )?(OK|FAILED|NO TESTS RAN)\b.*$", re.MULTILINE)
 _TRIED = re.compile(r"^clerk: (\d+) selected.*$", re.MULTILINE)
 _MISSED = re.compile(r"\b(\d+) (?:survived|on untested lines)")
+_NOT_JUDGED = re.compile(r"\b(\d+) not judged")
 _CAUGHT = re.compile(r"^\| (\S+) \| (\S+) \| (block|warn) \| (\d+) \|$", re.MULTILINE)
 
 
@@ -444,11 +445,12 @@ def mutation(branch: Branch) -> Outcome:
         why = "no result from clerk mutate, or its tests failed before any change"
         why = why if files else "no test command: the branch changes code but no test file"
         return Outcome(False, command, kept(f"{done.stdout}\n{done.stderr}"), why)
-    head = "Not noticed by the changed test files; other tests may notice:\n"
-    head = "" if "clerk: every mutant was caught" in done.stdout.splitlines() else head
     foot = f"Tried: {tried[1]}. The limit is {limit}. Test files used: {len(files)}."
     missed = sum(int(count) for count in _MISSED.findall(tried[0]))
+    head = "Not noticed by the changed test files; other tests may notice:\n" if missed else ""
     why = f"{missed} of {tried[1]} not noticed"
+    if unjudged := _NOT_JUDGED.search(tried[0]):
+        why += f", could not judge {unjudged[1]}"
     return Outcome(True, command, f"{head}{done.stdout.strip()}\n{foot}", why, ran_only=True)
 
 
@@ -526,7 +528,7 @@ LIMITS: dict[str, int] = {  # seconds, unless --limit says otherwise
     "evals": SHORT,
     "coverage": 1500,  # the whole suite: up to 779 one file at a time, and it grows
     "base": SHORT,  # only the new tests
-    "mutation": 5400,  # the changed test files, once for each of 10 mutants and once before
+    "mutation": 5400,  # the changed test files: once before, and up to twice for each of 10 mutants
     "size": SHORT,
     "catches": SHORT,
 }

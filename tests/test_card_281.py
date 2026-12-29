@@ -90,6 +90,8 @@ OLD = {
         "Every check also runs before each commit and in CI",
         "an agent that tries is refused",
         "on record. Agents cannot",
+        "Red lines (`clerk accept` refuses them)",
+        "refuses to let the agent claim done",
     ),
     "SECURITY.md": (
         "the commit hook and CI are the boundary",
@@ -104,10 +106,60 @@ OLD_ELSEWHERE = {
         "What never bends",
         "A few rules never bend",
         "the hooks enforce the rules whether or not anyone remembers them",
+        "or that edits the clerk's config or CI files",
     ),
     "docs/explanation/runtime-guards.md": ("The boundary is the commit hook and CI",),
-    "docs/explanation/design-principles.md": ("CI still enforces the checks",),
-    "docs/explanation/product-principles.md": ("The commit hook and CI are the security boundary",),
+    "docs/explanation/design-principles.md": (
+        "CI still enforces the checks",
+        "Red lines do not move",
+        "`hook-bypass` always block",
+        "run at commit (git hook) and merge (CI)",
+        "CI still checks what the branch adds",
+    ),
+    "docs/explanation/product-principles.md": (
+        "The commit hook and CI are the security boundary",
+        "Red lines always block",
+        "a missing adapter never leaves a gap",
+        "must be visible in the change itself",
+    ),
+    "docs/explanation/architecture.md": (
+        "Nothing gets past this layer",
+        "guaranteed backstop",
+        "Red lines block at every layer",
+        "exceptions are always visible in the change",
+        "the next two layers still apply",
+    ),
+    "docs/explanation/exceptions.md": (
+        "no setting, prompt or commit message switches them off",
+        "Red-line exceptions are always visible in the change",
+    ),
+    "docs/explanation/evidence.md": (
+        "red lines never move",
+        "Secrets and key files always block",
+        "CI would not be an enforcement boundary",
+        "Agents cannot edit clerk rules, hooks or CI",
+        "agents blocked from config, hooks and scope",
+    ),
+    "docs/reference/checks.md": (
+        "These always block, in every layer, and ignore config",
+        "exceptions are visible in the change itself",
+        "so a pass always means the change was read",
+    ),
+    "docs/reference/configuration.md": (
+        "Agents cannot edit it",
+        "cannot relax the rules CI judges it by",
+    ),
+    "docs/how-to/handle-a-wrong-finding.md": (
+        "Agents cannot edit `.clerk/config.toml`",
+        "so an agent cannot edit a template",
+    ),
+    "docs/how-to/work-in-a-team.md": ("CI still checks their pull requests",),
+    "docs/index.md": ("before each commit and in CI.",),
+    "docs/how-to/work-solo.md": ("sends it back if anything blocks.",),
+    "docs/tutorials/try-it-in-10-minutes.md": (
+        "Agents cannot do this",
+        "will not let it say it is finished",
+    ),
 }
 # The page names limits, never ways. It may put these in code marks and nothing else, and none of
 # the others may stand in plain words either.

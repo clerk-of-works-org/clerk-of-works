@@ -8,7 +8,7 @@ How the clerk is built, for contributors and reviewers. [Design principles](desi
 
 ## The shape in one picture
 
-One core holds every rule. Thin adapters connect each coding agent to it. The same checks then run again at commit and in CI, so a team gets the same answer wherever a change is checked, and nothing depends on an agent's hooks working.
+One core holds every rule. Thin adapters connect each coding agent to it. The same checks then run again at commit, and in CI once you add it, so a team gets the same answer wherever a change is checked, and those checks do not depend on an agent's hooks working.
 
 ```mermaid
 flowchart LR
@@ -52,11 +52,11 @@ Kiro calls `clerk hook` directly, because it runs hooks with `cmd.exe` on Window
 
 | Layer       | When                                                              | What runs                                                                                                                                                           | If it cannot run                                                         |
 | ----------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Agent hooks | Before and after each tool call, and when the agent tries to stop | Red lines, runtime guards, loop and context warnings, a one-off team brief (first post-tool hook), unpushed-work advice (stop hook), and the checks before stopping | Fails open with a message: the next two layers still apply               |
+| Agent hooks | Before and after each tool call, and when the agent tries to stop | Red lines, runtime guards, loop and context warnings, a one-off team brief (first post-tool hook), unpushed-work advice (stop hook), and the checks before stopping | Fails open with a message: the git hooks still run, and CI if you added it               |
 | Git hooks   | Each commit and push                                              | `clerk check --staged`, then conflicts and shared-core warnings before each push                                                                                    | The hook says the clerk is not installed and lets the commit through     |
-| CI          | Each pull request or merge request                                | `clerk check --base`, `clerk deps` and `clerk scan`, from the templates `clerk init --ci` writes                                                                    | Nothing gets past this layer: it is the guaranteed backstop              |
+| CI          | Each pull request or merge request                                | `clerk check --base`, `clerk deps` and `clerk scan`, from the templates `clerk init --ci` writes                                                                    | Nothing shows what the first two layers missed. Only your code host's rules can stop the merge              |
 
-Red lines block at every layer, except that a change to a protected file is reported after a shell command made it, and named at commit and in CI. Their exceptions are always visible in the change: a `clerk:allow-secret` comment or an allow list in the protected config. For other rules, a person can let one wrong finding through one commit with `clerk accept`, recorded in the commit so CI and reviewers see it.
+A secret that the clerk recognises, or a forbidden file, is refused to an agent's edit tools and at commit, and fails the check in CI, if you added it. Agent hooks also refuse an edit tool that names a protected file, and an agent that runs `clerk accept` or types an acceptance into a commit command (`hook-bypass`). They do not refuse a command that skips git's hooks. Most changes to a protected file by a shell command are reported after it ran, and at commit and in CI the change is named, not refused. Two things let a red line through: a `clerk:allow-secret` comment, which the check names, and a file listed in the protected config, which it does not. For other rules, a person can let one wrong finding through one commit with `clerk accept`, recorded in the commit so CI and reviewers see it.
 
 ## How the parts divide the work
 

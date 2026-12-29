@@ -1,4 +1,4 @@
-"""What is asked of GitHub: three lists, and one check posted.
+"""What is asked of GitHub: lists, and one check posted.
 
 Every answer is checked here, never trusted because of a filter in the address. No redirect is
 followed, as it would take a token to another address. Every failure is a Trouble, in our words.
@@ -30,6 +30,7 @@ class Pull(NamedTuple):
     number: int
     author: str
     first: str  # the first line of its description
+    branch: str = ""  # its own, or nothing when that is in another repository
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -109,11 +110,14 @@ class GitHub:
                 where = (pull["state"], pull["base"]["ref"], pull["head"]["sha"])
                 if where == ("open", branch, commit):
                     first = re.split(r"\r\n?|\n", pull.get("body") or "")[0]
-                    found.append(Pull(int(pull["number"]), _login(pull), first))
+                    head, into = pull["head"].get("repo"), pull["base"].get("repo")
+                    ours = head and into and head["full_name"] == into["full_name"]
+                    its = str(pull["head"]["ref"]) if ours else ""
+                    found.append(Pull(int(pull["number"]), _login(pull), first, its))
         return found
 
-    def verdicts(self, number: int) -> list[tuple[str, str, str, str]]:
-        """Who, state, commit and time of each review but comments, in the order given."""
+    def verdicts(self, number: int) -> list[tuple[str, str, str, str, int]]:
+        """Who, state, commit, time and id of each review but comments, in the order given."""
         found = []
         for review in self._list(f"pulls/{number}/reviews", ""):
             with _shape("a review"):
@@ -122,8 +126,34 @@ class GitHub:
                 if review["state"] not in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
                     raise Trouble("GitHub gave a review a state that is not known")
                 at = _time(review["submitted_at"])
-                found.append((_login(review), review["state"], str(review["commit_id"]), at))
+                verdict = (_login(review), review["state"], str(review["commit_id"]), at)
+                found.append((*verdict, int(review.get("id") or 0)))
         return found
+
+    def dismissed(self, number: int, review: int) -> tuple[str, bool]:
+        """What a dismissed review was, and whether a push dismissed it and no person did."""
+        with _shape("a timeline"):
+            events = self._list(f"issues/{number}/timeline", "")
+            events = [event.get("dismissed_review") or {} for event in events]
+            events = [event for event in events if event.get("review_id") == review]
+            if not events:
+                raise Trouble("GitHub does not say what a dismissed review was")
+            by_push = all(event.get("dismissal_commit_id") for event in events)
+            return str(events[-1]["state"]).upper(), by_push
+
+    def held(self, pull: Pull, at: str) -> str:
+        """The commit that the push log says a pull request's branch held at that time."""
+        if not pull.branch:
+            raise Trouble("the push log of another repository's branch is not read")
+        ref = urllib.parse.quote(f"refs/heads/{pull.branch}", safe="")
+        log, _ = self._page(f"activity?ref={ref}&per_page={PAGE}")
+        with _shape("the push log"):
+            pushes = [(_time(one["timestamp"]), str(one["after"])) for one in log]
+        # A branch that was deleted held nothing. Of equals, the first is newest.
+        before = [one for one in pushes if one[0] < at and one[1].strip("0")]
+        if not before:
+            raise Trouble("the push log does not go back to the approval")
+        return max(before, key=lambda one: one[0])[1]
 
     def own_checks(self, commit: str, name: str, app: int) -> list[dict]:
         """The checks of this name that our app itself put on this commit, oldest first."""

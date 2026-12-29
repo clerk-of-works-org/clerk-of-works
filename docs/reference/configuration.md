@@ -6,7 +6,7 @@ icon: lucide/settings
 
 You should not need to change anything to get started: the defaults work for most projects. This page lists the settings for when you want to tune a check or change a threshold.
 
-`.clerk/config.toml` is merged over the built-in defaults. Only set what you want to change. Agents cannot edit it, because it is a protected file.
+`.clerk/config.toml` is merged over the built-in defaults. Only set what you want to change. An agent's edit tools are refused it, because it is a protected file.
 
 Settings apply in order: built-in defaults, then [standards packs](#packs), then this file. Rule severities are listed in [Checks](checks.md).
 
@@ -43,7 +43,7 @@ On a branch (`--base`, and the pre-push `ci` step), the config reported on is th
 
 ## Which config a branch is judged by
 
-`clerk check --base <ref>`, `clerk scan --base <ref>` and `clerk coverage --base <ref>` read `.clerk/config.toml` as committed at `<ref>`, not the copy on the branch, so a pull request cannot relax the rules CI judges it by. A change to the config is reported as [`protected-change` and `policy-change`](checks.md#changes-to-what-judges-a-change) instead, which fail nothing. The config comes from the tip of `<ref>` (the rules in force now), while the diff starts where the branch left it. If `<ref>` cannot be read, the clerk says so and uses the default rules.
+`clerk check --base <ref>`, `clerk scan --base <ref>` and `clerk coverage --base <ref>` read `.clerk/config.toml` as committed at `<ref>`, not the copy on the branch, so a pull request cannot relax the rules by its own config. A change to the config is reported as [`protected-change` and `policy-change`](checks.md#changes-to-what-judges-a-change) instead, which fail nothing. The config comes from the tip of `<ref>` (the rules in force now), while the diff starts where the branch left it. If `<ref>` cannot be read, the clerk says so and uses the default rules.
 
 Commit-time and worktree checks use the working copy, so you can try a config change locally. Only [`protected_allow`](#path-lists) is never read from there.
 

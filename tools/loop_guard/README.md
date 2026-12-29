@@ -67,6 +67,7 @@ On a pull request by an account in `agent_authors`, the guard's comment starts w
 | Line | When |
 | --- | --- |
 | `**Your turn:**` | All of it holds. It says what to do: approve this version, or merge once the rest is true. |
+| `**Your turn:**`, on a card that is built in its own pull request | `main-check` says `and nothing is built`. Approve the card, press `Ready for review`, and do not merge. After that the line is `**Not your turn:**` until the build starts. |
 | `**Not your turn:**` | It names the first thing awaited: a review, main, the checks or `main-check`. |
 | `**Your answer is needed:**` | A `loop-question` waits on the pull request, or the comment lists a problem that needs a person. |
 

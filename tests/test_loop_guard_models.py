@@ -1,18 +1,24 @@
 """Tests for the loop guard's notes on which models built and reviewed a pull request."""
 
+import contextlib
+import io
 import unittest
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest import mock
+from urllib.parse import parse_qsl, unquote
 
+from tools.loop import ask, cli, start, start_watch, story, tokens, wait
 from tools.loop import roles as session
-from tools.loop import start, start_watch, tokens
-from tools.loop_guard import guard, roles, rules
+from tools.loop_guard import guard, roles, rules, turn
 from tools.loop_guard.history import History
+from tools.main_check import cards, change, github
+from tools.main_check import settings as checked
 
 from tests import test_card_374 as card
+from tests import test_card_527 as here
 from tests.test_loop_guard_rules import (
     CONFIG,
     HEAD,
@@ -337,8 +343,9 @@ class SettingsTests(unittest.TestCase):
             ({"reviewer": "openai/gpt-7"}, ["not the settings' model"]),
         ):
             with self.subTest(named):
-                desk = SimpleNamespace(roles_in={"m": chosen}.get)
-                card = SimpleNamespace(block=plain | named, desk=desk, merge="m", pair=roles.BUILD)
+                card = SimpleNamespace(
+                    block=plain | named, chosen=lambda chosen=chosen: chosen, pair=roles.BUILD
+                )
                 found = start.Card.models.func(card)
                 self.assertEqual((chosen.pair("engineer"), reasons), found)
 
@@ -381,6 +388,7 @@ class SettingsTests(unittest.TestCase):
                     pull={"merged": merged, "number": 9},
                     block=block,
                     merge="abc",
+                    settled=merged,
                     only="not only a card",
                     reasons=lambda: ["the card is incomplete"],
                     reasons_to_wait=lambda: [],
@@ -449,6 +457,311 @@ class RequestTests(unittest.TestCase):
             asked = rules.Entry(owner, OPENED, "", commit, state="CHANGES_REQUESTED")
             pull = series(body=self.BODY, reviews=(asked,))
             self.assertIs(wanted, rules.is_request_reviewed(pull, CONFIG))
+
+
+class InPlaceTests(unittest.TestCase):
+    """#527's cases that its card's own tests leave open. They ask the same made-up GitHub, but in
+    this process, so that coverage and mutation see them."""
+
+    def setUp(self):
+        self.assigned = []
+
+    def run_in(self, world, main, *words):
+        """The exit code and what was said. What is posted stays in the world."""
+        data = world.data
+
+        def get(reader, path):
+            whole, _, text = f"{reader.repository}/{path}".partition("?")
+            query = dict(parse_qsl(text))
+            page, size = int(query.pop("page", 1)), int(query.pop("per_page", 30))
+            place = unquote(whole).removeprefix(here.cards.REPO).strip("/")
+            try:
+                found = here.GitHub(data, []).answer(place, query)
+            except here.cards.NoAnswer as error:
+                raise wait.ReadError(f"HTTP {error.status}") from None
+            if isinstance(found, dict) and "whole" in found:
+                return found["whole"]
+            return found[(page - 1) * size : page * size] if isinstance(found, list) else found
+
+        def call(_, path, method="", given=None):
+            if not method:
+                return {"login": data["login"]}
+            number = int(path.partition("/")[0])
+            if path.endswith("/assignees"):
+                self.assigned.append((method, number))
+                return {}
+            at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return world.comment(data["login"], given["body"], at, on=number)
+
+        said = io.StringIO()
+        with (
+            mock.patch.object(wait.Reader, "get", get),
+            mock.patch.object(ask.Desk, "call", call),
+            contextlib.redirect_stdout(said),
+        ):
+            code = main([str(word) for word in words])
+        return code, said.getvalue()
+
+    def start(self, world, role="engineer", model=OPUS):
+        words = ("card", here.CARD_PULL, "--role", role, "--model", model, "--post")
+        return self.run_in(world, start.main, *words)
+
+    def watch(self, world):
+        world.data["login"] = CONFIG.comment_author
+        before = {number: len(found) for number, found in world.data["comments"].items()}
+        said = self.run_in(world, start.main, "watch", "--post")
+        notes = [
+            one["body"]
+            for number, found in world.data["comments"].items()
+            for one in found[before.get(number, 0) :]
+        ]
+        return said, notes
+
+    def started(self, *roles_too):
+        world = here.World()
+        for role, model in (("engineer", OPUS), ("reviewer", here.cards.FABLE)):
+            if role in ("engineer", *roles_too):
+                self.assertEqual(0, self.start(world, role, model)[0])
+        return world, world.data["comments"][str(here.ISSUE)][0]
+
+    def test_a_build_has_to_close_the_issue_of_its_card(self):
+        for line, starts in (
+            ("Closes #360", True),
+            ("Resolves #360 at last", True),
+            ("Closes #12, Refs #360", False),
+            ("Closes #3600 not #360", False),
+            ("Refs #360", False),
+        ):
+            with self.subTest(line):
+                text = here.CARD_HERE.replace("first-line: Closes #360", f"first-line: {line}")
+                code, said = self.start(here.World(text))
+                self.assertEqual(0 if starts else 4, code, said)
+                if not starts:
+                    self.assertEqual("no start: its build leaves the issue open\n", said)
+
+    def test_the_record_names_one_version_and_where_to_build_it(self):
+        world, record = self.started()
+        block = rules.blocks_in(record["body"], "loop-start")[0]
+        self.assertEqual((here.FINAL, here.FINAL), (block["approved"], block["merge"]))
+        self.assertEqual(("Ryan", None), (block["approved-by"], block.get("merged-by")))
+        self.assertIn(f"Build it in PR #{here.CARD_PULL}, on its own branch.", record["body"])
+        again = f"no start: already started ({record['html_url']})\n"
+        self.assertEqual((4, again), self.start(world))
+        still = self.run_in(world, start.main, "still", record["id"])
+        self.assertEqual((0, f"go on: {record['html_url']}\n"), still)
+
+    def test_what_stops_a_start_or_a_build(self):
+        def said(change, **files):
+            world = here.World()
+            if files:
+                world.pushed(here.BUILT, 40, **files)
+            change(world)
+            return self.start(world)
+
+        def fork(world):
+            world.pull["head"]["repo"] = {"full_name": "a/b"}
+
+        nothing = (3, "not yet: not approved\n")
+        for line, wanted, found in (
+            ("no approval", nothing, said(lambda world: world.reviews.pop())),
+            ("taken back", nothing, said(lambda world: world.event(world.reviews[-1]))),
+            ("dismissed by a push", 0, said(lambda world: world.event(world.reviews[-1], "c"))[0]),
+            ("card changed", (4, "no start: changed since the approval\n"),
+             said(lambda world: None, card=here.CARD_HERE + "more\n")),
+            ("tests changed", (4, "no start: changed since the approval\n"),
+             said(lambda world: None, tests="other")),
+            ("a cut list", 6, said(lambda world: world.data.update(truncated=True))[0]),
+            ("a fork", 6, said(fork)[0]),
+        ):  # fmt: skip
+            with self.subTest(line):
+                self.assertEqual(wanted, found)
+
+    def test_a_build_may_take_the_marks_off_and_not_touch_the_card(self):
+        for files, wanted in (
+            ({}, "go on: "),
+            ({"card": here.CARD_HERE + "more\n"}, "stop: changed since the approval\n"),
+        ):
+            with self.subTest(files):
+                world, record = self.started()
+                world.builds(record["html_url"], **files)
+                said = self.run_in(world, start.main, "still", record["id"])[1]
+                self.assertTrue(said.startswith(wanted), said)
+
+    def test_the_owner_is_told_what_is_missing_and_only_once(self):
+        world = here.World()
+        world.pull["draft"] = True
+        said, notes = self.watch(world)
+        self.assertEqual((0, "told: nothing started (#360)\n"), said)
+        self.assertIn(f"holds a card that was approved as {here.FINAL}, and has no", notes[0])
+        self.assertIn("Why: `Ready for review` is not pressed on it.", notes[0])
+        self.assertEqual([("POST", here.ISSUE)], self.assigned)
+        self.assertEqual([], self.watch(world)[1])
+
+    def test_an_approval_that_a_push_crossed_is_told_once_on_the_pull_request(self):
+        world = here.World()
+        world.pushes[0]["after"] = here.BUILT
+        said, notes = self.watch(world)
+        self.assertEqual((0, f"told: approve again (PR #{here.CARD_PULL})\n"), said)
+        self.assertEqual(
+            [f"{ask.NOTE}approve again {here.FINAL} -->\n**Approve again.** "
+             f"{start_watch.CROSSED}\n"], notes
+        )  # fmt: skip
+        self.assertEqual([("POST", here.CARD_PULL)], self.assigned)
+        self.assertEqual([], self.watch(world)[1])
+
+    def test_a_stopped_build_is_told_with_a_restart_that_works(self):
+        for card_text in (here.CARD_HERE, here.CARD_HERE.replace("approved", "merged")):
+            with self.subTest(card_text):
+                world, record = self.started("reviewer")
+                world.builds(record["html_url"], card=card_text)
+                words = f"BUILD ENDED {record['id']}: it changed its card"
+                world.comment(here.AGENT, words, world.at(7200))
+                said, notes = self.watch(world)
+                self.assertEqual("told: the loop stopped (#360)\n", said[1])
+                again = f"close PR #{here.CARD_PULL}, and approve a new version of the card in"
+                self.assertIn(f"To start again, {again} another.", notes[0])
+
+    def test_a_finished_build_is_no_news_and_a_card_merged_alone_is(self):
+        for built, wanted in (
+            (True, "nothing to tell: every card is as it should be\n"),
+            (False, "told: nothing started (#360)\n"),
+        ):
+            with self.subTest(built=built):
+                world = here.World()
+                if built:
+                    world.builds("x")
+                tree = world.data["trees"][world.pull["head"]["sha"]]
+                world.data["trees"][here.cards.MERGE] = tree
+                world.data["main"].insert(0, here.cards.MERGE)
+                world.pull |= {"state": "closed", "merged": True, "merged_at": world.at(600)}
+                world.pull |= {"merged_by": here.cards.user(here.OWNER)}
+                world.pull |= {"merge_commit_sha": here.cards.MERGE, "closed_at": world.at(600)}
+                self.assertEqual(wanted, self.watch(world)[0][1])
+
+    def test_the_story_keeps_the_two_approvals_apart(self):
+        world = here.World()
+        world.builds("x")
+        named = {"number": here.CARD_PULL, "html_url": world.pull["html_url"]}
+        named["pull_request"] = {"url": world.pull["url"]}
+        event = {"event": "cross-referenced", "actor": here.cards.user(here.AGENT)}
+        event |= {"created_at": world.at(-900), "source": {"type": "issue", "issue": named}}
+        world.data["timeline"][str(here.ISSUE)] = [event]
+
+        def told():
+            lines = self.run_in(world, story.main, here.ISSUE)[1].splitlines()
+            return [line for line in lines if line.startswith("Approval to ")][:2]
+
+        plan, merge = told()
+        self.assertIn(f"yes, {here.OWNER} approved the card in PR #377 at ", plan)
+        self.assertIn(f"commit {here.FINAL[:7]}, which is not approval of its build", plan)
+        self.assertTrue(
+            merge.startswith("Approval to merge: missing, PR #377, not merged yet, says Closes")
+        )
+        world.says("CHANGES_REQUESTED", here.BUILT, 250)
+        self.assertTrue(
+            told()[0].endswith("no version of its card stands approved, says Closes #360")
+        )
+
+    def test_the_wait_for_a_build_leaves_out_a_pull_request_of_the_card_alone(self):
+        for built, options, wanted in ((False, ("--built",), 3), (False, (), 0),
+                                       (True, ("--built",), 0)):  # fmt: skip
+            with self.subTest(built=built, options=options):
+                world = here.World()
+                if built:
+                    world.builds("x")
+                head = world.pull["head"]["sha"]
+                block = f"```loop-report\nissue: 360\nround: 0\nhead: {head}\n```\n"
+                world.pull["body"] = f"Refs #360\n\n{block}"
+                words = ("head", "--issue", 360, "--since", world.at(0)[:16], "--until")
+                words = (*words, world.at(60)[:16], "--round", 0, *options)
+                self.assertEqual(wanted, self.run_in(world, cli.main, *words)[0])
+
+    def test_the_owners_next_step_for_a_card_that_is_built_here(self):
+        base = turn.Facts(version=HEAD, decider="main-check", said=turn.WAITING, reviewed=True,
+                          holds_main=True, checks_passed=True, approved=False, draft=True,
+                          question=False, decision=False, plan=True)  # fmt: skip
+        press = "press `Ready for review`, which starts its build here; do not merge a card"
+        for approved, draft, line in (
+            (False, True, f"{turn.HIS} approve this version of the card, then {press}"),
+            (True, True, f"{turn.HIS} {press}"),
+            (True, False, f"{turn.NOT_HIS} waiting for its build to start"),
+        ):
+            with self.subTest(approved=approved, draft=draft):
+                facts = replace(base, approved=approved, draft=draft)
+                now = turn.work_out(facts, datetime.now(UTC))
+                self.assertEqual(f"{line} ({HEAD[:7]}).", now.line)
+                self.assertEqual((not approved or draft, False), (now.his, now.stuck))
+
+    def test_main_check_holds_a_build_to_the_version_that_a_person_approved(self):
+        case = here.CheckTests()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        file = case.repo.root / "settings.toml"
+        file.write_text(here.base.SETTINGS + case.SETTINGS, encoding="utf-8")
+        own = checked.load(file)
+
+        def compared(commit, spoil=lambda host: None):
+            host = case.host(commit)
+            spoil(host)
+            env = {"GITHUB_API_URL": host.address, "GITHUB_REPOSITORY": here.base.REPOSITORY}
+            hub = github.GitHub(env | {"GITHUB_TOKEN": here.base.READ_KEY})
+            one = change.Change(case.repo.root, case.repo.main, commit)
+            pull = hub.pulls(commit, own.branch)[0]
+            return cards.compare(own, own.cards, one, pull, hub)
+
+        alone = compared(case.plan)
+        words = "only the card of #90, and nothing is built"
+        self.assertEqual((words, True, True), (alone.words, alone.waits, alone.unbuilt))
+        kept = compared(case.built(code="2\n"))
+        by = f"as {here.base.PERSON} approved it here in {case.plan[:7]}"
+        title = f"Compared with card #90, {by}: `{here.lists.TITLE}`"
+        self.assertEqual(("card #90 names every file", (title,), False, "#90"), kept[:4])
+        for files, words, line in (
+            ({"checks": "x"}, "card #90 names every file, whose tests changed since",
+             f"- not as approved: `{case.CHECKS}` (changed)"),
+            ({"card": case.text + "x\n"}, "CARD NOT AS APPROVED #90; card #90 names every file",
+             f"- not as approved: `{case.PLAN}` (changed)"),
+        ):  # fmt: skip
+            with self.subTest(words):
+                said = compared(case.built(code="2\n", **files))
+                self.assertEqual((words, (title, line), True), said[:3])
+
+        built = case.built(code="2\n")
+        none = "no version of #90's card stands approved in this pull request"
+        for spoil in (
+            lambda host: host.reviews.clear(),
+            lambda host: host.reviews[0].update(user={"login": here.base.AGENT}),
+            lambda host: host.timeline[0]["dismissed_review"].update(dismissal_commit_id=None),
+            lambda host: host.timeline[0]["dismissed_review"].update(state="changes_requested"),
+        ):
+            self.assertEqual(f"no card to compare with ({none})", compared(built, spoil).words)
+        for why, spoil in {
+            "GitHub does not say what a dismissed review was": lambda host: host.timeline.clear(),
+            "the push log does not go back to the approval": lambda host: host.pushes.clear(),
+            "the push log and the approval of the card name different commits": lambda host: (
+                host.pushes[0].update(after=built)
+            ),
+            "the push log of another repository's branch is not read": lambda host: host.pulls[0][
+                "head"
+            ].update(repo=None),
+        }.items():
+            with self.subTest(why), self.assertRaises(checked.Trouble) as raised:
+                compared(built, spoil)
+            self.assertEqual(why, str(raised.exception))
+
+    def test_the_line_for_cards_built_in_place_is_one_exact_line_or_left_out(self):
+        case = here.CheckTests()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        file = case.repo.root / "settings.toml"
+        for value, wanted in (("", ""), (f'in_place = "{here.HERE}"', here.HERE)):
+            file.write_text(f"{here.base.SETTINGS}{here.lists.CARDS}{value}\n", encoding="utf-8")
+            self.assertEqual(wanted, checked.load(file).cards.in_place)
+        for value in ('""', '" x"', "7", '"a\\nb"'):
+            text = f"{here.base.SETTINGS}{here.lists.CARDS}in_place = {value}\n"
+            file.write_text(text, encoding="utf-8")
+            with self.subTest(value), self.assertRaises(checked.Trouble):
+                checked.load(file)
 
 
 if __name__ == "__main__":

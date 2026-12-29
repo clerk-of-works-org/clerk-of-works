@@ -10,7 +10,7 @@ Everything in [Work on your own with the clerk](work-solo.md) still applies. A t
 
 Commit everything `clerk init` creates: `AGENTS.md`, `.clerk/config.toml`, `.clerk/bin/hook`, the agent hook settings, the skills and the pipeline. Each person runs `clerk init` once after cloning to install their own git hooks, and once in each clone after an upgrade: [Update to a newer release](install.md#update-to-a-newer-release) has the steps. After an upgrade, a commit reminds you only where the git hooks are from 0.9.0 or older. Hooks that the pre-commit tool installs stay as they are. If a commit says that `.clerk/bin/hook` is not one that this clerk knows, and a colleague has a newer clerk, upgrade yours. `clerk init` would write the older file back over theirs.
 
-Someone who hasn't installed the clerk is not locked out: their hooks say it is missing and let them carry on, and CI still checks their pull requests.
+Someone who hasn't installed the clerk is not locked out: their hooks say it is missing and let them carry on, and CI, once you add it, still checks their pull requests.
 
 Decide together:
 

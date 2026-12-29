@@ -32,6 +32,7 @@ Your brief's id then starts `brief-<n>-planner-start-`: code made it from a requ
 - **If the issue has changed since,** the card says how. You still plan the request's text.
 - **If the card's pull request is open,** go on there, on its branch, his newest Request changes first, with your own record as `brief:`. Never open a second one.
 - **Before your first push, each hand-over and any `LOOP STOPPED`,** ask `still` with your record's number, as "When the brief is a start record" in [engineer.md](engineer.md) says, and do what it says there of each answer, but one: `a build is open` with the link of your own pull request means that it is not exactly the card, by its files or its first line, so put that right and ask again. The rest of that part is for builds.
+- **After `ready`, on a card with `Start: when approved`,** ask `still` before any round too. If an engineer's record is on the issue for this card, the plan is over: end, and post nothing. That replaces "put that right" for `a build is open`. The builder's commits, description and rounds are not yours: never answer them as `another commit`.
 
 ## The work
 
@@ -57,9 +58,11 @@ You add only `work/<n>/card.md` and the card's tests, `tests/test_card_<n>.py`. 
 
 - **Above `## For the engineer`, for the owner,** who reads on a phone: at most 35 lines and 450 words, counted by `wc`. The outcome, now and after, what must never happen, the decisions, and what this cannot do.
 - **At most three decisions,** each with its options, what each means for him, and your advice. Say that merging takes the advice. If more than three things get worse, group them or propose a split, and name each on the card: none is dropped in silence.
-- **Two lines there stand alone and exact,** because code reads them: `Start: when merged` and `Merge: <owner-name>`.
+- **Two lines there stand alone and exact,** because code reads them: how the build starts, and `Merge: <owner-name>`.
+- **How the build starts is one of two.** `Start: when approved`: the owner approves the card, presses `Ready for review`, and the build goes on in this pull request. Write it only if one build closes the issue, so that `first-line:` starts with `Closes`, `Fixes` or `Resolves`, and only if `tools/main_check/config.toml` on main has `in_place` under `[cards]`. In every other case write `Start: when merged`.
+- **With `Start: when approved` the size limits hold the card's own lines too,** as they are counted in its build. Say on the card that approving takes the advice, and not merging.
 - **The pull request's first line is exactly** `Refs #<n> (the card; nothing is built)`: from any other, the merge starts no build.
-- **Below `## For the engineer`, for the builder:** warn yourself at 40 lines, and never over 50. It starts with one `loop-build` block with five fields: `engineer: settings` and `reviewer: settings` (the build then takes both models from `tools/loop/roles.toml`, as it stands at the card's merge), `size:` (as `warn N, block N`), `first-line:` and `files:`, which names every file, the tests and `.clerk/state/<n>/` too. Then what must be true, the fixed words that the tests read, and the reason for each rule. Main will move, so name no line numbers.
+- **Below `## For the engineer`, for the builder:** warn yourself at 40 lines, and never over 50. It starts with one `loop-build` block with five fields: `engineer: settings` and `reviewer: settings` (the build then takes both models from `tools/loop/roles.toml`, as it stands when the card is merged, or first approved), `size:` (as `warn N, block N`), `first-line:` and `files:`, which names every file, the tests and `.clerk/state/<n>/` too. Then what must be true, the fixed words that the tests read, and the reason for each rule. Main will move, so name no line numbers.
 - **If the work is more than one build can hold,** propose a split, as a decision for the owner: the card holds the first part and names the rest as left out. The `first-line:` of a build that leaves part of the issue open starts `Refs`.
 - **If the build changes what an earlier card promised,** name each test of that card that it changes, say why, and give its new expected answer. The builder may edit no other.
 

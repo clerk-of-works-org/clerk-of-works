@@ -116,6 +116,9 @@ class Checks:
 
 def checks() -> Checks:
     """The two tables, or the first key in them that cannot be used."""
+    held = _load(FILE).get("commands")
+    if isinstance(held, dict) and "task" in held:
+        task()  # it may be missing if no step uses it, but not broken
     steps = _steps()
     runner = _text(FILE, "runner", "tests")
     if runner not in (UNITTEST, OWN):
@@ -181,8 +184,6 @@ def look(checkout: Path) -> tuple[dict[str, str], list[str]]:
     """What each place in the standing files stands for, and every reason not to go on."""
     owner, name, ours = _text(GATES, "owner"), owner_name(), repository()
     commands = {key: _text(FILE, key, "commands") for key in COMMANDS}
-    if "task" in _load(FILE)["commands"]:
-        task()  # it may be missing if no step uses it, but not broken
     checks()
     agents, trusted = _names(GUARD, "agent_authors"), _names(GUARD, "trusted_authors")
     former = _names(GUARD, "former_repositories", may_be_empty=True)
