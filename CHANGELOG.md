@@ -4,6 +4,35 @@ All notable changes. The format follows [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
+### Before you upgrade
+
+- **A pipeline that `clerk init --ci` of 0.10.0 or older wrote installs the newest Clerk at each run,** so it moves to 0.11.0 on the day it is published, before people's own machines do. To choose the day yourself, set `CLERK_PACKAGE: "clerk-of-works==0.10.0"` in it until you are ready. A pipeline that uses `CLERK_SSH_KEY` ignores that setting and takes the newest code: write `.git@v0.10.0` for `.git` in its install line (#274).
+- **`test-weakening` reports more, and its warnings fail CI where `ci_fail_on = "warn"`,** which the config that `clerk init` writes asks for. New are a test file renamed so that its runner no longer finds it, pytest or Jest settings that leave tests out, more kinds of skip, and an assertion that is commented out. Keep the test running, or put a real condition around the skip (#282).
+- **Moving a file out of a `[paths] secrets_allow` folder can now block** a commit and CI, also when no line changed: the file is then scanned whole. To rename such a folder, first merge a config that lists both names, then move the files (#272).
+- **If a CI job of your own runs `clerk deps`,** give it `--base <branch>`, or it fails. It now also fails on a package that it could not look up, as when the registry does not answer, and on warnings where `ci_fail_on = "warn"`, such as a package first published last week. It reads some lockfiles too, so it looks up more. For a private package, first merge its name in `[deps] known` (#198).
+- **`clerk mutate` can answer `not judged`,** where the tests pass even with the whole file broken. With `mutation = "block"` that fails, as a survivor does. Tests that need Python to keep bytecode fail too (#487).
+- **Only with a new pipeline from `clerk init --ci`:** on GitHub and GitLab, a push fails if the commit from before it is not known, as at a first push, and says how to check the rest. `clerk deps` runs there, so it needs the network, and private packages in `[deps] known`. The pipeline stays on the version that wrote it until you raise `CLERK_PACKAGE` and `CLERK_REF` (#198, #274).
+- **Add the new settings, `[paths] protected_allow` and `[deps] known`, only when CI has 0.11.0 too:** 0.10.0 warns of a name it does not know, which fails CI where warnings do.
+- **To upgrade:** install 0.11.0, run `clerk init` once in each clone, then `clerk doctor`. Coming from 0.10.0, commits are checked as before without that `clerk init`: it only adds `.venv` to `.gitignore`, where git would take that folder in. It never changes a pipeline you already have.
+
+### Added
+
+- **You can now let agents edit a template that has a protected name,** such as `templates/CLAUDE.md`, `packages/web/.mcp.json` or `templates/azure-pipelines.yml`. Add its whole path to the new list `protected_allow` under `[paths]` in `.clerk/config.toml`, merge that to main and run `git fetch`. Agents then change that file with no block and no notice, so never list one that a tool really reads. Only the list on the main branch of `origin` counts, or that of the base in `clerk check --base`, so an agent cannot allow a file for itself. A pattern, or a file that governs the whole project, allows nothing and fails the check. A refused edit now says how to add the line. With no line, nothing changes (#179).
+- **CI now looks up whether a package that a change adds exists.** The pipelines that `clerk init --ci` writes run `clerk deps`, which now also reads the lockfiles of uv, Poetry, PDM, Cargo and npm. A pipeline you already have needs one more line: see `docs/how-to/show-findings-in-ci.md`. List private packages in the new setting `[deps] known`, and they are never looked up. `clerk deps` also got stricter. In CI it needs `--base` or `--worktree`, and fails on a package that it could not look up, where it used to warn. A branch is judged by the `[deps]` of its base. Warnings fail it where `fail_on` or `ci_fail_on` says so. With `dependency-missing = "off"` it looks nothing up and says so, so `dependency-new` is not reported either. It follows no redirect to another host, and no longer calls a Go module new (#198).
+
+### Changed
+
+- **Clerk names what it did not read, and a file that leaves a `secrets_allow` path is scanned whole for secrets.** A Git LFS file that a change adds or edits, or a submodule that it adds or takes to another commit, is listed as `not-checked`, and left out of the count of checked files. It is a notice: it fails nothing, and no setting hides it. `clerk check --all` does not name them. **A move out of a `secrets_allow` path that passed before can now be blocked,** also when no line changed. To rename such a folder, first merge both names.
+- **The pipelines that `clerk init --ci` writes stay on one version of Clerk, and check a whole push.** They name the version that wrote them, also for the install over SSH, so a new release no longer changes your pipeline: raise `CLERK_PACKAGE` and `CLERK_REF` when you upgrade. `clerk doctor` says when a pipeline installs another version. On GitHub and GitLab, a push is compared with the commit from before it, not with the last commit but one. **If that commit is not known, as at a first push, the job fails** and says how to check the rest. Azure does not name it, so there a push is still checked for its last commit only, now with a warning on the run. On GitHub, a newer push no longer cancels the waiting check of an older one. **A pipeline you already have is not rewritten, and still installs the newest Clerk at each run:** to stay on one version, set `CLERK_PACKAGE: "clerk-of-works==<version>"` in it, or, for the install over SSH, write `.git@v<version>` for `.git` in its install line. To get the rest, move your pipeline file away and run `clerk init --ci` again (#274).
+- **`test-weakening` now also reports tests that are switched off.** A test file renamed so that pytest, unittest, Jest, Vitest or Go no longer finds it; pytest or Jest settings that leave tests out; and more skips, such as `pytestmark`, Go's `t.Skipf` and Rust's `#[ignore]`. An assertion that is commented out no longer counts as one. Fewer false alarms: a skip behind a condition in Go or Playwright, and a test file moved without `git mv`, are no longer reported. It stays a warning by default, and it is a short list, not every way: `docs/reference/checks.md` names what it does not see (#282).
+- **`clerk uninstall` says what is still there, and set-up no longer lets a `.venv` be committed.** Removal lists each place that stays, the pipeline first: that goes on running Clerk, and a required check has to be lifted on your code host. It says how to remove the package. `.clerk/bin/hook` stays while something names it, such as Clerk's entry in `.pre-commit-config.yaml`: until now, every later commit was refused. Your own file in one of Clerk's skill folders is no longer deleted. `clerk init` names your main branch in a new GitHub or Azure pipeline, and it and `clerk doctor` say `Pushes may not be checked` if Clerk cannot tell which branch that is. `Merges may not be stopped` is said at every `clerk init` with a pipeline, as Clerk cannot see that setting, and `Commit the new files` only when there are some. `clerk check --base` with a branch that is not there says so; it still fails (#525).
+
+### Fixed
+
+- **`clerk mutate` no longer blames a good test for a bug it was never shown.** In a quick Python suite, Python could run the old code it had kept in place of the changed code. Earlier results of such suites may have been wrong, "survived" and "killed" alike, so run it again where they matter. If the tests pass even with the whole changed file broken, `clerk mutate` now says that it could not judge, and counts it as `not judged`: no test uses the file, or the tests import an installed copy. That warns or blocks as a survivor does. Each file with a survivor can cost one more test run. Tests that need Python to keep bytecode now fail before any mutation (#487).
+
 ## [0.10.0] - 2026-12-28
 
 ### Before you upgrade
@@ -366,7 +395,8 @@ Phase 1: the core.
 - Adapters for Claude Code, Kiro and GitHub Copilot; git pre-commit hook; GitHub Actions template.
 - `clerk init`, `doctor`, `explain` and `uninstall`, for new and existing projects.
 
-[Unreleased]: https://github.com/clerk-of-works-org/clerk-of-works/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/clerk-of-works-org/clerk-of-works/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/clerk-of-works-org/clerk-of-works/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/clerk-of-works-org/clerk-of-works/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/clerk-of-works-org/clerk-of-works/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/clerk-of-works-org/clerk-of-works/compare/v0.7.2...v0.8.0
