@@ -124,7 +124,7 @@ The trade-off is time. The check alone takes seconds; the coverage gate adds one
 
 | Key                      | Default                                                    | Effect                                                                                                                                              |
 | ------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `base`                   | `"main"`                                                   | The branch changes are compared with                                                                                                                |
+| `base`                   | `"main"`                                                   | The branch changes are compared with. If your config sets it, a new pipeline from `clerk init --ci` also names this branch |
 | `worktree_root`          | `"../{repo}-worktrees"`                                    | Where `task start --worktree` creates folders                                                                                                       |
 | `slots`                  | 20                                                         | How many worktree slots exist                                                                                                                       |
 | `port_base`, `port_step` | 3000, 10                                                   | Slot n gets ports `port_base + n * port_step` onwards                                                                                               |

@@ -16,7 +16,7 @@ clerk init --init-git
 `--init-git` creates a git repository first, so every change an agent makes can be undone. Then:
 
 1. Open `AGENTS.md` and fill in how to run tests and lint, if the clerk could not work it out.
-2. Commit: `git add -A && git commit -m "Add Clerk of Works"`.
+2. Commit: `git add -A && git commit -m "Add Clerk of Works"`. This first commit prints a `protected-change` notice for several of the files that Clerk added. That is expected, and stops nothing.
 3. Start your agent and ask it to build something. The clerk steps in only when something is wrong.
 
 ## Add it to an existing project
@@ -118,6 +118,8 @@ Large audits are summarised by rule. Add `--full` to see every finding.
 clerk init --ci github   # or gitlab, or azure
 ```
 
+The GitHub and Azure files name your main branch, so that a direct push to it is checked. If Clerk cannot tell which branch that is, the file says `main`, and `clerk init` and `clerk doctor` say so, with what to do. They also say so if the file names another branch than your main one. GitLab knows the branch itself.
+
 The GitLab and Azure templates have not yet been run on those platforms by this project. Their tests run each check script under the platform's shell, but check the result of your first run. The pipeline stays on the version of Clerk that wrote it: [Your pipeline](install.md#your-pipeline) says how to move to a newer one. Then [make the check required](make-the-check-required.md), or a failing check does not stop a merge. See [Show findings in CI](show-findings-in-ci.md) for what each platform displays.
 
 ## Apply UK public sector standards
@@ -138,6 +140,21 @@ When your team is used to the clerk, run `clerk check --strict` for one run, or 
 clerk uninstall
 ```
 
-This removes the hooks and generated files. It keeps `AGENTS.md`, `.clerk/config.toml` and task notes, because those may hold your own content. Delete them yourself if you want.
+This removes Clerk's hooks and the files it generated, and your own git hooks go back to how they were. **It does not remove everything.** It lists what is still there, as far as it knows:
 
-Your own git hooks go back to how they were. Anything outside the repository, such as a machine-wide hook or the target of a link, is left alone and listed.
+- **The pipeline, which still runs Clerk:** `.github/workflows/clerk.yml`, `.gitlab-ci.yml`, `azure-pipelines.yml`, `.azure/clerk-pipeline.yml`, or another that runs `clerk check`. If the check is required on your code host, lift that there first, or no change can merge. Clerk cannot see or change that setting. Then take Clerk out of the file, or delete it if it holds nothing else. `.gitlab/clerk.gitlab-ci.yml` runs only if your pipeline includes it: take out the `include` first.
+- **What names `.clerk/bin/hook`,** such as Clerk's entry in `.pre-commit-config.yaml`, or a script of yours. Without that file it could refuse your commits, so the file stays. Take the line out, then run `clerk uninstall` again.
+- **Files that may hold your own content:** `AGENTS.md`, `CLAUDE.md`, `.gitignore`, `.gitattributes`, `.claude/settings.json` if nothing is left in it, a skill folder with a file of yours in it, and `.clerk`, with your settings and task notes. Take Clerk's lines out, or delete the file, if you want.
+
+Anything outside the repository, such as a machine-wide hook or the target of a link, is left alone and listed.
+
+**In a team,** run `clerk uninstall` in each clone before that clone gets the change. Git does not share its hooks, and those of Clerk 0.9.0 or older refuse commits once `.clerk/bin/hook` is gone.
+
+The commit that removes Clerk may get notices or a warning from a pipeline that is still there.
+
+Then remove the package, with the tool you installed it with:
+
+- pipx: `pipx uninstall clerk-of-works`
+- pip: `pip uninstall clerk-of-works`
+- uv: `uv tool uninstall clerk-of-works`
+- mise: `mise unuse -g pipx:clerk-of-works`

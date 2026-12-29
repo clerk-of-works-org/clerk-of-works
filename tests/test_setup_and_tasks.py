@@ -535,7 +535,181 @@ class LauncherAndUninstallTests(unittest.TestCase):
             self.assertFalse((repo.root / ".kiro/hooks/clerk.json").exists())
             self.assertFalse((repo.root / ".git/hooks/pre-commit").exists())
             self.assertTrue((repo.root / "AGENTS.md").exists())
-            self.assertIn("kept AGENTS.md", report[-1])
+            self.assertNotIn("AGENTS.md", report[-1])
+            self.assertTrue(any(line.startswith("  - AGENTS.md: ") for line in report), report)
+
+    def test_uninstall_leaves_settings_that_it_does_not_change(self):
+        for text in ('{"hooks": {}}', '{"model":"x"}', "[]", '{"hooks": {"Stop": ["x"]}}', "{"):
+            with self.subTest(text), TempRepo() as repo:
+                repo.write(".claude/settings.json", text)
+                setup.uninstall(repo.root)
+                self.assertEqual((repo.root / ".claude/settings.json").read_text(), text)
+
+    def test_uninstall_keeps_the_launcher_while_a_place_cannot_be_read(self):
+        for place in (".gitattributes", ".claude/settings.local.json", "Jenkinsfile"):
+            with self.subTest(place), TempRepo() as repo:
+                _init(repo)
+                real = setup._read_hook
+
+                def refuse(path, place=place, real=real):
+                    if path.as_posix().endswith(place):
+                        raise PermissionError(13, "Permission denied")
+                    return real(path)
+
+                repo.write(place, "x\n")
+                with patch.object(setup, "_read_hook", refuse):
+                    report = "\n".join(setup.uninstall(repo.root))
+                self.assertIn(f"  - {place}: could not be read", report)
+                self.assertTrue((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    def test_uninstall_keeps_the_launcher_if_git_cannot_search_the_project(self):
+        for answer in (([], False), ([("a.sh", f"sh {adapters.LAUNCHER_PATH}")], True)):
+            with TempRepo() as repo:
+                _init(repo)
+                with patch.object(setup.git, "lines_with", return_value=answer):
+                    setup.uninstall(repo.root)
+                self.assertTrue((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    def test_what_names_the_launcher(self):
+        line = f"sh {adapters.LAUNCHER_PATH} pre-commit\n"
+        for path, text, stays in (
+            ("a b.sh", line, True),
+            ("a.sh", f"  # {line}", False),
+            ("notes.md", line, False),
+            (".claude/settings.local.json", line, True),
+            (".git/hooks/post-merge", line, True),
+            ("mac.sh", f"# x\r{line}", True),
+        ):
+            with self.subTest(path), TempRepo() as repo:
+                _init(repo)
+                (repo.root / path).parent.mkdir(parents=True, exist_ok=True)
+                (repo.root / path).write_bytes(text.encode())
+                repo.git("config", "grep.lineNumber", "true")
+                repo.git("config", "submodule.recurse", "true")
+                report = "\n".join(setup.uninstall(repo.root))
+                self.assertEqual((repo.root / adapters.LAUNCHER_PATH).exists(), stays, report)
+                self.assertEqual(f"  - {path}: names {adapters.LAUNCHER_PATH}" in report, stays)
+                self.assertEqual("  - .clerk: holds the hook file that must stay" in report, stays)
+
+    def test_a_folder_that_cannot_be_looked_into_does_not_end_uninstall(self):
+        real = os.stat
+        for folder in (".claude", ".agents/skills", ".github", ".clerk"):
+            with self.subTest(folder), TempRepo() as repo:
+                _init(repo)
+                repo.write("t.sh", f"sh {adapters.LAUNCHER_PATH}\n")
+                closed = f"{(repo.root / folder).as_posix()}/"
+
+                def refuse(path, *args, closed=closed, **more):
+                    if str(path).replace(os.sep, "/").startswith(closed):
+                        raise PermissionError(13, "Permission denied")
+                    return real(path, *args, **more)
+
+                with patch.object(os, "stat", refuse):
+                    report = "\n".join(setup.uninstall(repo.root))
+                self.assertRegex(report, rf"  - {re.escape(folder)}/.*: could not be read")
+                self.assertTrue((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    def test_uninstall_looks_in_folders_of_the_hooks_folder(self):
+        with TempRepo() as repo:
+            _init(repo)
+            hook = repo.root / ".git/hooks/pre-commit.d/10"
+            hook.parent.mkdir()
+            hook.write_text(f"sh {adapters.LAUNCHER_PATH} pre-commit || exit 1\n")
+            report = "\n".join(setup.uninstall(repo.root))
+            self.assertIn("  - .git/hooks/pre-commit.d/10: names ", report)
+            self.assertTrue((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    @unittest.skipIf(os.name == "nt", "there is no /dev/null")
+    def test_hooks_switched_off_do_not_keep_the_launcher(self):
+        with TempRepo() as repo:
+            _init(repo)
+            repo.git("config", "core.hooksPath", "/dev/null")
+            report = "\n".join(setup.uninstall(repo.root))
+            self.assertNotIn("/dev/null: could not", report)
+            self.assertFalse((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    def test_uninstall_says_what_it_removed_from_a_skill_folder_that_stays(self):
+        with TempRepo() as repo:
+            _init(repo)
+            folder = str(Path(adapters.SKILL_PATH).parent.as_posix())
+            repo.write(f"{folder}/mine.md", "mine\n")
+            report = setup.uninstall(repo.root)
+            self.assertIn(f"removed {adapters.SKILL_PATH}", report)
+            self.assertIn(
+                f"  - {folder}: stays, as it holds files that Clerk did not write", report
+            )
+
+    def test_settings_nested_too_deep_do_not_end_uninstall(self):
+        with TempRepo() as repo:
+            repo.write(".claude/settings.json", "[" * 200_000)
+            self.assertIn("left .claude/settings.json: ", "\n".join(setup.uninstall(repo.root)))
+
+    def test_init_git_keeps_a_virtual_environment_out_too(self):
+        with TempRepo() as repo:
+            (repo.root / ".git").rename(repo.root / "was-git")  # Windows deletes no read-only file
+            repo.write(".gitignore", "# clerk-of-works\n.env\n")
+            repo.write(".venv/x.py", "x = 1\n")
+            setup.apply(repo.root, setup.plan(repo.root, ["claude"], None, True))
+            self.assertEqual(repo.git("status", "--porcelain", "--", ".venv"), "")
+
+    def test_new_hooks_in_a_folder_of_the_project_are_to_be_committed(self):
+        with TempRepo() as repo:
+            _init(repo)
+            repo.git("add", "-A")
+            repo.git("commit", "-q", "--no-gpg-sign", "-m", "set up")
+            self.assertFalse(setup.something_to_commit(repo.root))
+            repo.git("config", "core.hooksPath", ".githooks")
+            _init(repo)
+            self.assertTrue(setup.something_to_commit(repo.root))
+
+    def test_a_search_that_git_did_not_finish_is_not_complete(self):
+        for code, said, complete in ((0, "", True), (1, "", True), (1, "error: x", False),
+                                     (128, "", False), (None, "", False)):  # fmt: skip
+            with patch.object(git, "_exec", return_value=(code, "", said)):
+                self.assertEqual(git.lines_with(Path(), "x"), ([], complete), (code, said))
+
+    def test_an_index_that_git_cannot_read_does_not_end_init_over_a_venv(self):
+        with TempRepo() as repo:
+            repo.write(".venv/x.py", "x = 1\n")
+            self.assertTrue(setup._venv_would_be_added(repo.root))
+            (repo.root / ".git/index").write_bytes(b"not an index, but long enough to be read")
+            self.assertFalse(setup._venv_would_be_added(repo.root))
+
+    def test_the_main_branch_of_the_project(self):
+        origin = ("remote", "add", "origin", "https://example.org/x.git")
+        for base, commands, want in (
+            ("release/1.0", [], "release/1.0"),
+            ("origin/release/1.0", [origin], "release/1.0"),
+            ("refs/heads/trunk", [], "trunk"),
+            ("HEAD", [], "main"),
+            ("a" * 40, [], "main"),
+            ("", [("branch", "-m", "trunk")], ""),
+            ("", [("branch", "-m", "trunk"), ("config", "init.defaultBranch", "trunk")], "trunk"),
+            ("", [origin], ""),
+        ):
+            with self.subTest(base=base, commands=commands), TempRepo() as repo:
+                for command in commands:
+                    repo.git(*command)
+                if base:
+                    repo.write(".clerk/config.toml", f'[team]\nbase = "{base}"\n')
+                self.assertEqual(setup._main_branch(repo.root), want)
+        with TempRepo() as repo:
+            for text in ("[team\n", "team = 1\n", "[team]\nbase = 3\n"):
+                repo.write(".clerk/config.toml", text)
+                self.assertEqual(setup._main_branch(repo.root), "main", text)
+
+    def test_a_branch_name_is_quoted_and_a_persons_list_is_not_judged(self):
+        with TempRepo() as repo:
+            repo.write(".clerk/config.toml", '[team]\nbase = "1.0"\n')
+            setup.apply(repo.root, setup.plan(repo.root, ["claude"], "github", False))
+            flow = repo.root / ".github/workflows/clerk.yml"
+            self.assertIn('    branches: ["1.0"]\n', flow.read_text())
+            self.assertIsNone(setup.push_gap(repo.root))
+            text = flow.read_text()
+            flow.write_text(text.replace('["1.0"]', "[main]"))
+            self.assertIn("your main branch is `1.0`", setup.push_gap(repo.root).why)
+            flow.write_text(text.replace('["1.0"]', "[main, dev]"))
+            self.assertIsNone(setup.push_gap(repo.root))
 
     def test_kiro_hooks_use_the_documented_schema(self):
         config = adapters.kiro_hooks()

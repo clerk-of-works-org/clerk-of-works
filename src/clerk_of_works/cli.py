@@ -205,7 +205,7 @@ def _add_setup_parsers(sub: argparse._SubParsersAction) -> None:
     explain.add_argument("rule", nargs="?", help="rule name, e.g. secrets")
 
     sub.add_parser("doctor", help="show what is set up and what is missing")
-    sub.add_parser("uninstall", help="remove the clerk hooks and generated files")
+    sub.add_parser("uninstall", help="remove the clerk's hooks and files, and list what stays")
 
 
 def _add_check_parser(sub: argparse._SubParsersAction) -> None:
@@ -577,13 +577,12 @@ def _next_steps(root: Path, profile: str, ci: str | None) -> str:
     existing = profile != "C" and git.has_head(root)
     gaps = setup.gaps(root, ci)
     works = "" if any(g.what in (setup.COMMITS, setup.HOOKS) for g in gaps) else WORKS
-    lines = [
-        "\nDone. Next:",
-        "  1. Read AGENTS.md and check the test and lint commands are right.",
-        "  2. Commit the new files: git add -A && git commit -m 'Add Clerk of Works'",
-        f"  3. Start your coding agent as usual.{works}",
-        "  4. Run `clerk doctor` any time to see what is set up.",
-    ]
+    steps = ["Read AGENTS.md and check the test and lint commands are right."]
+    if setup.something_to_commit(root):
+        steps.append("Commit the new files: git add -A && git commit -m 'Add Clerk of Works'")
+    steps.append(f"Start your coding agent as usual.{works}")
+    steps.append("Run `clerk doctor` any time to see what is set up.")
+    lines = ["\nDone. Next:", *(f"  {n}. {step}" for n, step in enumerate(steps, 1))]
     if existing:
         lines.append(
             "\nYour existing code will not block you: checks only look at what you change."

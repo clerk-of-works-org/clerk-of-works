@@ -20,9 +20,10 @@ Then run `clerk doctor` from inside your agent (ask it to run the command). Agen
 
 ## Follow the loop
 
-1. **Start a task** so the next session can pick up where this one stopped:
+1. **Make a branch and start a task,** so the next session can pick up where this one stopped:
 
     ```sh
+    git switch -c PAY-12
     clerk task start PAY-12 "Refund flow"
     clerk task feature PAY-12 add "refund API returns 201"
     ```
@@ -46,6 +47,19 @@ Then run `clerk doctor` from inside your agent (ask it to run the command). Agen
     ```sh
     clerk task log PAY-12 "API done, UI next"
     clerk task feature PAY-12 done 1
+    ```
+
+6. **Before the merge**, put the task's notes away, so that they do not pile up on main. This makes a commit. [Work in a team](work-in-a-team.md#tidy-up-before-the-review) explains it:
+
+    ```sh
+    git fetch origin
+    clerk task clear-notes PAY-12
+    ```
+
+7. **After the merge**, finish the task:
+
+    ```sh
+    clerk task finish PAY-12
     ```
 
 A good agent does most of this without being asked. The stop hook also reminds it to start a task and log progress in repositories that use tasks.

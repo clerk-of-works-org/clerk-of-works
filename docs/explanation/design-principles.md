@@ -24,7 +24,7 @@ This page records the decisions the code implements. [Architecture](architecture
 - `doctor` reads a git hook and never runs it, because a person's own hook can have side effects.
 - Claude Code's and Copilot's hooks call `.clerk/bin/hook`, a small launcher. The git hooks hold the same search for the clerk and do not call it, so a commit that empties that file does not switch them off. If the clerk is not installed they say so and let work continue, so a teammate is never locked out; CI, once you add it, still checks what the branch adds.
 - Re-running `init` is safe: it skips what is current and upgrades older clerk files.
-- `uninstall` removes hooks and generated files but keeps `AGENTS.md`, config and task state.
+- `uninstall` removes hooks and generated files, never a pipeline or a file that may hold a person's own content. It lists what stays, the pipeline first. The launcher stays while anything names it, because a hook that cannot find it refuses honest commits.
 
 ## Adapter notes
 
