@@ -17,6 +17,8 @@ Include what you found, how to reproduce it, and the impact you expect. A proof 
 - An assessment and a plan, kept private until a fix is available.
 - Credit in the changelog when the fix is released, if you would like it.
 
+One person looks after Clerk of Works, in their own time. There is no promise of support.
+
 ## Supported versions
 
 The clerk is pre-release. Only the latest release and `main` receive security fixes.

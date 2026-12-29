@@ -26,7 +26,7 @@ Report paths are matched on their endings, so absolute, package and source-root 
 
 `clerk mutate` mutates only the lines a branch adds, one operator flip per line first for breadth, spread across files, capped at `max_mutants`. Comparisons need spaces either side, so generics and arrows are left alone, and strings, docstrings and comments are blanked first (Python through `tokenize`, other languages by line and block-comment masking).
 
-Mutants live in a throwaway detached worktree, so the developer's files are never touched. Each run gets a timeout of three times the clean test run, and a hang counts as caught. Survivors are warnings by default, as at Google. Running it on its own code found two real gaps in this repository's tests.
+Mutants live in a throwaway detached worktree, so the developer's files are never touched. Each run gets a timeout of three times the clean test run, and a hang counts as caught. Survivors are warnings by default, as at Google. The first survivor in a file, if no mutant there was caught before it, costs one more run, with the whole file broken. If the tests pass even then, they do not use the file, or they import an installed copy, and the clerk says that it could not judge. It can tell that a file was used, not that a line was run. Running it on its own code found two real gaps in this repository's tests.
 
 ## Dependencies
 

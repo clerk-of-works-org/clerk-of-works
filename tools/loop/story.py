@@ -1,7 +1,8 @@
 """Print what happened to one issue, from GitHub's own records.
 
 It reads GitHub through `gh` and writes nothing. The cards say what each line means and what must
-never be printed: work/347/card.md, and work/362/card.md for who decided each gate. Run it with:
+never be printed: work/347/card.md, work/362/card.md for who decided each gate, and
+work/527/card.md for a plan and its build in one pull request. Run it with:
 python3 -m tools.loop.story 335
 """
 
@@ -129,6 +130,15 @@ class Records:
             return otherwise
 
 
+def text_at(records: Records, path: str, ref: str) -> str:
+    """The text of a file at a commit, or nothing when it is not there."""
+    what = f"{path} at {ref[:7]}"
+    file = records.one(what, f"contents/{path}?ref={ref}", may_be_absent=True)
+    if file and file["encoding"] != "base64":
+        raise records.fail(what, "GitHub gave no text")
+    return base64.b64decode(file["content"]).decode() if file else ""
+
+
 class Story:
     """One issue's records, and what they show."""
 
@@ -233,7 +243,7 @@ class Story:
             pull = self.pull(number)
             if self.closing(pull) and self.merged(pull):
                 why = ""
-                if self.holds_card(pull):
+                if self.holds_card(pull) and not self.is_both(pull):
                     why = "but it holds the card"
                 elif named_at >= moment(pull["merged_at"]):
                     why = "but the issue shows that only after the merge"
@@ -249,7 +259,13 @@ class Story:
 
     def open_changes(self) -> list[dict]:
         pulls = [pull for pull in self.named_and_open() if self.closing(pull)]
-        return [pull for pull in pulls if not self.holds_card(pull)]
+        return [pull for pull in pulls if not self.holds_card(pull) or self.is_both(pull)]
+
+    def is_both(self, pull: dict) -> bool:
+        """Whether the plan was approved in this pull request, and then built there."""
+        from tools.loop import in_place  # it needs this file
+
+        return in_place.is_both(self, pull)
 
     # --- the answers ---
 
@@ -266,7 +282,7 @@ class Story:
         if plan.state != YES:
             return "not approved" if now else MISSING
         what = f"the card as approved in PR #{plan.pull['number']}"
-        then = self.records.one(what, path + plan.pull["head"]["sha"])
+        then = self.records.one(what, path + (plan.version or plan.pull["head"]["sha"]))
         if now is None:
             return "changed, it is no longer there"
         return "as approved" if now["sha"] == then["sha"] else "changed"
@@ -488,6 +504,8 @@ class Gate:
     evidence: str = MISSING
     at: datetime = wait.EVER  # of the approval
     pull: dict | None = None
+    version: str = ""  # the approved commit, when it is not the pull request's last
+    until: datetime = wait.EVER  # when the plan was last approved, if its build is there too
 
     def lines(self, plan: "Gate") -> list[str]:
         return [
@@ -685,10 +703,32 @@ class Gates:
             self.records.fail(what, "it does not go back to the approval")
         return NOT_READ, ""
 
+    def approved_plan(self, pull: dict) -> Gate:
+        """The gate of the plan in a pull request that holds its build too."""
+        from tools.loop import in_place  # it needs this file
+
+        found, number = in_place.Verdicts(self.story, pull).version(), pull["number"]
+        policy, author = self.policy(), account(pull["user"])
+        said = f", PR #{number}{self._merge(pull)}; no version of its card stands approved"
+        gate = Gate(MISSING, said, policy.of(PLAN), author, pull=pull)
+        if not found:
+            return gate
+        first, newest = found
+        verdicts = [one for one in self.verdicts(pull, policy.owner) if one.at <= newest.at]
+        by, commit = account(first.review["user"]), first.review["commit_id"]
+        said = f", {by} approved the card in PR #{number} at {shown(first.at)}, "
+        said += f"commit {commit[:7]}, which is not approval of its build"
+        return replace(gate, state=YES, said=said, approver=by, changed=self.changed(verdicts),
+                       evidence=plain(first.review["html_url"], 300), at=first.at,
+                       version=commit, until=newest.at)  # fmt: skip
+
     def change(self, name: str, pull: dict) -> Gate:
         """One gate for one pull request: the owner's newest verdict decides."""
         policy, number = self.policy_for(pull), pull["number"]
         verdicts = self.verdicts(pull, policy.owner)
+        if name == MERGE and self.story.is_both(pull):
+            planned = self.approved_plan(pull).until
+            verdicts = [one for one in verdicts if one.at > planned]
         gate = Gate(MISSING, f", PR #{number}{self._merge(pull)}", policy.of(name), pull=pull)
         gate = replace(gate, author=account(pull["user"]), changed=self.changed(verdicts))
         newest = verdicts[-1] if verdicts else None
@@ -729,7 +769,10 @@ class Gates:
 
     def plan(self) -> Gate:
         """The newest approved version of the card, else the newest merged, else the newest open."""
-        gates = [self.change(PLAN, pull) for pull in self.story.plans()]
+        gates = [
+            self.approved_plan(pull) if self.story.is_both(pull) else self.change(PLAN, pull)
+            for pull in self.story.plans()
+        ]
         approved = sorted((one for one in gates if one.state == YES), key=lambda one: one.at)
         unread = [one for one in gates if one.state == NOT_READ]
         merged = [one for one in gates if self.story.merged(one.pull)]

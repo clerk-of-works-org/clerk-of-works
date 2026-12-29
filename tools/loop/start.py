@@ -1,6 +1,7 @@
-"""Whether a merged card starts its build, and whether a running one may go on.
+"""Whether a merged or approved card starts its build, and whether a running one may go on.
 
-A merged request starts a plan in the same way: start_plan.py says what differs there. It reads
+A merged request starts a plan in the same way: start_plan.py says what differs there, and
+in_place.py for a card that is built where it was approved (work/527/card.md). It reads
 and writes GitHub through `gh`, and writes only with `--post`. The cards say what each answer
 means and what must never happen: work/368/card.md and work/418/card.md. Run it with:
 python3 -m tools.loop.start card 392 --role engineer --model <maker>/<model>
@@ -29,6 +30,7 @@ EXITS |= {"could not read:": wait.COULD_NOT_READ}
 BY_SETTINGS = "settings"  # what a card says in place of a model
 FIELDS = ("engineer", "reviewer", "size", "first-line", "files")
 ALREADY = "already started"
+WHEN_MERGED = "Start: when merged"
 # A line that says how the build starts, in a list, a quote or bold too, and what it says.
 START_LINE = re.compile(
     r"(?mi)^[^\w\n]{0,8}start[^\w\n]{0,3}:[^\w\n]*(.*?)[^\w\n]*$",
@@ -37,8 +39,8 @@ ODD = (LookupError, TypeError, ValueError, AttributeError, RecursionError)
 NOT_READ = (wait.ReadError, Unreadable, *ODD)
 
 
-def start_and_merge(text: str) -> tuple[bool, bool]:
-    """Whether what a reader sees above the engineer's part says to start when merged, once, and
+def start_and_merge(text: str, way: str = WHEN_MERGED) -> tuple[bool, bool]:
+    """Whether what a reader sees above the engineer's part says to start in this way, once, and
     whether its `Merge:` names the owner."""
     seen = story.UNSEEN.sub("", re.sub(r"\r\n?", "\n", text))
     seen = re.sub(r"<!--.*?(?:-->|\Z)", "", seen, flags=re.DOTALL)  # one that starts mid-line
@@ -47,7 +49,7 @@ def start_and_merge(text: str) -> tuple[bool, bool]:
     odd = re.search(r"(?mi)^[ \t]*(?:<[?!/a-z]|\[[^\]\n]+\]:)|<details", above)
     starts = [line[0] for line in START_LINE.finditer(above)]
     merges = re.findall(r"(?mi)^[ \t]*merge:.*$", above)
-    start = bool(heading) and not odd and starts == ["Start: when merged"]
+    start = bool(heading) and not odd and starts == [way]
     return start, merges == [f"Merge: {project.owner_name()}"]
 
 
@@ -68,6 +70,8 @@ class Card:
 
     pair, fields_of_block = roles.BUILD, FIELDS
     key, only, work = "card", "not only a card", "the build"
+    way, by = WHEN_MERGED, "merged-by"
+    awaited: tuple | list = ()  # the reasons that may go away while a session waits
 
     def __init__(self, desk: Desk, number: int, issue: int = 0):
         self.owner_name = project.owner_name()  # first, so that nothing is read without it
@@ -131,13 +135,27 @@ class Card:
     def block(self) -> rules.Fields:
         return build_block(self.text, self.issue)
 
+    @property
+    def settled(self) -> bool:
+        """Whether there is a card to read. An open pull request's may still change."""
+        return self.pull["merged"]
+
+    @property
+    def decided(self) -> datetime:
+        """When the owner said yes to it, as their merge does here."""
+        return story.moment(self.pull["merged_at"])
+
+    def chosen(self) -> roles.Settings | None:
+        """The settings that this version is built by, or None from before there were any."""
+        return self.desk.roles_in(self.merge)
+
     @cached_property
     def models(self) -> tuple[roles.Pair, list[str]]:
         """The two that work on it, and why they may not. The settings are those of the
         merge itself, so that both roles, and `still`, read the same."""
         named = {role: self.block[role] for role in self.pair}
         try:
-            settings = self.desk.roles_in(self.merge)
+            settings = self.chosen()
             if settings is None and BY_SETTINGS in named.values():
                 raise roles.Unusable("there is no file")
         except roles.Unusable as why:
@@ -175,7 +193,7 @@ class Card:
 
     def own_reasons(self) -> list[str]:
         """Those that only this kind of card has, once it is merged."""
-        found = [] if start_and_merge(self.text)[0] else ["the card does not say start"]
+        found = [] if start_and_merge(self.text, self.way)[0] else ["the card does not say start"]
         return found + ([] if self.block else ["the card is incomplete"])
 
     def _reviews(self) -> list[dict]:
@@ -192,16 +210,17 @@ class Card:
                    for one in self._reviews() if one["state"] in story.STATES)  # fmt: skip
         return gate.state == story.YES and not late
 
-    def loop_said_no(self) -> bool:
-        """Whether the loop's newest review at the merge, or any since, asks for changes."""
+    def loop_said_no(self, later: bool = True) -> bool:
+        """Whether the loop's newest review at the merge, or any since, asks for changes. Without
+        `later`, those since are of the build, and say nothing of the card."""
         entries = [rules.review_from_api(one) for one in self._reviews()
                    if one["state"] != "PENDING"]  # fmt: skip
         entries += map(rules.comment_from_api, self.desk.comments(self.pull["number"]))
-        end, agents = story.moment(self.pull["merged_at"]), self.desk.config.agent_authors
+        end, agents = self.decided, self.desk.config.agent_authors
         # Apart, or a review from after the merge would stand in for an unreadable one before it.
         before = rules.counted_reviews([one for one in entries if one.at <= end], agents)
         since = rules.counted_reviews([one for one in entries if one.at > end], agents)
-        standing = before[-1:] + since
+        standing = before[-1:] + (since if later else [])
         if any(review.asks_for_changes for review in standing):
             return True
         if not all(review.readable for review in standing):
@@ -221,7 +240,7 @@ class Card:
     def reasons_to_wait(self) -> list[str]:
         """What stops a start, whoever makes it, and not a build under way."""
         found = [] if self.desk.switch()[0] else ["switched off"]
-        link = self.pull["merged"] and self.other_build()
+        link = self.settled and self.other_build()
         return found + ([f"another build is open ({link})"] if link else [])
 
     def waits_for(self) -> str:
@@ -236,7 +255,8 @@ class Card:
             first = "".join(body.splitlines()[:1])
             named = re.search(rf"#{self.issue}(?![0-9])", first)
             named = named or any(one.get("issue") == str(self.issue) for one in reports)
-            if not named or not self.desk.by_loop(pull):
+            itself = pull["number"] == self.pull["number"]
+            if itself or not named or not self.desk.by_loop(pull):
                 continue
             if [one.get("brief") for one in reports] == [one["html_url"] for one in ours] != []:
                 continue
@@ -261,7 +281,7 @@ class Card:
         card = {"role": role, "issue": str(self.issue), self.key: str(self.pull["number"])}
         card |= {"approved": self.head, "merge": self.merge, "fingerprint": self.fingerprint}
         card |= {key: self.block[key] for key in self.fields_of_block} | self.models[0]
-        return card | {"merged-by": self.owner_name}
+        return card | {self.by: self.owner_name}
 
     def record(self, role: str) -> str:
         """The brief for one role. Nothing in it comes from a title, a body or a comment."""
@@ -279,7 +299,7 @@ class Card:
     def instructions(self) -> str:
         """What the record says of the card's own text."""
         as_his = f" Its `Merge:` line is treated as `{self.owner_name}`."
-        note = "" if start_and_merge(self.text)[1] else as_his
+        note = "" if start_and_merge(self.text, self.way)[1] else as_his
         return (
             f"The card is the rest of the brief: `git show {self.merge}:{self.path}`. The models, "
             f"size, first line and files come from the block below only.{note}"
@@ -301,15 +321,15 @@ def start(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
         if not desk.is_loop():
             found.append("not the loop's account")
         found += card.reasons_to_wait()
-        if card.pull["merged"]:  # if not, there is no version to have started
+        if card.settled:  # if not, there is no version to have started
             models = card.models[0] if card.block else {}
             if models and rules.model_of(options.model) != rules.model_of(models[role]):
                 found.append("not the card's model")
             earlier = card.started(role, desk.comments(card.issue))[:1]
             found += [f"{ALREADY} ({one['html_url']})" for one in earlier]
-    if found:
+    if found and found != card.awaited:
         return "no start:", "; ".join(found)
-    if why := card.waits_for():
+    if why := "; ".join(found) or card.waits_for():
         return "not yet:", why
     if not options.post:
         return "would start:", f"the {role} of issue #{card.issue}, from {card.merge}"
@@ -326,17 +346,19 @@ def start(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
 
 def still(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
     """Whether what this record started may go on."""
-    from tools.loop.start_plan import Request  # it needs this file
+    from tools.loop.in_place import InPlace, is_new_kind  # both need this file
+    from tools.loop.start_plan import Request
 
     one = desk.records.one("the record", f"issues/comments/{options.comment}")
     block = record_in(one) if desk.by_loop(one) else {}
     role = block.get("role")
-    kind = next((one for one in (Card, Request) if role in one.pair), None)
+    kinds = (InPlace if is_new_kind(block) else Card, Request)
+    kind = next((one for one in kinds if role in one.pair), None)
     if not kind or not block.get(kind.key, "").isdecimal():
         return "stop:", "it is not a start record of the loop's"
     card = kind(desk, int(block[kind.key]))
     found = card.reasons(running=True)
-    if found != [card.only] and card.pull["merged"] and card.block and card.models[0]:
+    if found != [card.only] and card.settled and card.block and card.models[0]:
         if block != card.fields(role) or rules.comment_from_api(one).issue != card.issue:
             found.append(f"the record is not what the {card.key} says")
         thread = desk.comments(card.issue)
@@ -363,11 +385,11 @@ def github_number(text: str) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    from tools.loop import start_next, start_plan, start_watch  # they need this file
+    from tools.loop import in_place, start_next, start_plan, start_watch  # they need this file
 
     parser = argparse.ArgumentParser(
         prog="python3 -m tools.loop.start",
-        description="Start a merged card's build or a plan, watch it, and ask its owner.",
+        description="Start a card's build or a plan, watch it, and ask its owner.",
         epilog="Exit codes: 0 yes, 3 not yet or not posted, 4 no, 6 could not read.",
     )
     parser.add_argument("--repo", help="default: project.toml's")
@@ -393,9 +415,12 @@ def _parser() -> argparse.ArgumentParser:
             made[name].add_argument(number, type=github_number)
         if name not in ("still", "request", "next"):
             made[name].add_argument("--post", action="store_true", help="write to GitHub")
-    for name, kind in (("card", Card), ("plan", start_plan.Request)):
+    for name, kind, pair in (
+        ("card", in_place.card_of, roles.BUILD),
+        ("plan", start_plan.Request, roles.PLAN),
+    ):
         made[name].set_defaults(kind=kind)
-        made[name].add_argument("--role", choices=kind.pair, required=True)
+        made[name].add_argument("--role", choices=pair, required=True)
         made[name].add_argument("--model", required=True, help="the session's own")
     made["request"].add_argument("--checkout", default=".", help="the folder to write it in")
     made["next"].add_argument(

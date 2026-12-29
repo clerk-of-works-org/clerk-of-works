@@ -1,8 +1,8 @@
 """Tell the owner, on the issue, when a merged card or request needs them.
 
 loop-watch.yml runs it every half hour, as the workflow's own account, so it does not depend on
-the sessions it watches. Each thing is told once. The cards say what: work/368/card.md and
-work/418/card.md.
+the sessions it watches. Each thing is told once. The cards say what: work/368/card.md,
+work/418/card.md and work/527/card.md.
 """
 
 import argparse
@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 from tools.loop import ask, story, wait
 from tools.loop.ask import Desk, when
+from tools.loop.in_place import Crossed, InPlace, is_built, is_open_one, issue_of
 from tools.loop.start import NOT_READ, START_LINE, Card
 from tools.loop.start_plan import FULL, WEEK, Request, builds_of, newest_merged, recent
 from tools.loop_guard import roles, rules, turn
@@ -19,7 +20,14 @@ TRIES = timedelta(hours=HOURS)
 UNREAD = "GitHub's records of it could not all be read"
 NEVER, LOST = "nothing started", "no pull request"
 STOPPED, TURN = "the loop stopped", "your turn"
+AGAIN = "approve again"
+UNPRESSED = "`Ready for review` is not pressed on it"
+CROSSED = (
+    "A push crossed your approval, so nothing shows which version of the card you read, and "
+    "nothing starts. Read the card as it is now, then approve it."
+)
 Kind = tuple[str, str, str]  # which, what tells this one from the next of its kind, and the words
+Found = dict[int, dict[type[Card], int]]  # each issue's pull requests to look at, by their kind
 
 
 def watch(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
@@ -27,8 +35,14 @@ def watch(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
         return "nothing to tell:", "there is no switch"
     since, told, failed = desk.switch()[1], [], []
     pulls, found = recent(desk), {}
-    if since:  # only what was merged since the owner turned the switch on
-        found = newest_merged(desk, pulls, max(since, datetime.now(UTC) - WEEK), failed)
+    if since:  # only what was merged or approved since the owner turned the switch on
+        since = max(since, datetime.now(UTC) - WEEK)
+        found = newest_merged(desk, pulls, since, failed)
+        for pull in pulls:
+            try:
+                told += _approved(desk, pull, since, found, options.post)
+            except NOT_READ as error:
+                failed.append(f"PR #{pull['number']} ({error})")
     for issue, kinds in sorted(found.items()):
         try:  # one card that cannot be read must not hide what is true of the others
             told += _look(desk, issue, kinds, pulls, options.post)
@@ -40,6 +54,35 @@ def watch(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
     if not told:
         return "nothing to tell:", "every card is as it should be"
     return ("told:" if options.post else "would tell:"), words
+
+
+def _approved(desk: Desk, pull: dict, since: datetime, found: Found, post: bool) -> list[str]:
+    """Add an open pull request whose card the owner approved there to what is looked at. Where
+    nothing shows which version that was, they are told on the pull request."""
+    if not is_open_one(desk, pull):
+        return []
+    number, issue = pull["number"], issue_of(pull)
+    try:
+        card = InPlace(desk, number)
+    except Crossed as crossed:
+        # The push log can be behind for a moment, so this waits as long as a start does.
+        wait_for = timedelta(minutes=desk.settings()[1])
+        if since <= crossed.at <= datetime.now(UTC) - wait_for:
+            return _ask_again(desk, number, crossed, post)
+        return []
+    if card.approval and card.decided >= since:
+        found.setdefault(issue, {})[InPlace] = number
+    return []
+
+
+def _ask_again(desk: Desk, number: int, crossed: Crossed, post: bool) -> list[str]:
+    mark = f"{ask.NOTE}{AGAIN} {crossed.commit} -->"
+    if mark in ask.notes(desk, desk.comments(number)):
+        return []
+    if post:
+        desk.assign(number)
+        desk.comment(number, f"{mark}\n**Approve again.** {CROSSED}\n")
+    return [f"{AGAIN} (PR #{number})"]
 
 
 def _look(
@@ -81,9 +124,11 @@ def _held(
     """Everything that is so now of both, whether there is one to tell of, and a failed read."""
     holds, looked, failed = [], False, None
     # The request first: when one comment stops both, a new request is what starts a plan again.
-    for kind in [one for one in (Request, Card) if one in kinds]:
+    for kind in [one for one in (Request, Card, InPlace) if one in kinds]:
         try:  # what cannot be read of a card must not hide its issue's request, nor the reverse
             card = kind(desk, kinds[kind], issue)
+            if kind is Card and is_built(card):
+                continue
             # However it is written: one that starts nothing by mistake is told.
             if kind is Request or _may_start(card.text):
                 looked = True
@@ -109,7 +154,7 @@ def _kinds(card: Card, comments: list[dict], pulls: list[dict]) -> list[Kind]:
     wait_for = timedelta(minutes=card.desk.settings()[1])
     # The other role of a plan may have waited for a place, so its time runs from the first record.
     began = [when(one)[0] for some in records.values() for one in some if card.key == "request"]
-    if missing and now - max([story.moment(card.pull["merged_at"]), *began]) >= wait_for:
+    if missing and now - max([card.decided, *began]) >= wait_for:
         found.append(_never(card, missing, ask.notes(card.desk, comments)))
     if not first:
         return found
@@ -118,12 +163,11 @@ def _kinds(card: Card, comments: list[dict], pulls: list[dict]) -> list[Kind]:
     if not builds and now - begun >= QUIET:
         words = f"4 hours after {link} no pull request names it. Look at that session."
         found.append((LOST, str(record["id"]), words))
-    again = "a new request" if card.key == "request" else "a new version of the card"
     for one in comments:
         ended = one["body"] or ""
         ended = ended.startswith((wait.STOP, f"BUILD ENDED {record['id']}:"))
         if ended and card.desk.by_loop(one) and when(one)[0] >= begun:
-            words = f"{one['html_url']} says why. To start again, merge {again}."
+            words = f"{one['html_url']} says why. To start again, {_again(card)}."
             found.append((STOPPED, str(one["id"]), words))
     ready = card.desk.config.labels["ready"]
     for pull in builds:
@@ -132,6 +176,14 @@ def _kinds(card: Card, comments: list[dict], pulls: list[dict]) -> list[Kind]:
             words = f"{pull['html_url']} is ready for you to read and merge."
             found.append((TURN, f"{pull['number']} {pull['head']['sha']}", words))
     return found
+
+
+def _again(card: Card) -> str:
+    if card.key == "request":
+        return "merge a new request"
+    if isinstance(card, InPlace):
+        return f"close PR #{card.pull['number']}, and approve a new version of the card in another"
+    return "merge a new version of the card"
 
 
 def _never(card: Card, missing: list[str], before: list[str]) -> Kind:
@@ -176,7 +228,9 @@ def _reasons(card: Card) -> tuple[list[str], roles.Pair]:
         reasons += card.reasons_to_wait() if reasons != [card.only] else []
         if not reasons and (full := card.waits_for()):
             reasons = [full]
-        return reasons, card.models[0] if card.pull["merged"] and card.block else {}
+        if not reasons and isinstance(card, InPlace) and card.pull["draft"] and not card.begun:
+            reasons = [UNPRESSED]
+        return reasons, card.models[0] if card.settled and card.block else {}
     except NOT_READ:
         return [UNREAD], {}
 
@@ -185,11 +239,12 @@ def _why(card: Card, missing: str, found: tuple[list[str], roles.Pair] | None = 
     """Why a card did not start, in this file's words and no one else's."""
     reasons, models = found or _reasons(card)
     why = "; ".join(reasons) or "no rule stands in the way, so no session came"
+    done = "holds a card that was approved as" if isinstance(card, InPlace) else "was merged as"
     names = " and ".join(f"{role} {name}" for role, name in models.items())
     names = f" The models are {names}. Is each one's saved task set to the same?" if names else ""
     if "build is open" in why:
         names += " Close that build's pull request first."
     return (
-        f"PR #{card.pull['number']} was merged as {card.merge}, and has no {missing} record. "
+        f"PR #{card.pull['number']} {done} {card.merge}, and has no {missing} record. "
         f"Why: {why}.{names} `tools/loop/launchers.md` says how to start one by hand."
     )

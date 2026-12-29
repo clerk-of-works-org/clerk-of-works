@@ -10,10 +10,10 @@ This page records the decisions the code implements. [Architecture](architecture
 
 1. **The agent proposes, the clerk verifies.** No gate depends on a model judging its own work.
 2. **Portable core, thin adapters.** Rules and checks are written once. Adapters only route agent events to `clerk hook`.
-3. **Degrade gracefully.** Where an agent cannot block, the same checks run at commit (git hook) and merge (CI).
+3. **Degrade gracefully.** Where an agent cannot block, the same checks run at commit (git hook), and in CI once you add it.
 4. **Bring your own pipeline.** Plain exit codes and JSON output fit any CI.
 5. **Explain every block.** Each finding names the rule, the location and the fix.
-6. **Red lines do not move.** `secrets`, `forbidden-files`, `protected-paths` and `hook-bypass` always block, but a shell command's change to a protected file is reported after it ran.
+6. **Nobody can accept a red line.** `secrets`, `forbidden-files`, `protected-paths` and `hook-bypass` block, but most changes to a protected file by a shell command are reported after it ran, and at commit and in CI the change is named. A comment that allows a secret, or a file listed in the protected config, lets one through.
 7. **Language agnostic.** Quality checks work in every common language: C, C++, C#, Dart, Go, Java, JavaScript, Kotlin, PHP, Python, Ruby, Rust, Scala, Swift and TypeScript, and Terraform for infrastructure. A check that cannot cover a language says so in its description, and a new check is not finished until it covers them or explains why it cannot.
 
 ## Setup behaviour
@@ -22,7 +22,7 @@ This page records the decisions the code implements. [Architecture](architecture
 - Files the user wrote are never overwritten: `AGENTS.md` and `CLAUDE.md` get a marked section appended, an `AGENTS.md` that the clerk wrote stays as it is and `init` names the rules it lacks, Claude Code settings are merged, and existing git and husky hooks get a block at the top or are left with an instruction, as a pre-commit config is.
 - `init` and `uninstall` never write or delete outside the repository. `init` checks the whole plan before it writes anything, so a refusal leaves nothing half done.
 - `doctor` reads a git hook and never runs it, because a person's own hook can have side effects.
-- Claude Code's and Copilot's hooks call `.clerk/bin/hook`, a small launcher. The git hooks hold the same search for the clerk and do not call it, so a commit that empties that file does not switch them off. If the clerk is not installed they say so and let work continue, so a teammate is never locked out; CI still checks what the branch adds.
+- Claude Code's and Copilot's hooks call `.clerk/bin/hook`, a small launcher. The git hooks hold the same search for the clerk and do not call it, so a commit that empties that file does not switch them off. If the clerk is not installed they say so and let work continue, so a teammate is never locked out; CI, once you add it, still checks what the branch adds.
 - Re-running `init` is safe: it skips what is current and upgrades older clerk files.
 - `uninstall` removes hooks and generated files but keeps `AGENTS.md`, config and task state.
 

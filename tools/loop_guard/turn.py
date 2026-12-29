@@ -1,7 +1,8 @@
 """Whose turn it is on one pull request, from facts that the caller has read.
 
 It knows no network and no source control. The answer is a sign for people: nothing may read it
-in order to allow something. The card says what must be true: work/410/card.md.
+in order to allow something. The cards say what must be true: work/410/card.md and
+work/527/card.md.
 """
 
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ NEEDED = "**Your answer is needed:**"
 REVIEW, MAIN, CHECKS = "a review", "bring main in", "the checks"
 QUESTION, DECISION = "a question", "a decision"
 APPROVAL_READ = "the approval to be read"
+BUILD = "its build to start"
+PLAN_ONLY = "and nothing is built"  # in the deciding check's title, for a card on its own
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,7 @@ class Facts:
     decision: bool  # a problem needs a person
     news: datetime | None = None  # when something last happened, if the caller asks about quiet
     main_moved: datetime | None = None  # when main first got a commit that this version lacks
+    plan: bool = False  # it holds a card that is built here once it is approved, and no build
 
 
 @dataclass(frozen=True)
@@ -47,7 +51,7 @@ def work_out(facts: Facts, now: datetime) -> Turn:
     his = not awaited
     if his:
         line = f"{HIS} {_steps(facts)}"
-        if facts.approved and facts.said == WAITING:
+        if facts.approved and facts.said == WAITING and not facts.plan:
             awaited = APPROVAL_READ
     elif awaited == QUESTION:
         line = f"{NEEDED} {QUESTION} on this page waits for you"
@@ -56,7 +60,8 @@ def work_out(facts: Facts, now: datetime) -> Turn:
     else:
         line = f"{NOT_HIS} waiting for {_waiting_for(awaited, facts)}"
     # A question is never quiet: the owner was told of it when it was asked.
-    quiet = awaited not in ("", QUESTION) and _is_quiet(facts, awaited, now)
+    # Nor is an approved card: the loop's own watch tells them when its build does not start.
+    quiet = awaited not in ("", QUESTION, BUILD) and _is_quiet(facts, awaited, now)
     return Turn(his, awaited, f"{line} ({facts.version[:7]}).", quiet)
 
 
@@ -69,12 +74,16 @@ def _first_lacking(facts: Facts) -> str:
         (MAIN, not facts.holds_main),
         (CHECKS, not facts.checks_passed),
         (facts.decider, facts.said not in (PASSES, WAITING)),
+        (BUILD, facts.plan and facts.approved and not facts.draft),
     )
     return next((name for name, lacks in lacking if lacks), "")
 
 
 def _steps(facts: Facts) -> str:
     """What the owner does next, and what must be true before a merge."""
+    if facts.plan:
+        press = "press `Ready for review`, which starts its build here; do not merge a card"
+        return press if facts.approved else f"approve this version of the card, then {press}"
     passes = facts.said == PASSES
     first = f"the {facts.decider} check says `{PASSES}`" + (", as it does now" if passes else "")
     if facts.draft:

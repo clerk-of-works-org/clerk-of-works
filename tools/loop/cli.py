@@ -70,6 +70,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     for mode in (review, head):
         mode.add_argument("--round", type=_whole, required=True)
+    head.add_argument(
+        "--built",
+        action="store_true",
+        help="leave out a pull request that holds only the card of the issue",
+    )
     return parser
 
 
@@ -99,7 +104,7 @@ def main(
             return wait.check_ci(reader, config, options.commit)
         if options.mode == "review":
             return wait.check_review(reader, config, options.pull, options.commit, options.round)
-        return wait.check_head(reader, config, options.issue, options.round)
+        return wait.check_head(reader, config, options.issue, options.round, options.built)
 
     def stop() -> str:
         return wait.find_stop(reader, config, options.issue, options.since)

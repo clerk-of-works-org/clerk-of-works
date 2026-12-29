@@ -156,7 +156,10 @@ def _usable(review: rules.Review, commit: str) -> bool:
     return rules.same_commit(review.block.get("head-reviewed", ""), commit)
 
 
-def check_head(reader: Reader, config: rules.Config, issue: int, round_number: int) -> Result:
+def check_head(
+    reader: Reader, config: rules.Config, issue: int, round_number: int, built: bool = False
+) -> Result:
+    """`built` leaves out a pull request that holds only the card: its block is the planner's."""
     ready, broken = [], []
     for pull in reader.get_all("pulls?state=open"):
         entry = rules.pull_from_api(pull, [], [], ci_green=False).description
@@ -164,6 +167,8 @@ def check_head(reader: Reader, config: rules.Config, issue: int, round_number: i
             continue
         blocks = rules.blocks_in(entry.body, "loop-report")
         if all(block.get("issue") != str(issue) for block in blocks):
+            continue
+        if built and _only_the_card(reader, pull["number"], issue):
             continue
         head, block = pull["head"]["sha"], blocks[0]
         if len(blocks) > 1 or not _report_readable(block):
@@ -175,6 +180,12 @@ def check_head(reader: Reader, config: rules.Config, issue: int, round_number: i
     if broken:
         return Result(UNREADABLE, f"unreadable: the block of {' '.join(broken)}")
     return Result(NOT_YET, f"not yet: no head for issue {issue}, round {round_number}")
+
+
+def _only_the_card(reader: Reader, pull: int, issue: int) -> bool:
+    from tools.loop.in_place import holds_more  # it needs this file
+
+    return not holds_more(reader.get_all(f"pulls/{pull}/files"), issue)
 
 
 def _report_readable(block: rules.Fields) -> bool:
