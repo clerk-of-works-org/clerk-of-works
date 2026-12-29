@@ -1,11 +1,11 @@
 """Unit tests for tools/main_check (issue #364), run in this process. The card's own tests
 (test_card_364.py) judge the command from outside; these cover what they leave open."""
 
+import contextlib
 import io
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
@@ -14,7 +14,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from tools.main_check import cards, change, cli, files, github, rule, settings
+from tools.main_check import cards, change, cli, files, github, rule, settings, suite
 from tools.main_check.settings import Trouble
 
 from tests import test_card_364 as card
@@ -1139,7 +1139,7 @@ class SettingsTests(unittest.TestCase):
 
 
 class SuiteTests(unittest.TestCase):
-    """The command that runs a change's tests, as its own process, in folders with odd names."""
+    """The command that runs a change's tests, in folders with odd names."""
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -1149,26 +1149,28 @@ class SuiteTests(unittest.TestCase):
         for where in (self.main / ".venv" / "bin", self.change):
             where.mkdir(parents=True)
 
-    def suite(self, tests: str, count: str = r"^ran (\d+)$", prepare: str = "") -> tuple[int, str]:
+    def suite(
+        self,
+        tests: str,
+        count: str = r"^ran (\d+)$",
+        prepare: str = "",
+        program: str = "",
+        table: bool = True,
+    ) -> tuple[int, str]:
         """The command's exit code and output. `tests` and `prepare` are Python programs."""
         python = Path(sys.executable).as_posix()
-        table = {"tests": f"'{python}' -c \"{tests}\" {{main}} {{change}}", "count": count}
-        text = card.SETTINGS + "[suite]\n"
-        text += "".join(f"{name} = {json.dumps(value)}\n" for name, value in table.items())
+        command = f"'{program or python}' -c \"{tests}\" {{main}} {{change}}"
+        text = f"[suite]\ntests = {json.dumps(command)}\ncount = {json.dumps(count)}\n"
         if prepare:
             first = f"'{python}' -c \"{prepare}\""
             text += f"prepare = [{json.dumps(first)}]\n"
+        text = card.SETTINGS + text * table
         (self.main / "config.toml").write_text(text, encoding="utf-8")
-        words = [sys.executable, "-m", "tools.main_check.suite", "--settings", "config.toml"]
-        done = subprocess.run(
-            [*words, "--change", "../the change"],
-            cwd=self.main,
-            env=os.environ | {"PYTHONPATH": str(card.ROOT)},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            encoding="utf-8",
-        )
-        return done.returncode, done.stdout
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with contextlib.chdir(self.main), redirect_stdout(out):
+            code = suite.main(["--settings", "config.toml", "--change", "../the change"])
+            out.flush()
+        return code, out.buffer.getvalue().decode().replace("\r\n", "\n")
 
     def test_each_command_gets_its_folder_and_mains_programs_come_first(self):
         shows = "import os, sys; print(os.getcwd(), *sys.argv[1:], sep='|')"
@@ -1202,6 +1204,12 @@ class SuiteTests(unittest.TestCase):
                 killed = "import os; print('ran 3', flush=True); os.kill(os.getpid(), 9)"
                 said = self.suite(killed)
                 self.assertEqual((1, "no pass: a command ended with exit code -9"), _last(said))
+        with self.subTest("a program that is not there, and settings with no table"):
+            said = self.suite("print('ran 3')", program="no-such-program-477")
+            why = "no pass: a command could not start (FileNotFoundError)"
+            self.assertEqual((1, why), _last(said))
+            why = "no pass: the settings have no table `suite`, so no tests ran"
+            self.assertEqual((1, why), _last(self.suite("", table=False)))
         with self.subTest("a step before that fails: the tests do not run"):
             code, out = self.suite("print('ran 3')", prepare="raise SystemExit(5)")
             self.assertEqual((1, "no pass: a command ended with exit code 5"), _last((code, out)))
@@ -1265,11 +1273,11 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(("main-check", "main"), (own.check, own.branch))
 
     def test_the_suite_here_puts_the_changes_package_in_place_of_mains(self):
-        suite = settings.load(FOLDER / "config.toml").suite
+        own = settings.load(FOLDER / "config.toml").suite
         install = "mise exec -- uv pip install --no-config --no-deps --python .venv --editable"
-        self.assertEqual([f"{install} {{change}}"], suite.prepare)
+        self.assertEqual([f"{install} {{change}}"], own.prepare)
         said = "Tests that `discover` finds: 9\nRan 12 tests in 1.0s\n\nOK\n"
-        self.assertEqual(["12"], re.findall(suite.count, said, re.MULTILINE))
+        self.assertEqual(["12"], re.findall(own.count, said, re.MULTILINE))
 
     def test_what_the_readme_says_to_add_reads_the_cards_of_this_repository(self):
         text = (FOLDER / "README.md").read_text(encoding="utf-8")
