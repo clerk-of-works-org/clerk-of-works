@@ -115,7 +115,6 @@ class Project(unittest.TestCase):
 
 @needs_sh
 class RemovalTests(Project):
-    @unittest.expectedFailure
     def test_removal_names_everything_that_stays_and_the_pipeline_first(self):
         always = ["AGENTS.md", "CLAUDE.md", ".gitignore", ".gitattributes", ".claude/settings.json"]
         for host, flow in (("github", GITHUB), ("gitlab", GITLAB), ("azure", AZURE)):
@@ -162,7 +161,6 @@ class RemovalTests(Project):
         self.assertIn("package is still installed", said, "card, removal: the package")
         self.assertIn("#remove-it", said, "card, removal: where the page says how")
 
-    @unittest.expectedFailure
     def test_n3_removal_leaves_nothing_that_refuses_an_honest_commit(self):
         own = f"#!/bin/sh\nsh {LAUNCHER} pre-commit --mine || exit 1\n"
         starts = "#!/bin/sh\nsh tools/check.sh\n"
@@ -207,7 +205,6 @@ class RemovalTests(Project):
 
 @needs_sh
 class SetUpTests(Project):
-    @unittest.expectedFailure
     def test_a_virtual_environment_is_not_committed(self):
         for name, before in (
             ("a new project", None),
@@ -246,7 +243,6 @@ class SetUpTests(Project):
                 self.init()
                 self.assertEqual(self.read(".gitignore"), OLD_BLOCK, "card, N1")
 
-    @unittest.expectedFailure
     def test_n2_merges_that_may_not_be_stopped_are_named_every_time(self):
         for host in ("github", "gitlab", "azure"):
             with self.subTest(host):
@@ -261,7 +257,6 @@ class SetUpTests(Project):
             self.write(".github/workflows/ci.yml", "      - run: clerk check --base x\n")
             self.assertTrue(self.points(self.init(), MERGES), "card, N2: whoever wrote it")
 
-    @unittest.expectedFailure
     def test_the_pipeline_names_the_projects_own_main_branch(self):
         def master() -> None:
             self.git("branch", "-m", "master")
@@ -296,7 +291,6 @@ class SetUpTests(Project):
                     self.assertRegex(self.read(flow), line, "card: the project's main branch")
                     self.assertEqual(self.points(said, PUSHES), [], "card: nothing to say")
 
-    @unittest.expectedFailure
     def test_n2_pushes_that_may_go_unchecked_are_named_every_time(self):
         def two_branches() -> None:
             self.git("branch", "feature")
@@ -353,7 +347,6 @@ class SetUpTests(Project):
         two_branches()
         self.assertEqual(self.points(self.init(), PUSHES), [], "card: no false alarm")
 
-    @unittest.expectedFailure
     def test_new_files_are_named_only_when_there_are_some(self):
         self.assertIn(COMMIT, self.init())
         self.assertIn(COMMIT, self.init(), "they are still not committed")
@@ -368,7 +361,6 @@ class SetUpTests(Project):
         self.commit("older.txt")
         self.assertIn(COMMIT, self.init(), "card: an upgrade that changed a file")
 
-    @unittest.expectedFailure
     def test_a_missing_base_branch_is_called_missing(self):
         self.init()
         self.commit("set-up.txt")
@@ -383,7 +375,6 @@ class SetUpTests(Project):
 
 
 class PageTests(unittest.TestCase):
-    @unittest.expectedFailure
     def test_the_pages_say_the_same(self):
         def page(name: str) -> str:
             text = (HERE / "docs/how-to" / name).read_text(encoding="utf-8")
