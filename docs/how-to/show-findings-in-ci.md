@@ -59,7 +59,7 @@ A pull or merge request is compared with its target branch. A push to main is co
 | GitLab       | All of them are checked. GitLab may cancel a waiting pipeline for a newer push |
 | Azure DevOps | Only the last one, with a warning on the run: Azure names no earlier commit    |
 
-**When a push fails because its start is not known.** On GitHub and GitLab, this happens at the first push of a branch, and when a force push removed the old commits. The last commit was checked; the ones before it were not. Check them yourself, from the last commit that you know was checked. In a new project there is none: run `clerk check --all` and `clerk scan --all` instead, and look at the packages yourself, as `clerk deps` has no `--all`. The first commit of all has nothing before it, so there Clerk fails with `not-checked`.
+**When a push fails because its start is not known.** On GitHub and GitLab, this happens at the first push to main, and when a force push removed the old commits. The last commit was checked; the ones before it were not. Check them yourself, from the last commit that you know was checked. In a new project there is none: run `clerk check --all` and `clerk scan --all` instead, and look at the packages yourself, as `clerk deps` has no `--all`. The first commit of all has nothing before it, so there Clerk fails with `not-checked`.
 
 ```sh
 clerk check --base <the last commit that was checked>
