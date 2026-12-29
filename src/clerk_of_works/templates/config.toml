@@ -54,3 +54,4 @@ pre_push = ["conflicts", "shared-core", "ci"]
 # [deps]
 # pypi_url = "https://artifactory.example.gov.uk/api/pypi/pypi"   # your package mirror
 # npm_url = "https://artifactory.example.gov.uk/api/npm/npm"
+# known = ["acme-*", "@acme/*"]   # private packages, which `clerk deps` never looks up
