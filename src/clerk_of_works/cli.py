@@ -188,7 +188,8 @@ def _add_init_parser(sub: argparse._SubParsersAction) -> None:
     init.add_argument(
         "--ci",
         choices=("github", "gitlab", "azure"),
-        help="also add a pipeline: GitHub Actions, GitLab CI or Azure Pipelines",
+        help="also add a pipeline: GitHub Actions, GitLab CI or Azure Pipelines "
+        "(GitLab's and Azure's have not yet been run there by this project)",
     )
     init.add_argument(
         "--dry-run", action="store_true", help="show what would change, change nothing"

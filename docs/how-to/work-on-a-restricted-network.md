@@ -66,8 +66,8 @@ The pipelines `clerk init --ci` creates install the clerk over HTTPS, which need
 2. On your mirror of the repository, add `clerk-ci.pub` as a **deploy key**, with write access left off.
 3. In your project, add the contents of `clerk-ci` as a secret called `CLERK_SSH_KEY`: a repository secret on GitHub, a masked CI/CD variable on GitLab, or a secret pipeline variable on Azure DevOps.
 4. Delete both key files from your machine.
-5. In the pipeline file, set `CLERK_REPO` to your copy, for example `github.com/your-org/clerk-of-works`.
+5. In the pipeline file, set `CLERK_REPO` to your copy, for example `github.com/your-org/clerk-of-works`. The copy needs the release tag that `CLERK_REF` names, such as `v<version>`.
 
-When the secret is present, the pipeline installs over SSH from `CLERK_REPO`. It trusts only GitHub's published host keys, fetched over HTTPS from `api.github.com/meta`, never whatever key the server first offers. If that lookup fails, the install stops rather than continuing unchecked. The lookup is unauthenticated, so very busy shared runners could occasionally hit GitHub's rate limit; a rerun fixes it.
+When the secret is present, the pipeline installs the tag `CLERK_REF` over SSH from `CLERK_REPO`. It trusts only GitHub's published host keys, fetched over HTTPS from `api.github.com/meta`, never whatever key the server first offers. If that lookup fails, the install stops rather than continuing unchecked. The lookup is unauthenticated, so very busy shared runners could occasionally hit GitHub's rate limit; a rerun fixes it.
 
-Without the secret, the pipeline runs `pip install "$CLERK_PACKAGE"` (default `clerk-of-works`), so it installs through whatever package mirror pip is configured to use. Change `CLERK_PACKAGE` to pin a version or name a different requirement.
+Without the secret, the pipeline runs `pip install "$CLERK_PACKAGE"` (default `clerk-of-works==<version>`, the version that wrote the pipeline), so it installs through whatever package mirror pip is configured to use. The mirror must hold that version. Change `CLERK_PACKAGE` to name another version or a different requirement: see [Your pipeline](install.md#your-pipeline).

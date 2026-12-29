@@ -12,6 +12,7 @@ import sys
 import unittest
 from pathlib import Path
 
+from clerk_of_works import __version__
 from tests.helpers import TempRepo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,9 +108,9 @@ class TestCard(unittest.TestCase):
         for name in ("github-workflow", "gitlab-ci", "azure-pipelines"):
             text = read(f"src/clerk_of_works/templates/{name}.yml")
             with self.subTest(template=name):
-                self.assertIn('CLERK_PACKAGE: "clerk-of-works"\n', text)
+                self.assertIn('CLERK_PACKAGE: "clerk-of-works==__CLERK_VERSION__"\n', text)
                 self.assertIn('pip install --quiet "$CLERK_PACKAGE"\n', text)
-                self.assertIn('@ git+ssh://git@${CLERK_REPO}.git"\n', text)
+                self.assertIn('@ git+ssh://git@${CLERK_REPO}.git@${CLERK_REF}"\n', text)
         flow = ".github/workflows/clerk.yml"
         pinned = PIN.replace("<version>", "0.8.0")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CLERK", "CI"))}
@@ -122,7 +123,8 @@ class TestCard(unittest.TestCase):
                 )  # fmt: skip
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 text = (repo.root / flow).read_text(encoding="utf-8")
-                repo.write(flow, text.replace('CLERK_PACKAGE: "clerk-of-works"', pinned))
+                written = PIN.replace("<version>", __version__)
+                repo.write(flow, text.replace(written, pinned))
             self.assertIn(pinned, text, "a second init took the version out")
 
     def test_4_the_tutorial_says_where_a_commit_is_checked(self):

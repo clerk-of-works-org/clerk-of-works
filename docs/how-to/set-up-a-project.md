@@ -120,7 +120,7 @@ clerk init --ci github   # or gitlab, or azure
 
 The GitHub and Azure files name your main branch, so that a direct push to it is checked. If Clerk cannot tell which branch that is, the file says `main`, and `clerk init` and `clerk doctor` say so, with what to do. They also say so if the file names another branch than your main one. GitLab knows the branch itself.
 
-The GitLab and Azure templates have not yet been run on those platforms by this project. Their tests run each check script under the platform's shell, but check the result of your first run. The pipeline installs the newest Clerk each time it runs: [Your pipeline](install.md#your-pipeline) says what that means, and how to stay on one version. Then [make the check required](make-the-check-required.md), or a failing check does not stop a merge. See [Show findings in CI](show-findings-in-ci.md) for what each platform displays.
+The GitLab and Azure templates have not yet been run on those platforms by this project. Their tests run each check script under the platform's shell, but check the result of your first run. The pipeline stays on the version of Clerk that wrote it: [Your pipeline](install.md#your-pipeline) says how to move to a newer one. Then [make the check required](make-the-check-required.md), or a failing check does not stop a merge. See [Show findings in CI](show-findings-in-ci.md) for what each platform displays.
 
 ## Apply UK public sector standards
 
