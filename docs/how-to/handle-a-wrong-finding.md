@@ -36,11 +36,11 @@ For a file such as a JSON export with placeholder values, add its path to `secre
 
 For a file the red line forbids by name, such as a `.netrc` with no real login in it, add its path to `forbidden_allow` under `[paths]`. Its lines are still read for secrets.
 
-Agents cannot edit `.clerk/config.toml`, so a person makes these changes.
+An agent's edit tools are refused `.clerk/config.toml`, so a person makes these changes.
 
 ## A template that has a protected name
 
-Names such as `CLAUDE.md`, `.mcp.json` and `azure-pipelines.yml` are protected in every folder, so an agent cannot edit a template, an example or test data with such a name. To allow one file, a person adds its path to `.clerk/config.toml` and merges that to the main branch:
+Names such as `CLAUDE.md`, `.mcp.json` and `azure-pipelines.yml` are protected in every folder, so an agent's edit tools are refused a template, an example or test data with such a name. To allow one file, a person adds its path to `.clerk/config.toml` and merges that to the main branch:
 
 ```toml
 [paths]

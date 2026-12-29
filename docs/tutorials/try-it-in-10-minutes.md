@@ -99,11 +99,11 @@ For other blocking findings, a person can let one finding through one commit wit
 clerk accept 3f9a2c1b7e --reason "generated lookup table"
 ```
 
-The commit records it, so reviewers and CI can see it. Agents cannot do this, and it does not work for red lines such as secrets. Never use `git commit --no-verify`: it skips every check, not just the wrong one. [Handle a wrong finding](../how-to/handle-a-wrong-finding.md) has the full set of options.
+The commit records it, so reviewers and CI can see it. An agent seen running `clerk accept` is refused, and it does not work for red lines such as secrets. Never use `git commit --no-verify`: it skips every check, not just the wrong one. [Handle a wrong finding](../how-to/handle-a-wrong-finding.md) has the full set of options.
 
 ## Use your agent as normal (2 minutes)
 
-Start Claude Code, Copilot or Kiro and ask it to build something. You will mostly not notice the clerk. When the agent tries something it should not, such as writing a secret, editing a protected file with its edit tool or installing a package that does not exist, the action is blocked and the agent is told why and how to fix it. A shell command that changes a protected file runs, and is reported straight after. It also warns the agent as its context fills up, and will not let it say it is finished while blocking checks fail.
+Start Claude Code, Copilot or Kiro and ask it to build something. You will mostly not notice the clerk. When the agent tries something it should not, such as writing a secret, editing a protected file with its edit tool or installing a package that does not exist, the action is blocked and the agent is told why and how to fix it. A shell command that changes a protected file runs, and is reported straight after. It also warns the agent as its context fills up, and sends it back, up to three times by default, when it says it is finished while blocking checks fail.
 
 You do not need to learn the commands. The `AGENTS.md` file that `clerk init` created already teaches your agent what to run and when. You can also tell the agent directly: "run `clerk check`, `clerk coverage` and `clerk mutate` before you say you are done."
 
