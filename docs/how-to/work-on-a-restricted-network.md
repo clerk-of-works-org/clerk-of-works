@@ -23,6 +23,21 @@ Never turn certificate checking off to make a tool work. That hides the inspecti
 
 `clerk deps` and the agent's install check ask public registries by default. If you use a mirror such as Artifactory, set its URLs under `[deps]` in `.clerk/config.toml`: `pypi_url`, `npm_url`, `crates_url`, `go_proxy` and `terraform_registry`. See [Configuration](../reference/configuration.md#sections).
 
+In CI, a package that could not be looked up fails the job: the registry does not answer, wants a login, or sends the lookup to another host. So does a job of your own that runs `clerk deps` without `--base`.
+
+### Private packages
+
+A lookup cannot sign in. List the names of private packages, and nobody is asked about them:
+
+```toml
+[deps]
+known = ["acme-*", "@acme/*"]
+```
+
+- **Merge `[deps]` first, in a change of its own.** A branch is judged by the settings of its base, so one that changes `[deps]` and adds a package fails.
+- **Do not name a registry that serves only private packages.** Every public package would then be missing. Leave the default, and use `known`.
+- **A name that is already in the file** is not looked up again, so an invented one that was merged earlier stays quiet.
+
 ## Scan with local security rules
 
 `clerk scan` uses Semgrep's OWASP rule set from semgrep.dev by default. If your network blocks that, keep rule files in the repository (for example `.clerk/semgrep/rules.yml`, written in [Semgrep's rule format](https://semgrep.dev/docs/writing-rules/overview)) and list them in config:

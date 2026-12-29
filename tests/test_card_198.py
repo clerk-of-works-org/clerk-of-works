@@ -216,7 +216,6 @@ class CardTests(unittest.TestCase):
             self.assertIn(name, result[1], line)
         self.assertEqual(result[0], code, f"{line}\n{result[1]}")
 
-    @unittest.expectedFailure
     def test_n1_no_usable_answer_fails_in_ci(self):
         for name in ("locked", "broken", "odd-cut", *ODD):
             with self.subTest(name):
@@ -225,7 +224,6 @@ class CardTests(unittest.TestCase):
             nobody = self._config("http://127.0.0.1:1")
             self._left_out(self._clerk({REQS: "real==1\n"}, nobody), 1, "N1", "real")
 
-    @unittest.expectedFailure
     def test_n1_what_it_does_not_read_is_named(self):
         for path in ("yarn.lock", "pnpm-lock.yaml", "web/Pipfile"):
             with self.subTest(path):
@@ -238,7 +236,6 @@ class CardTests(unittest.TestCase):
             with self.subTest(path, state="cannot be read"):
                 self._left_out(self._clerk({path: "<<<<<<< HEAD\n"}), 1, "N1", path)
 
-    @unittest.expectedFailure
     def test_lockfiles_and_manifests_are_read(self):
         for path, text in LISTS.items():
             with self.subTest(path):
@@ -257,7 +254,6 @@ class CardTests(unittest.TestCase):
                 code, said = self._clerk({path: text.replace("invented", "honest")})
                 self.assertEqual(code, 0, said)
 
-    @unittest.expectedFailure
     def test_n2_a_private_name_stays_where_the_project_says(self):
         with self.subTest("its registry sends the lookup on"):
             self._left_out(self._clerk({REQS: "moved-acme==1\n"}), 1, "N2", "moved-acme")
@@ -297,7 +293,6 @@ class CardTests(unittest.TestCase):
             self._left_out(result, 1, "N1", "acme")
             self.assertNotIn(word, result[1], "a secret value is never printed")
 
-    @unittest.expectedFailure
     def test_n3_a_branch_is_judged_by_the_settings_of_its_base(self):
         off = self._config(checks='dependency-missing = "off"\n')
         code, said = self._clerk({REQS: "invented==1\n", CONFIG: off})
@@ -311,7 +306,6 @@ class CardTests(unittest.TestCase):
         self.assertEqual((code, self.own.asked), (0, []), said)
         self.assertIn("no package was looked up", said, "N1")
 
-    @unittest.expectedFailure
     def test_private_packages_have_a_way_through(self):
         _, said = self._clerk({REQS: "invented==1\n"})
         self.assertIn("[deps] known", said, "the message names the way through")
@@ -326,7 +320,6 @@ class CardTests(unittest.TestCase):
                 code, said = self._clerk({path: new}, base={path: old})
                 self.assertEqual((code, self.own.asked), (0, []), said)
 
-    @unittest.expectedFailure
     def test_a_new_package_follows_the_projects_own_level(self):
         gentle = self._config().replace('"warn"', '"block"')
         for config, ci, code in ((self._config(), True, 1), (gentle, True, 0), ("", False, 0)):
@@ -337,7 +330,6 @@ class CardTests(unittest.TestCase):
         self._left_out(self._clerk({REQS: "locked==1\n"}, gentle), 1, "N1", "[block]")
         self._left_out(self._clerk({REQS: "locked==1\n"}, ci=False), 0, "N1", "[warn]")
 
-    @unittest.expectedFailure
     def test_every_pipeline_looks_and_fails(self):
         bash = shutil.which("bash")
         if SH is None or bash is None or os.name == "nt":
@@ -363,7 +355,6 @@ class CardTests(unittest.TestCase):
                     self.assertEqual(got, code, said)
                     self.assertIn(ALL if code == 0 else package, said)
 
-    @unittest.expectedFailure
     def test_a_long_lockfile_does_not_hold_up_the_job(self):
         def lock(name: str) -> str:
             return _toml_lock(*((f"{name}-{n}", PYPI) for n in range(80)))

@@ -85,6 +85,18 @@ class PipelineTemplateTests(unittest.TestCase):
             self.assertIn("--format sarif", text)
             self.assertIn("ArtifactName: CodeAnalysisLogs", text)
 
+    def test_packages_are_looked_up_between_the_checks_and_the_scan(self):
+        for ci, name in (
+            ("github", ".github/workflows/clerk.yml"),
+            ("gitlab", ".gitlab-ci.yml"),
+            ("azure", "azure-pipelines.yml"),
+        ):
+            with self.subTest(ci), TempRepo() as repo:
+                self._init(repo, ci)
+                text = (repo.root / name).read_text(encoding="utf-8")
+                places = [text.index(f"  clerk {c} --base") for c in ("check", "deps", "scan")]
+                self.assertEqual(places, sorted(places))
+
     def test_existing_azure_pipeline_gets_separate_file(self):
         with TempRepo() as repo:
             repo.write("azure-pipelines.yml", "steps: []\n")
