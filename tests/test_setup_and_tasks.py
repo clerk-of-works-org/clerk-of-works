@@ -663,6 +663,19 @@ class LauncherAndUninstallTests(unittest.TestCase):
             _init(repo)
             self.assertTrue(setup.something_to_commit(repo.root))
 
+    def test_a_search_that_git_did_not_finish_is_not_complete(self):
+        for code, said, complete in ((0, "", True), (1, "", True), (1, "error: x", False),
+                                     (128, "", False), (None, "", False)):  # fmt: skip
+            with patch.object(git, "_exec", return_value=(code, "", said)):
+                self.assertEqual(git.lines_with(Path(), "x"), ([], complete), (code, said))
+
+    def test_an_index_that_git_cannot_read_does_not_end_init_over_a_venv(self):
+        with TempRepo() as repo:
+            repo.write(".venv/x.py", "x = 1\n")
+            self.assertTrue(setup._venv_would_be_added(repo.root))
+            (repo.root / ".git/index").write_bytes(b"not an index, but long enough to be read")
+            self.assertFalse(setup._venv_would_be_added(repo.root))
+
     def test_the_main_branch_of_the_project(self):
         origin = ("remote", "add", "origin", "https://example.org/x.git")
         for base, commands, want in (
