@@ -286,10 +286,11 @@ class Judge:
             raise Wrong("it is about another commit")
         tree, committed = self.checkout.commit(self.commit)
         files = predicate.get("files")
-        if files and files.get("merged_tree") is None:
-            raise Trouble("it does not say which files were merged")
-        if files and files["merged_tree"] != tree:
-            raise Wrong("its files are not those of this commit")
+        if files is not None:  # if it is, that is one of the gaps below
+            if not isinstance(files, dict) or not files.get("merged_tree"):
+                raise Trouble("it does not say which files were merged")
+            if files["merged_tree"] != tree:
+                raise Wrong("its files are not those of this commit")
         reasons = self._late(predicate.get("made"), start, committed) + _gaps(predicate)
         if reasons:
             return Answer(INCOMPLETE, "; ".join(reasons), start=start)

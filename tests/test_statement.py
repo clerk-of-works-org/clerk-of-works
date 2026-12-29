@@ -377,6 +377,8 @@ class CertificateTests(unittest.TestCase):
                 certificate.read(data)
 
     def test_a_length_is_written_one_way(self):
+        with self.assertRaisesRegex(ValueError, "left open"):
+            list(certificate._parts(b"\x30\x80\0\0"))
         for what, size in {"long": b"\x81\x02", "in two bytes": b"\x81\x7f", "a zero in front":
                            b"\x82\x00\x80"}.items():  # fmt: skip
             data = b"\x04" + size + b"\0" * 128
@@ -459,6 +461,25 @@ class CheckTests(unittest.TestCase):
         with mock.patch.object(judge, "one", side_effect=[wrong, check.Answer("incomplete", "")]):
             self.assertEqual("incomplete", judge.best("a\nb")[0].word)
 
+    def test_only_one_made_afterwards_is_started_by_hand_and_only_by_hand(self):
+        for made, trigger, right in (
+            (certificate.MADE_THEN, "push", True),
+            (certificate.MADE_THEN, "workflow_dispatch", False),
+            (certificate.MADE_AFTERWARDS, "workflow_dispatch", True),
+            (certificate.MADE_AFTERWARDS, "push", False),
+        ):
+            judge = self.judge()
+            judge.code = b"cosign"
+            fields = certificate.expected(certificate.settings(), "o/r", COMMIT, trigger)
+            signer = certificate.Certificate(fields, NOW)
+            with (
+                self.subTest(made, trigger=trigger),
+                mock.patch.object(check, "check_signature") as asked,
+                contextlib.nullcontext() if right else self.assertRaises(check.Wrong),
+            ):
+                judge._signed(mock.Mock(), signer, made)
+            self.assertEqual(right, asked.called)
+
     def test_the_text_is_of_the_right_frame_and_kind(self):
         good = {"_type": certificate.FRAME, "predicateType": certificate.KIND,
                 "subject": [{"digest": {"gitCommit": COMMIT}}]}  # fmt: skip
@@ -467,7 +488,7 @@ class CheckTests(unittest.TestCase):
         whole = part(made=certificate.MADE_THEN, files={"merged_tree": "t", "same": True})
         self.assertEqual("verified", judge._signed_answer(good, whole, NOW).word)
         twice = {"subject": good["subject"] * 2}
-        for files in ({"same": True}, {"merged_tree": None}):
+        for files in ({"same": True}, {"merged_tree": None}, {}, [], False):
             with self.assertRaisesRegex(check.Trouble, "which files were merged"):
                 judge._signed_answer(good, whole | {"files": files}, NOW)
         for other in ({"_type": "x"}, {"predicateType": "x"}, twice, {"subject": []}):
