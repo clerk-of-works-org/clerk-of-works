@@ -331,7 +331,7 @@ class MergeAndHookTests(Project):
                     self.assertIn(want, points[MERGES], "card: a command that works here")
                     self.assertIn(f"{SITE}make-the-check-required/", points[MERGES])
                     continue
-                self.assertNotIn(HEAD, said, "card: as short as today")
+                self.assertEqual(list(points), [NOT_REQUIRED], "card 525, decision 1: one point")
                 [unseen] = [ln for ln in doctor if "a failing check stops a merge" in ln]
                 self.assertRegex(unseen, "^info .*cannot see", "card: what Clerk cannot see")
         (self.root / ".github/workflows").mkdir(parents=True)
@@ -381,7 +381,10 @@ class NothingWorseTests(Project):
     def test_when_nothing_is_missing_the_end_is_todays(self):
         (self.root / ".github/workflows").mkdir(parents=True)
         (self.root / ".github/workflows/ci.yml").write_text(WORKFLOW)
-        self.assertTrue(self.init().endswith(TODAY), "card: as short as today")
+        before, _, points = self.init().partition(HEAD)
+        self.assertTrue(before.endswith(f"{TODAY}\n"), "card: as short as today")
+        [point] = points.strip("\n").splitlines()  # card 525, decision 1
+        self.assertTrue(point.startswith(f"  - {NOT_REQUIRED}: "), point)
 
     def test_n1_n3_init_ends_well_and_changes_nothing_of_yours(self):
         """Every state here ends with exit 0 today, without a question."""

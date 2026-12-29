@@ -535,7 +535,95 @@ class LauncherAndUninstallTests(unittest.TestCase):
             self.assertFalse((repo.root / ".kiro/hooks/clerk.json").exists())
             self.assertFalse((repo.root / ".git/hooks/pre-commit").exists())
             self.assertTrue((repo.root / "AGENTS.md").exists())
-            self.assertIn("kept AGENTS.md", report[-1])
+            self.assertNotIn("AGENTS.md", report[-1])
+            self.assertTrue(any(line.startswith("  - AGENTS.md: ") for line in report), report)
+
+    def test_uninstall_leaves_settings_that_it_does_not_change(self):
+        for text in ('{"hooks": {}}', '{"model":"x"}', "[]", '{"hooks": {"Stop": ["x"]}}', "{"):
+            with self.subTest(text), TempRepo() as repo:
+                repo.write(".claude/settings.json", text)
+                setup.uninstall(repo.root)
+                self.assertEqual((repo.root / ".claude/settings.json").read_text(), text)
+
+    def test_uninstall_keeps_the_launcher_while_a_place_cannot_be_read(self):
+        for place in (".gitattributes", ".claude/settings.local.json", "Jenkinsfile"):
+            with self.subTest(place), TempRepo() as repo:
+                _init(repo)
+                real = setup._read_hook
+
+                def refuse(path, place=place, real=real):
+                    if path.as_posix().endswith(place):
+                        raise PermissionError(13, "Permission denied")
+                    return real(path)
+
+                repo.write(place, "x\n")
+                with patch.object(setup, "_read_hook", refuse):
+                    report = "\n".join(setup.uninstall(repo.root))
+                self.assertIn(f"  - {place}: could not be read", report)
+                self.assertTrue((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    def test_uninstall_keeps_the_launcher_if_git_cannot_search_the_project(self):
+        for answer in (([], False), ([("a.sh", f"sh {adapters.LAUNCHER_PATH}")], True)):
+            with TempRepo() as repo:
+                _init(repo)
+                with patch.object(setup.git, "lines_with", return_value=answer):
+                    setup.uninstall(repo.root)
+                self.assertTrue((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    def test_what_names_the_launcher(self):
+        line = f"sh {adapters.LAUNCHER_PATH} pre-commit\n"
+        for path, text, stays in (
+            ("a b.sh", line, True),
+            ("a.sh", f"  # {line}", False),
+            ("notes.md", line, False),
+            (".claude/settings.local.json", line, True),
+            (".git/hooks/post-merge", line, True),
+            ("mac.sh", f"# x\r{line}", True),
+        ):
+            with self.subTest(path), TempRepo() as repo:
+                _init(repo)
+                (repo.root / path).parent.mkdir(parents=True, exist_ok=True)
+                (repo.root / path).write_bytes(text.encode())
+                repo.git("config", "grep.lineNumber", "true")
+                repo.git("config", "submodule.recurse", "true")
+                report = "\n".join(setup.uninstall(repo.root))
+                self.assertEqual((repo.root / adapters.LAUNCHER_PATH).exists(), stays, report)
+                self.assertEqual(f"  - {path}: names {adapters.LAUNCHER_PATH}" in report, stays)
+
+    def test_the_main_branch_of_the_project(self):
+        origin = ("remote", "add", "origin", "https://example.org/x.git")
+        for base, commands, want in (
+            ("release/1.0", [], "release/1.0"),
+            ("origin/release/1.0", [origin], "release/1.0"),
+            ("refs/heads/trunk", [], "trunk"),
+            ("HEAD", [], "main"),
+            ("", [("branch", "-m", "trunk")], ""),
+            ("", [("branch", "-m", "trunk"), ("config", "init.defaultBranch", "trunk")], "trunk"),
+            ("", [origin], ""),
+        ):
+            with self.subTest(base=base, commands=commands), TempRepo() as repo:
+                for command in commands:
+                    repo.git(*command)
+                if base:
+                    repo.write(".clerk/config.toml", f'[team]\nbase = "{base}"\n')
+                self.assertEqual(setup._main_branch(repo.root), want)
+        with TempRepo() as repo:
+            for text in ("[team\n", "team = 1\n", "[team]\nbase = 3\n"):
+                repo.write(".clerk/config.toml", text)
+                self.assertEqual(setup._main_branch(repo.root), "main", text)
+
+    def test_a_branch_name_is_quoted_and_a_persons_list_is_not_judged(self):
+        with TempRepo() as repo:
+            repo.write(".clerk/config.toml", '[team]\nbase = "1.0"\n')
+            setup.apply(repo.root, setup.plan(repo.root, ["claude"], "github", False))
+            flow = repo.root / ".github/workflows/clerk.yml"
+            self.assertIn('    branches: ["1.0"]\n', flow.read_text())
+            self.assertIsNone(setup.push_gap(repo.root))
+            text = flow.read_text()
+            flow.write_text(text.replace('["1.0"]', "[main]"))
+            self.assertIn("your main branch is `1.0`", setup.push_gap(repo.root).why)
+            flow.write_text(text.replace('["1.0"]', "[main, dev]"))
+            self.assertIsNone(setup.push_gap(repo.root))
 
     def test_kiro_hooks_use_the_documented_schema(self):
         config = adapters.kiro_hooks()

@@ -22,7 +22,7 @@ from clerk_of_works.checks import (
 )
 from clerk_of_works.config import CONFIG_PATH, UNKNOWN_SETTING, Config
 from clerk_of_works.findings import NOT_CHECKED, NOTICE, Finding
-from clerk_of_works.git import LFS_POINTER, SUBMODULE, FileChange
+from clerk_of_works.git import LFS_POINTER, NO_BASE, SUBMODULE, FileChange
 
 ChangeCheck = Callable[[list[FileChange], Config], list[Finding]]
 
@@ -117,6 +117,7 @@ _DEP_CHECKS = frozenset({"dependency-unpinned", "dependency-source", "lockfile-d
 
 CHECK = "change-inventory"
 _UNCHECKED_FIX = "make the change readable to git, then check again"
+_NO_BASE_FIX = "run `git fetch`, or name a branch or commit that is here, then check again"
 
 
 def not_checked(changes: list[FileChange]) -> list[Finding]:
@@ -127,7 +128,8 @@ def not_checked(changes: list[FileChange]) -> list[Finding]:
         reason, _, detail = change.unchecked.partition(": ")
         if reason:
             message = f"not checked ({CHECK}, {reason}): {detail}"
-            where = (change.path, 0, _UNCHECKED_FIX, "")
+            fix = _NO_BASE_FIX if detail.startswith(NO_BASE) else _UNCHECKED_FIX
+            where = (change.path, 0, fix, "")
             out.append(Finding(NOT_CHECKED, "block", message, *where, CHECK, reason, "none"))
     return out
 

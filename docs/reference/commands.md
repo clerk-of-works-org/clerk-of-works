@@ -14,12 +14,12 @@ Commands marked **people only** are refused in a shell an agent's tool started, 
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `clerk init`                              | Sets up this repository from any folder in it, never writes outside it, is safe to re-run, and ends with what is not protected yet                 |
 | `clerk init --agents claude,kiro,copilot` | Sets up only the named agents (default: detect)                                                                                                    |
-| `clerk init --ci github`                  | Also adds a pipeline: `github`, `gitlab` or `azure`. The GitLab and Azure templates have not yet been run on those platforms by this project       |
+| `clerk init --ci github`                  | Also adds a pipeline: `github`, `gitlab` or `azure`. The GitHub and Azure files name your main branch, or `main` if Clerk cannot tell, and `clerk init` then says so. The GitLab and Azure templates have not yet been run on those platforms by this project |
 | `clerk init --pack uk-public-sector`      | Adds a standards pack. Repeatable                                                                                                                  |
 | `clerk init --dry-run`                    | Shows what would change and changes nothing                                                                                                        |
 | `clerk init --init-git`                   | Creates a git repository first if needed                                                                                                           |
 | `clerk doctor`                            | Shows what is set up or missing: whether commits are checked, a pipeline runs the clerk, hooks find it, and a new release is out                   |
-| `clerk uninstall`                         | **People only.** Removes the hooks and generated files inside the repository. Keeps `AGENTS.md`, config and task state                             |
+| `clerk uninstall`                         | **People only.** Removes the hooks and generated files inside the repository. Lists what stays, such as a pipeline that still runs Clerk. See [Remove it](../how-to/set-up-a-project.md#remove-it) |
 
 ## Checking changes
 
