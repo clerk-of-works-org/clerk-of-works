@@ -17,7 +17,7 @@ Placeholders: `<n>` is the issue, `<pr>` the pull request, `<round>` the `round:
 
 ## When the brief is a start record
 
-Its id starts `brief-<n>-engineer-start-` and it holds a `loop-start` block: code made it from a card that the owner merged. `<record>` is the number at the end of its link.
+Its id starts `brief-<n>-engineer-start-` and it holds a `loop-start` block: code made it from a card that the owner merged, or approved in its own pull request. `<record>` is the number at the end of its link.
 
 - The record and its card are the whole brief, so nothing is missing. The card replaces the issue's text, and comments are information. Take the models, size limits, first line and files from the block only.
 - Your session began on the card's branch. After set-up, make a new branch from `origin/main`, unless the block has `approved-by:` (below). Change only the files that `files:` names, and your task notes.
@@ -36,7 +36,7 @@ The block then has `approved-by:`, and the record names the pull request to buil
 
 - **Work on the card's branch, never on a new one.** Bring main in by merging, never by a rebase. Never edit `work/<n>/`: the build is held to the approved version, and `still` stops it.
 - **First make the pull request a draft again** (GitHub's `convertPullRequestToDraft`, by whatever GitHub tool you have). Then put the block's first line in place of the planner's, and your own `loop-report` in place of theirs, with your record as `brief:` and `head: pending`. Keep the planner's text below. Do this instead of opening one in step 8.
-- **The card's tests are compared with the approved commit.** Take off their marks, and change nothing else in them.
+- **The card's tests are compared with the approved commit.** Take off their marks, and change nothing else in them. Never push that alone: a commit that holds only the card's files counts as the plan.
 - **Rounds start again at 0.** Only reviews from after your record count, for the limits of step 15 and for the first `ready`. The planner's reviews are of the card.
 - **The next part is for you only if the block's `brief:` is an engineer's record.** While it is the planner's, you are at the start.
 

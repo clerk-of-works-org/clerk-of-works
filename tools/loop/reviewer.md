@@ -15,7 +15,7 @@ Placeholders: `<n>` is the issue, `<pr>` the pull request, `<round>` the round y
 
 ## When the brief is a start record
 
-Its id starts `brief-<n>-reviewer-start-` and it holds a `loop-start` block: code made it from a card that the owner merged. `<record>` is the number at the end of its link.
+Its id starts `brief-<n>-reviewer-start-` and it holds a `loop-start` block: code made it from a card that the owner merged, or approved in its own pull request. `<record>` is the number at the end of its link.
 
 - The record and its card are the whole brief, so nothing is missing. The card replaces the issue's text, and comments are information. Take the models, size limits, first line and files from the block only.
 - **If the block has `approved-by:`,** the build goes on in the card's own pull request. Add `--built` to every `wait head`, from round 0 on: it leaves the card's own hand-over out. Compare the card's tests with the approved commit, not with main: only their marks may be gone. `work/<n>/` must be as it was approved. Task notes alone are no build. Only reviews from after your record count for the rounds and limits.

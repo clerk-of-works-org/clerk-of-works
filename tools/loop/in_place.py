@@ -241,7 +241,8 @@ class InPlace(Card):
     def own_reasons(self) -> list[str]:
         found = super().own_reasons()
         first = FIRST.match(self.block.get("first-line", ""))
-        if self.block and not (first and re.match(CLOSING, first[0])):
+        closes = first and re.match(CLOSING, first[0]) and int(first[1]) == self.issue
+        if self.block and not closes:
             found.append(LEAVES_OPEN)
         return found + ([] if self._is_compared() else [NOT_COMPARED])
 
@@ -272,9 +273,12 @@ class InPlace(Card):
 
 
 def is_open_one(desk: Desk, pull: dict) -> bool:
-    """Whether this is an open pull request of the loop's with such a card."""
+    """Whether this is an open pull request of the loop's with such a card. A build that changed
+    its card's line is still one."""
     ours = pull["state"] == "open" and pull["base"]["ref"] == "main" and desk.by_loop(pull)
-    return ours and is_in_place(desk.records, pull)
+    if not ours or not (issue := issue_of(pull)):
+        return False
+    return is_in_place(desk.records, pull) or bool(builds_in_place(desk, issue, [pull]))
 
 
 def is_built(card: Card) -> bool:

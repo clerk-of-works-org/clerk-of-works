@@ -21,6 +21,7 @@ UNREAD = "GitHub's records of it could not all be read"
 NEVER, LOST = "nothing started", "no pull request"
 STOPPED, TURN = "the loop stopped", "your turn"
 AGAIN = "approve again"
+UNPRESSED = "`Ready for review` is not pressed on it"
 CROSSED = (
     "A push crossed your approval, so nothing shows which version of the card you read, and "
     "nothing starts. Read the card as it is now, then approve it."
@@ -181,7 +182,7 @@ def _again(card: Card) -> str:
     if card.key == "request":
         return "merge a new request"
     if isinstance(card, InPlace):
-        return f"close PR #{card.pull['number']}, and approve the card in a new pull request"
+        return f"close PR #{card.pull['number']}, and approve a new version of the card in another"
     return "merge a new version of the card"
 
 
@@ -227,6 +228,8 @@ def _reasons(card: Card) -> tuple[list[str], roles.Pair]:
         reasons += card.reasons_to_wait() if reasons != [card.only] else []
         if not reasons and (full := card.waits_for()):
             reasons = [full]
+        if not reasons and isinstance(card, InPlace) and card.pull["draft"] and not card.begun:
+            reasons = [UNPRESSED]
         return reasons, card.models[0] if card.settled and card.block else {}
     except NOT_READ:
         return [UNREAD], {}
