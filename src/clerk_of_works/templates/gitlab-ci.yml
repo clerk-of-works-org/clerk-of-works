@@ -45,7 +45,12 @@ clerk:
         # Only these sources are never a push. Any other one fails, at the end.
         case "$CI_PIPELINE_SOURCE" in
           schedule | web | api | trigger | pipeline) ;;
-          *) push_unknown=yes ;;
+          *)
+            push_unknown=yes
+            echo "clerk: the earlier commits of this push are not checked. Check them by hand:"
+            echo "  clerk check --base <the last commit that was checked>"
+            echo "Then run clerk deps and clerk scan with the same --base."
+            ;;
         esac
       fi
       clerk check --base "$BASE" --format codequality > gl-code-quality-report.json || true
@@ -63,9 +68,7 @@ clerk:
       # Last, so that everything above has still checked the last commit.
       if [ -n "$push_unknown" ]; then
         echo "clerk: this push fails because the commit from before it is not known here."
-        echo "Its earlier commits were not checked. Check them by hand:"
-        echo "  clerk check --base <the last commit that was checked>"
-        echo "Then run clerk deps and clerk scan with the same --base."
+        echo "How to check its earlier commits by hand is at the top of this script's log."
         exit 1
       fi
   after_script:

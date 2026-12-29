@@ -1243,7 +1243,7 @@ def _pipeline_status(root: Path) -> list[str]:
 # Only the plain package, with no version or `==` and one. Any other requirement is the
 # project's own, and may hold a login, so it is never shown.
 _INSTALLS = re.compile(
-    r"""^[ \t]*CLERK_PACKAGE:[ \t]*(["']?)clerk-of-works(?:[ \t]*==[ \t]*([\w.!+-]+))?\1"""
+    r"""^[ \t]*CLERK_PACKAGE:[ \t]*(["']?)clerk-of-works(?:[ \t]*==[ \t]*v?(\d[\w.!+-]{0,40}))?\1"""
     r"""[ \t]*(?:[ \t]\#.*)?$""",
     re.MULTILINE,
 )
@@ -1265,7 +1265,7 @@ def _installs_other(path: Path) -> str:
     lines = f'`CLERK_PACKAGE: "clerk-of-works=={__version__}"`'
     if _HAS_REF.search(text):
         lines += f' and `CLERK_REF: "v{__version__}"`'
-    installs = f"clerk {others[0]}" if others[0] else "the newest clerk"
+    installs = f"clerk {shown(others[0])}" if others[0] else "the newest clerk"
     return f"installs {installs}, and this one is {__version__}: to install the same, write {lines}"
 
 

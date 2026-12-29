@@ -134,8 +134,10 @@ jobs:
           if [ ! -s "$changed" ]; then echo "No workflow changes to check."; exit 0; fi
           pip install --quiet zizmor==1.33.1
           xargs -0 zizmor < "$changed"
-      # Last, so that every step above has still checked the last commit.
+      # Last, so that every step above has still checked the last commit. After a failure
+      # too: the push that fixes it has a known start, and would not look further back.
       - name: Start of the push
+        if: always()
         run: |
           if [ "$EVENT_NAME" != "push" ]; then exit 0; fi
           if git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then exit 0; fi
