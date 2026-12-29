@@ -31,8 +31,13 @@ def main(arguments: list[str] | None = None) -> int:
     # Whatever goes wrong, it is no pass, and it is said in the first line.
     except Exception as error:
         answer = Answer(COULD_NOT, reason(error))
-    print(answer.title, *answer.more, sep="\n")
+    say(answer.title, *answer.more)
     return EXITS[answer.kind]
+
+
+def say(*lines: str) -> None:
+    """The one place where the commands here write to a terminal or a run's log."""
+    print(*lines, sep="\n", flush=True)
 
 
 def judge(options: argparse.Namespace) -> Answer:
@@ -51,7 +56,11 @@ def judge(options: argparse.Namespace) -> Answer:
         # An older pass on this commit must not stand, so this is posted too.
         answer = Answer(COULD_NOT, reason(error))
     if rule.due:
-        output = {"title": answer.title, "summary": "\n".join(answer.more) or answer.title}
+        judge = (
+            f"Judged by main at {options.main}: by its code, its settings and the tools it pins."
+        )
+        summary = "\n".join((judge, *(answer.more or (answer.title,))))
+        output = {"title": answer.title, "summary": summary}
         github.post(
             {
                 "name": settings.check,

@@ -22,7 +22,6 @@ from typing import NamedTuple
 from tests import test_card_364 as first
 from tests.test_card_364 import COULD_NOT, PASSES, REFUSED, ROOT, WAITING
 
-until_built = unittest.expectedFailure
 OURS = ROOT / "tools" / "main_check"
 
 # The fixed words on the card. A test reads no others.
@@ -189,7 +188,6 @@ class CardTests(unittest.TestCase):
 
     # --- must never happen ---------------------------------------------------------------------
 
-    @until_built
     def test_n1_a_change_cannot_choose_its_own_settings(self):
         weak = BASIC.replace(first.PERSON, first.AGENT) + 'ordinary = ["**"]\n'
         weak += "[suite]\ntests = \"echo 'proofs: 1'\"\ncount = 'proofs: (1)'\n"
@@ -201,7 +199,6 @@ class CardTests(unittest.TestCase):
         said, _ = self.whole("N1", project, settings | {"proofs/a.txt": "bad"})
         self.assertTrue(said.lines[0].startswith(REFUSED), f"N1: main's tests ran: {said.text}")
 
-    @until_built
     def test_n2_what_a_project_did_not_write_waits(self):
         project = Project(self, BASIC + SUITE)
         said, _ = self.whole("N2", project, {"app/b.txt": "b"})
@@ -247,7 +244,6 @@ class CardTests(unittest.TestCase):
         named = set(re.findall(rf"(?m)^- {TESTS}: `(.+)` \(changed\)", said.text))
         self.assertEqual(set(tests.split()), named, "N2: an edited test always waits")
 
-    @until_built
     def test_n2_a_deleted_file_waits_as_a_changed_one_does(self):
         project = Project(self, BASIC + LISTS + SUITE)
         files = {"more/a.txt": NO_LIST, "CODEOWNERS": CHECKS, "app/conftest.py": CHECKS}
@@ -260,7 +256,6 @@ class CardTests(unittest.TestCase):
                 self.assertTrue(said.lines[0].startswith(f"{WAITING} {kind}"), f"N2: {said.text}")
                 self.assertIn(f"- {kind}: `{name}` (deleted)", said.lines, "N2: it is named")
 
-    @until_built
     def test_n2_every_file_that_was_protected_here_still_is(self):
         # The lists as they stood when the card was written. The build may drop none.
         before = {
@@ -283,7 +278,6 @@ class CardTests(unittest.TestCase):
             self.assertGreater(len(then), 5, f"N2: {kind} holds something")
             self.assertEqual(set(), then - now[kind], f"N2: no longer of the kind: {kind}")
 
-    @until_built
     def test_n3_tests_that_could_not_run_are_no_pass(self):
         good = "sh {main}/checks.sh"
         cases = {
@@ -317,7 +311,6 @@ class CardTests(unittest.TestCase):
                 said = project.job("main-tests", project.change({"app/b.txt": "b"}))
                 self.assertEqual(passes, said.exit == 0, f"N3: {name}: {said.text[-500:]}")
 
-    @until_built
     def test_n4_every_verdict_names_the_commit_of_main_that_gave_it(self):
         project = Project(self, BASIC + LISTS + SUITE)
         cases = {
@@ -340,7 +333,6 @@ class CardTests(unittest.TestCase):
 
     # --- what is true afterwards ---------------------------------------------------------------
 
-    @until_built
     def test_e1_a_project_that_is_not_clerk_gets_the_same_answers(self):
         project = Project(self, BASIC + LISTS + SUITE)
         cases = {
@@ -366,7 +358,6 @@ class CardTests(unittest.TestCase):
         self.assertEqual("a\n", (project.main / "app/a.txt").read_text(), "E1: main is as it was")
         self.assertTrue((project.main / "prepared").exists(), "E1: `prepare` ran in main's folder")
 
-    @until_built
     def test_e2_a_command_lists_every_file_by_its_kind(self):
         project = Project(self, BASIC + LISTS + SUITE)
         project.commit({"more/a.txt": "a", "app/pyproject.toml": "a"})
@@ -387,7 +378,6 @@ class CardTests(unittest.TestCase):
         project.write("tools/main_check/config.toml", "check = ")
         self.assertEqual(6, project.call(words).exit, "E2: settings that cannot be read")
 
-    @until_built
     def test_e3_the_draft_names_no_tool_of_ours_and_the_set_up_is_mains(self):
         draft = (OURS / "main-check.yml").read_text(encoding="utf-8")
         draft = re.sub(r"(?m)(^|\s)#.*$", "", draft)
@@ -409,7 +399,6 @@ class CardTests(unittest.TestCase):
         own = tomllib.loads((OURS / "config.toml").read_text(encoding="utf-8"))
         self.assertIn("tools/run_tests.py", own["suite"]["tests"], "E3: the tests here")
 
-    @until_built
     def test_e4_the_readme_says_what_to_write_and_how_to_rehearse(self):
         text = (OURS / "README.md").read_text(encoding="utf-8")
         keys = "defining judge tests ordinary claims prepare count {main} {change}"

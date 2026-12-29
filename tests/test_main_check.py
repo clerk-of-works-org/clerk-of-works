@@ -5,6 +5,8 @@ import io
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -12,7 +14,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from tools.main_check import cards, change, cli, github, rule, settings
+from tools.main_check import cards, change, cli, files, github, rule, settings
 from tools.main_check.settings import Trouble
 
 from tests import test_card_364 as card
@@ -408,7 +410,9 @@ class MainCheckTests(unittest.TestCase):
             "- existing tests: `checks/test_a.py` (deleted)",
         ]
         self.assertEqual(wanted, lines)
-        self.assertEqual("\n".join(wanted[1:]), hub.posted[0]["output"]["summary"])
+        judge, _, summary = hub.posted[0]["output"]["summary"].partition("\n")
+        self.assertTrue(judge.startswith(f"Judged by main at {self.repo.main}: "), judge)
+        self.assertEqual("\n".join(wanted[1:]), summary)
 
     def test_more_files_than_a_check_can_name_are_not_passed_over(self):
         name = "ci/" + "x" * 200
@@ -1002,6 +1006,55 @@ class SettingsTests(unittest.TestCase):
                 self.load(text)
             self.assertEqual(why, str(caught.exception))
 
+    def test_a_list_left_out_or_empty_holds_what_is_always_known(self):
+        names = ("defining", "judge", "tests", "claims", "ordinary")
+        without = re.sub(rf"(?m)^({'|'.join(names)}) = .*\n", "", card.SETTINGS)
+        empty = without + "".join(f"{name} = []\n" for name in names)
+        for text in (without, empty):
+            own = self.load(text)
+            known = settings.KNOWN
+            self.assertEqual((known["defining"], known["claims"]), (own.defining, own.claims))
+            self.assertEqual(([], [], []), (own.judge, own.tests, own.ordinary))
+        twice = 'defining = ["a", "mise.toml", "a"]\nclaims = ["Clerk-Accepted", "B"]\n'
+        own = self.load(without + twice)
+        self.assertEqual(["Clerk-Accepted", "B"], own.claims)
+        self.assertEqual(["a", "mise.toml"], own.defining[:2])
+        self.assertEqual(len({*own.defining}), len(own.defining))
+        for name in names:
+            for wrong in ('"a"', '[""]', "[1]", "true"):
+                with self.subTest(name, wrong=wrong), self.assertRaises(Trouble) as caught:
+                    self.load(without + f"{name} = {wrong}\n")
+                why = f"the setting `{name}` is empty or of the wrong kind"
+                self.assertEqual(why, str(caught.exception))
+
+    def test_the_table_of_the_suite(self):
+        good = card.SETTINGS + "[suite]\ntests = \"run 'a b'\"\ncount = '^ran (\\d+)'\n"
+        self.assertIsNone(self.load(card.SETTINGS).suite)
+        self.assertEqual([], self.load(good).suite.prepare)
+        self.assertEqual(["a", "b c"], self.load(good + 'prepare = ["a", "b c"]').suite.prepare)
+        names = "the settings of `suite` lack a name, or hold one that is not known"
+        split = "a command in `suite` cannot be split into words"
+        group = "the setting `count` is no pattern with exactly one group"
+        cases = {
+            card.SETTINGS + "[suite]": names,
+            good + "more = 1": names,
+            "suite = 1\n" + card.SETTINGS: "the setting `suite` is empty or of the wrong kind",
+            good.replace(
+                "\"run 'a b'\"", '""'
+            ): "the setting `tests` is empty or of the wrong kind",
+            good + 'prepare = "a"': "the setting `prepare` is empty or of the wrong kind",
+            good.replace("'a b'", "'a b"): split,
+            good.replace("\"run 'a b'\"", '" "'): split,
+            good + 'prepare = ["\'"]': split,
+            good.replace("(\\d+)", "1"): group,
+            good.replace("(\\d+)", "(1)(2)"): group,
+            good.replace("(\\d+)", "(1"): group,
+        }
+        for text, why in cases.items():
+            with self.subTest(why, text=text), self.assertRaises(Trouble) as caught:
+                self.load(text)
+            self.assertEqual(why, str(caught.exception))
+
     def test_the_table_of_cards(self):
         good = card.SETTINGS + planned.CARDS
         self.assertIsNone(self.load(card.SETTINGS).cards)
@@ -1044,6 +1097,101 @@ class SettingsTests(unittest.TestCase):
         for pattern, path, wanted in cases:
             with self.subTest(pattern, path=path):
                 self.assertEqual(wanted, settings.matches(path, ["other", pattern]))
+
+
+class SuiteTests(unittest.TestCase):
+    """The command that runs a change's tests, as its own process, in folders with odd names."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.top = Path(folder.name).resolve()
+        self.main, self.change = self.top / "main {change} a", self.top / "the change"
+        for where in (self.main / ".venv" / "bin", self.change):
+            where.mkdir(parents=True)
+
+    def suite(self, tests: str, count: str = r"^ran (\d+)$", prepare: str = "") -> tuple[int, str]:
+        """The command's exit code and output. `tests` and `prepare` are Python programs."""
+        python = Path(sys.executable).as_posix()
+        table = {"tests": f"'{python}' -c \"{tests}\" {{main}} {{change}}", "count": count}
+        text = card.SETTINGS + "[suite]\n"
+        text += "".join(f"{name} = {json.dumps(value)}\n" for name, value in table.items())
+        if prepare:
+            first = f"'{python}' -c \"{prepare}\""
+            text += f"prepare = [{json.dumps(first)}]\n"
+        (self.main / "config.toml").write_text(text, encoding="utf-8")
+        words = [sys.executable, "-m", "tools.main_check.suite", "--settings", "config.toml"]
+        done = subprocess.run(
+            [*words, "--change", "../the change"],
+            cwd=self.main,
+            env=os.environ | {"PYTHONPATH": str(card.ROOT)},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+        )
+        return done.returncode, done.stdout
+
+    def test_each_command_gets_its_folder_and_mains_programs_come_first(self):
+        shows = "import os, sys; print(os.getcwd(), *sys.argv[1:], sep='|')"
+        shows += "; print(os.environ['PATH'].split(os.pathsep)[0]); print('ran 2')"
+        code, out = self.suite(shows, prepare="import os; print('first in', os.getcwd())")
+        self.assertEqual(0, code, out)
+        self.assertIn(f"first in {self.main}\n", out)
+        self.assertIn(f"{self.change}|{self.main}|{self.change}\n", out)
+        self.assertIn(f"\n{self.main / '.venv' / 'bin'}\n", out)
+        self.assertEqual("tests that ran: 2", out.splitlines()[-1])
+
+    def test_only_a_last_count_above_none_from_a_command_that_ends_well_is_a_pass(self):
+        none, silent = "that at least one ran", "how many ran"
+        cases = {
+            "print('ran 1'); print('ran 30')": (0, "tests that ran: 30"),
+            "import sys; print('ran 3', file=sys.stderr)": (0, "tests that ran: 3"),
+            "print('ran 3'); print('ran 0')": (1, f"no pass: the tests did not say {none}"),
+            "print('ran 4', end='\\r\\n')": (0, "tests that ran: 4"),
+            "print('it ran 3')": (1, f"no pass: the tests did not say {silent}"),
+            "print('ran 3'); raise SystemExit(7)": (1, "no pass: a command ended with exit code 7"),
+        }
+        for tests, (code, last) in cases.items():
+            with self.subTest(tests):
+                said = self.suite(tests)
+                self.assertEqual((code, last), (said[0], said[1].splitlines()[-1]))
+        with self.subTest("a count that is no number"):
+            said = self.suite("print('ran all')", count=r"^ran (\w+)$")
+            self.assertEqual((1, f"no pass: the tests did not say {none}"), _last(said))
+        with self.subTest("a step before that fails: the tests do not run"):
+            code, out = self.suite("print('ran 3')", prepare="raise SystemExit(5)")
+            self.assertEqual((1, "no pass: a command ended with exit code 5"), _last((code, out)))
+            self.assertNotIn("\nran 3", out)
+
+
+def _last(said: tuple[int, str]) -> tuple[int, str]:
+    return said[0], said[1].splitlines()[-1]
+
+
+class FilesTests(unittest.TestCase):
+    def test_it_lists_a_named_commit_and_not_the_folder_and_quotes_each_path(self):
+        repo = card.Repo(self)
+        text = card.SETTINGS.replace('ordinary = ["**"]', 'ordinary = ["src/**"]')
+        own = repo.root / "settings.toml"
+        own.write_text(text, encoding="utf-8")
+        commit = repo.change({"more/a`b\n": "x", "src/test_a.py": "x"})
+        arguments = ["--settings", str(own), "--checkout", str(repo.root), "--commit"]
+        kept = {k: v for k, v in os.environ.items() if not k.startswith("GIT")}
+        for named, code in ((commit, 0), ("e" * 40, 6)):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, kept, clear=True), redirect_stdout(out):
+                self.assertEqual(code, files.main([*arguments, named]))
+            lines = out.getvalue().splitlines()
+            if code:
+                why = "could not judge: git ls-tree failed: is the commit in the checkout?"
+                self.assertEqual([why], lines)
+                continue
+            wanted = ["files on no list: 1", "- `more/a\\x60b\\n`"]
+            wanted += ["what defines the checks: 2", "- `ci/build.yml`", "- `lock.toml`"]
+            wanted += ["the judge's own code: 0"]
+            wanted += ["existing tests: 2", "- `checks/test_a.py`", "- `src/test_a.py`"]
+            wanted += ["ordinary: 2", "- `src/a.py`", "- `src/test_a.py`"]
+            self.assertEqual(wanted, lines)
 
 
 class DraftTests(unittest.TestCase):
