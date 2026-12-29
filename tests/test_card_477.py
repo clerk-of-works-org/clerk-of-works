@@ -233,6 +233,12 @@ class CardTests(unittest.TestCase):
         said = project.judge(first.GitHub(self, commit, base="trunk"), commit)
         named = set(re.findall(rf"(?m)^- {CHECKS}: `(.+)` \(", said.text))
         self.assertEqual(set(), set(shut.split()) - named, "N2: these always wait")
+        for claims in ("", 'claims = ["Other-Line"]\n'):  # Clerk's own line counts all the same
+            other = Project(self, BASIC + 'ordinary = ["**"]\n' + claims + SUITE)
+            commit = other.change({"app/b.txt": "b"}, message="x\n\nClerk-Accepted: a")
+            said = other.judge(first.GitHub(self, commit, base="trunk"), commit)
+            waits = f"{WAITING} {first.CLAIMS}"
+            self.assertTrue(said.lines[0].startswith(waits), f"N2: {claims!r}: {said.text}")
         tests = "app/tests/a.txt app/test_a.py app/a_test.go app/a.test.js app/a.spec.ts"
         project.commit(dict.fromkeys(tests.split(), "good\n"))
         project.sha = project.git("rev-parse", "HEAD")
@@ -240,6 +246,19 @@ class CardTests(unittest.TestCase):
         said = project.judge(first.GitHub(self, commit, base="trunk"), commit)
         named = set(re.findall(rf"(?m)^- {TESTS}: `(.+)` \(changed\)", said.text))
         self.assertEqual(set(tests.split()), named, "N2: an edited test always waits")
+
+    @until_built
+    def test_n2_a_deleted_file_waits_as_a_changed_one_does(self):
+        project = Project(self, BASIC + LISTS + SUITE)
+        files = {"more/a.txt": NO_LIST, "CODEOWNERS": CHECKS, "app/conftest.py": CHECKS}
+        files |= {"clerk-version.txt": JUDGE, "app/test_a.py": TESTS}
+        there = [name for name in files if name not in FILES]
+        project.sha = project.commit(dict.fromkeys(there, "a\n"))
+        for name, kind in files.items():
+            with self.subTest(name):
+                said, _ = self.whole("N2", project, {name: None})
+                self.assertTrue(said.lines[0].startswith(f"{WAITING} {kind}"), f"N2: {said.text}")
+                self.assertIn(f"- {kind}: `{name}` (deleted)", said.lines, "N2: it is named")
 
     @until_built
     def test_n2_every_file_that_was_protected_here_still_is(self):
@@ -407,7 +426,9 @@ class CardTests(unittest.TestCase):
             if re.match(r"\| [1-6] \|", line)
         ]
         self.assertEqual(list("123456"), [row[0] for row in rows], "E4: six things to rehearse")
-        for row in rows:
+        words = ["agent's approval", "imitated", "exact commit", "later push", "no other route"]
+        for word, row in zip([*words, "needs reading"], rows, strict=True):
+            self.assertIn(word, row[1], f"E4: what row {row[0]} shows")
             # Number, what it shows, what to try, what to expect, how to undo it.
             self.assertEqual((5, True), (len(row), all(row)), f"E4: row {row[0]}")
 
