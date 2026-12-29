@@ -32,9 +32,12 @@ The loop's tools can be copied unchanged into another GitHub project. Only the f
 
 For pytest, `all` and `some` can both be `python -m pytest -q`, and `count` `'(\d+) passed'`.
 
+For a Python project with a `src` folder, write `code = ["src/<package>", "tests"]`, with each package named, and not `src` itself. `pip install -e .` leaves an ignored `*.egg-info` folder in `src`, and that would stop every step. An ignored file elsewhere in `src`, beside the packages, is then not seen.
+
 - `base` runs each changed test file on main's code, in a fresh copy that holds no ignored file. If the tests need one, such as `node_modules`, or an installed copy of the project, set `some` to `"none"`.
 - These two put the project's `.venv` first in `PATH`, if there is one, and `test` does not. Name the program by its full path if that matters.
 - `mutation` finds nothing to do in a language that `clerk mutate` cannot change.
+- `mutation` says `could not judge` when the changed test files pass even with a changed code file broken: none of them uses that file, or they import an installed copy of it. It does not stop the loop. In the second case `base` is wrong too, so set `some` to `"none"`. An editable install does this if the package is neither in `src` nor in the top folder.
 - Any change to these two tables voids every kept result, so each step runs again.
 
 ## The other files
