@@ -276,13 +276,18 @@ RULES: dict[str, dict[str, str]] = {
     },
     "dependency-missing": {
         "what": "`clerk deps` found a new dependency that does not exist on its registry: PyPI, "
-        "npm, crates.io, the Go proxy, or the Terraform Registry for modules and providers.",
+        "npm, crates.io, the Go proxy, or the Terraform Registry for modules and providers. "
+        "`not looked up` means that it could not tell: the registry gave no usable answer or "
+        "wants a login, the settings do not say which registry to ask, or a file could not be "
+        "read. In CI that always blocks. As a notice, it names what is left out on purpose.",
         "why": "AI tools invent package names: at least 5.2% for commercial models and 21.7% "
         "for open-source models (Spracklen et al., 2025). Attackers register those names.",
-        "fix": "Find the real package name. Never install a name you cannot trace.",
+        "fix": "Find the real package name. Never install a name you cannot trace. If the "
+        "package is private, a person can list it in [deps] known, and merge that first.",
     },
     "dependency-new": {
-        "what": "`clerk deps` found a new dependency first published very recently.",
+        "what": "`clerk deps` found a new dependency first published very recently. Go modules "
+        "are left out: the Go proxy dates only the newest version.",
         "why": "A squatted, invented or typo name is usually new. Most real, widely used "
         "packages have a history.",
         "fix": "Check it is the package you meant, who publishes it and why it is so new. "
