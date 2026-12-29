@@ -11,9 +11,11 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run. Runs on main always finish.
+# A new push to a pull request cancels its older run. Every other run has a group of
+# its own: in a shared one, GitHub cancels a run that waits when a newer one comes,
+# and nobody would check the commits of that push.
 concurrency:
-  group: clerk-${{ github.ref }}
+  group: clerk-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -24,10 +26,14 @@ jobs:
     env:
       EVENT_NAME: ${{ github.event_name }}
       BASE_REF: ${{ github.base_ref }}
+      # The commit from before a push. Each step below compares with it, if it is here.
+      PUSH_BEFORE: ${{ github.event.before }}
       # Where to install the clerk from. With a CLERK_SSH_KEY secret (a read-only
       # deploy key), it installs over SSH from CLERK_REPO, for private copies.
       CLERK_REPO: github.com/clerk-of-works-org/clerk-of-works
-      CLERK_PACKAGE: "clerk-of-works"
+      # To move to a newer Clerk, change both versions, here and in CLERK_REF.
+      CLERK_PACKAGE: "clerk-of-works==__CLERK_VERSION__"
+      CLERK_REF: "v__CLERK_VERSION__"
       CLERK_SSH_KEY: ${{ secrets.CLERK_SSH_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,7 +51,7 @@ jobs:
             printf '%s\n' "$CLERK_SSH_KEY" > ~/.ssh/clerk_key && chmod 600 ~/.ssh/clerk_key
             python3 -c "import json, urllib.request; [print('github.com', k) for k in json.load(urllib.request.urlopen('https://api.github.com/meta'))['ssh_keys']]" >> ~/.ssh/known_hosts
             export GIT_SSH_COMMAND="ssh -i ~/.ssh/clerk_key -o IdentitiesOnly=yes"
-            pip install --quiet "clerk-of-works @ git+ssh://git@${CLERK_REPO}.git"
+            pip install --quiet "clerk-of-works @ git+ssh://git@${CLERK_REPO}.git@${CLERK_REF}"
           else
             pip install --quiet "$CLERK_PACKAGE"
           fi
@@ -53,19 +59,26 @@ jobs:
       - name: Check changes
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            clerk check --base "origin/$BASE_REF"
+            base="origin/$BASE_REF"
+          elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            base="$PUSH_BEFORE"
           else
-            clerk check --base HEAD~1
+            base="HEAD~1"
+            echo "clerk: no start of a push is known here, so only the last commit is checked"
           fi
+          clerk check --base "$base"
       # Looks up each added package, so it needs the network. Fails on one that does not
       # exist or was not looked up. Private packages: [deps] known in .clerk/config.toml.
       - name: Package lookup
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            clerk deps --base "origin/$BASE_REF"
+            base="origin/$BASE_REF"
+          elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            base="$PUSH_BEFORE"
           else
-            clerk deps --base HEAD~1
+            base="HEAD~1"
           fi
+          clerk deps --base "$base"
       # Your project's own linter and type checker catch what the clerk does not, such
       # as type errors. Uncomment once this job installs your project's tools, or run
       # them in your existing pipeline.
@@ -78,10 +91,13 @@ jobs:
         run: |
           pip install --quiet semgrep==1.189.0
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            clerk scan --base "origin/$BASE_REF"
+            base="origin/$BASE_REF"
+          elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            base="$PUSH_BEFORE"
           else
-            clerk scan --base HEAD~1
+            base="HEAD~1"
           fi
+          clerk scan --base "$base"
       # Task summary appears on the PR checks tab. The task id is detected
       # from the branch's .clerk/state/ changes; branches without task state
       # get a plain branch summary.
@@ -90,6 +106,8 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
             base="origin/$BASE_REF"
+          elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            base="$PUSH_BEFORE"
           else
             base="HEAD~1"
           fi
@@ -103,10 +121,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ]; then base="origin/$BASE_REF"; else base="HEAD~1"; fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="origin/$BASE_REF"
+          elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            base="$PUSH_BEFORE"
+          else
+            base="HEAD~1"
+          fi
           changed=$(mktemp)
           git diff -z --name-only --diff-filter=ACMR "$base"...HEAD -- \
             '.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/actions/**' > "$changed"
           if [ ! -s "$changed" ]; then echo "No workflow changes to check."; exit 0; fi
           pip install --quiet zizmor==1.33.1
           xargs -0 zizmor < "$changed"
+      # Last, so that every step above has still checked the last commit.
+      - name: Start of the push
+        run: |
+          if [ "$EVENT_NAME" != "push" ]; then exit 0; fi
+          if git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then exit 0; fi
+          echo "clerk: this push fails because the commit from before it is not known here."
+          echo "Its earlier commits were not checked. Check them by hand:"
+          echo "  clerk check --base <the last commit that was checked>"
+          echo "Then run clerk deps and clerk scan with the same --base."
+          exit 1

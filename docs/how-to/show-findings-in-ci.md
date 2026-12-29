@@ -49,17 +49,48 @@ Write JUnit XML, which Jenkins (`junit 'clerk.xml'`), GitLab and Azure DevOps di
 clerk check --base origin/main --format junit > clerk.xml
 ```
 
+## What a push is checked against
+
+A pull or merge request is compared with its target branch. A push to main is compared with the commit from before it, where the host names one:
+
+| Host         | A push of several commits                                                      |
+| ------------ | ------------------------------------------------------------------------------ |
+| GitHub       | All of them are checked                                                        |
+| GitLab       | All of them are checked. GitLab may cancel a waiting pipeline for a newer push |
+| Azure DevOps | Only the last one, with a warning on the run: Azure names no earlier commit    |
+
+**When a push fails because its start is not known.** On GitHub and GitLab, this happens at the first push of a branch, and when a force push removed the old commits. The last commit was checked; the ones before it were not. Check them yourself, from the last commit that you know was checked. In a new project there is none, so run `clerk check --all` instead:
+
+```sh
+clerk check --base <the last commit that was checked>
+clerk deps --base <the last commit that was checked>
+clerk scan --base <the last commit that was checked>
+```
+
+If they pass, there is nothing to fix. That run stays red, and the next push has a known start. A run started by hand or on a schedule checks the last commit only, says so and passes, even after a push that failed.
+
+A pipeline you already have does not change: on a push, it checks the last commit only.
+
 ## Look up new packages
 
 The pipelines from `clerk init --ci` run `clerk deps`, which fails on an added package that does not exist, and on one it [could not look up](../explanation/how-the-checks-work.md#dependencies). It needs the network. A pipeline you already have does not change, so add the line yourself, after `clerk check`. First read what to do about [private packages](work-on-a-restricted-network.md#private-packages).
 
-GitHub, as a step of its own (on a push, use `--base HEAD~1`):
+GitHub, as a step of its own. If the start of a push is not known, it compares with the commit before the last one:
 
 ```yaml
 - name: Package lookup
   env:
     BASE_REF: ${{ github.base_ref }}
-  run: clerk deps --base "origin/$BASE_REF"
+    PUSH_BEFORE: ${{ github.event.before }}
+  run: |
+    if [ -n "$BASE_REF" ]; then
+      base="origin/$BASE_REF"
+    elif git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+      base="$PUSH_BEFORE"
+    else
+      base="HEAD~1"
+    fi
+    clerk deps --base "$base"
 ```
 
 GitLab and Azure, in the script that runs `clerk check --base "$BASE"`: `clerk deps --base "$BASE"`.

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
-from clerk_of_works import adapters, git, stacks, team, update
+from clerk_of_works import __version__, adapters, git, stacks, team, update
 from clerk_of_works.config import CONFIG_PATH, Config, available_packs, load
 from clerk_of_works.findings import shown
 
@@ -838,7 +838,7 @@ def _ci(root: Path, ci: str) -> list[Action]:
     """Add a pipeline. Never edits an existing pipeline: writes a separate file instead."""
     name, main, separate, wiring = CI_TEMPLATES[ci]
     purpose = "runs the same checks on every pull or merge request"
-    content = _with_lint(root, template(name))
+    content = _with_lint(root, template(name)).replace("__CLERK_VERSION__", __version__)
     if _read(root, main) is None:
         return [Action(main, "create", purpose, content)]
     if separate is None:
@@ -1240,6 +1240,51 @@ def _pipeline_status(root: Path) -> list[str]:
     return [_status(True, PIPELINE), _status(False, "a failing check stops a merge", hint=hint)]
 
 
+# Only the plain package, with no version or `==` and one. Any other requirement is the
+# project's own, and may hold a login, so it is never shown.
+_INSTALLS = re.compile(
+    r"""^[ \t]*CLERK_PACKAGE:[ \t]*(["']?)clerk-of-works(?:[ \t]*==[ \t]*([\w.!+-]+))?\1"""
+    r"""[ \t]*(?:[ \t]\#.*)?$""",
+    re.MULTILINE,
+)
+_HAS_REF = re.compile(r"^[ \t]*CLERK_REF:", re.MULTILINE)
+
+
+def _same_version(one: str, other: str) -> bool:
+    """Whether pip takes both for one version, as it does 0.10 and 0.10.0."""
+    return re.sub(r"(\.0)+$", "", one) == re.sub(r"(\.0)+$", "", other)
+
+
+def _installs_other(path: Path) -> str:
+    """What a pipeline file installs, if that is not this version, and the lines that would."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    named = [match[2] for match in _INSTALLS.finditer(text)]
+    others = [v for v in named if not v or not _same_version(v, __version__)]
+    if not others:
+        return ""
+    lines = f'`CLERK_PACKAGE: "clerk-of-works=={__version__}"`'
+    if _HAS_REF.search(text):
+        lines += f' and `CLERK_REF: "v{__version__}"`'
+    installs = f"clerk {others[0]}" if others[0] else "the newest clerk"
+    return f"installs {installs}, and this one is {__version__}: to install the same, write {lines}"
+
+
+def _version_status(root: Path) -> list[str]:
+    lines = []
+    try:
+        files = _pipelines(root)
+    except OSError:  # `_pipeline_status` says so
+        files = []
+    for path in [*files, root / AZURE_OWN, root / GITLAB_OWN]:
+        try:
+            other = _installs_other(path)
+        except OSError:  # not there, or cannot be read: the other files still count
+            continue
+        if other:
+            lines.append(f"info {shown(path.relative_to(root).as_posix())} {other}")
+    return lines
+
+
 def _lint_status(root: Path) -> list[str]:
     try:
         linted = lint_in_ci(root)
@@ -1312,6 +1357,7 @@ def _setup_status(root: Path, config: Config, setup_hint: str) -> list[str]:
     )
     lines.extend(_git_hook_status(root))
     lines.extend(_pipeline_status(root))
+    lines.extend(_version_status(root))
     return lines
 
 

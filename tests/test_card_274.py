@@ -188,7 +188,6 @@ class Card274(unittest.TestCase):
         self.assertEqual(set(found), {"check", "deps", "scan", "task summary"}, self.calls)
         return {self.repo.git("rev-parse", b).strip() for part in found.values() for b in part}
 
-    @unittest.expectedFailure
     def test_n2_a_push_is_compared_with_where_it_began(self):
         for host in ("github", "gitlab"):
             before = self.repo.git("rev-parse", "HEAD").strip()
@@ -212,7 +211,6 @@ class Card274(unittest.TestCase):
                     self.assertNotEqual(code, 0, "N2")
             self.repo.git("reset", "-q", "--hard", before)
 
-    @unittest.expectedFailure
     def test_n2_a_push_with_no_known_start_never_passes(self):
         self.commits(CLEAN, CLEAN)
         for host in ("github", "gitlab"):
@@ -231,7 +229,6 @@ class Card274(unittest.TestCase):
             with self.subTest(host, key="in the last commit"):
                 self.assertIn("[block] secrets", self.run_it(host, ZEROS)[1])
 
-    @unittest.expectedFailure
     def test_a_run_that_no_push_began_passes_and_says_what_it_checked(self):
         self.commits(CLEAN, CLEAN)
         runs = [
@@ -252,7 +249,6 @@ class Card274(unittest.TestCase):
             with self.subTest(host, source=source, key="in the last commit"):
                 self.assertNotEqual(self.run_it(host, "", source)[0], 0, "a finding still fails")
 
-    @unittest.expectedFailure
     def test_n2_azure_says_on_the_run_what_it_checked(self):
         self.commits(KEY, CLEAN)
         code, said = self.run_it("azure")
@@ -277,7 +273,6 @@ class Card274(unittest.TestCase):
                     if passes:
                         self.assertEqual(self.bases(), {main})
 
-    @unittest.expectedFailure
     def test_n1_the_pipeline_installs_the_version_that_wrote_it(self):
         self.commits(CLEAN)
         own = "clerk-of-works @ https://mirror.example/clerk.whl"
@@ -310,7 +305,6 @@ class Card274(unittest.TestCase):
                 self.clerk("init", "--ci", host)
                 self.assertEqual((self.repo.root / path).read_text(encoding="utf-8"), old, "N1")
 
-    @unittest.expectedFailure
     def test_doctor_names_a_pipeline_that_installs_another_version(self):
         def said(package: str, path: str) -> str:
             self.repo.write(path, f"  CLERK_PACKAGE: {package}\n  # clerk check\n")
@@ -334,7 +328,6 @@ class Card274(unittest.TestCase):
                 self.assertEqual(said(own, path), "", "your own source is your business")
                 self.assertNotIn(login, self.clerk("doctor"))
 
-    @unittest.expectedFailure
     def test_no_page_offers_an_untried_template_unsaid(self):
         offer = re.compile(r"--ci (gitlab|azure|<platform>)|# or gitlab|init --ci`, with your")
         label = re.compile(r"not (yet )?(been )?(yet )?(been )?run\b", re.I)
@@ -348,7 +341,6 @@ class Card274(unittest.TestCase):
                 near = [x for x in text.splitlines() if re.search("gitlab|azure|platform", x, re.I)]
                 self.assertTrue(any(label.search(x) for x in near), "card: it does not say so")
 
-    @unittest.expectedFailure
     def test_n2_a_newer_push_does_not_cancel_the_check_of_an_older_one(self):
         [group] = re.findall(r"^  group: (.*)$", self.written("github"), re.M)
         pull_request = "github.event_name == 'pull_request' && github.ref"

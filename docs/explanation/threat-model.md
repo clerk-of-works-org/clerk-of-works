@@ -52,7 +52,7 @@ How each statement is known:
 
 ## What you must set up
 
-- **Turn CI on.** Plain `clerk init` adds no pipeline, and says so. `clerk init --ci`, with your code host's name after it, adds one. (read)
+- **Turn CI on.** `clerk init` adds none. `clerk init --ci`, with your host's name, adds one; GitLab's and Azure's are not yet run there. (read)
 - **Give agents an account of their own.** It is no administrator, and may not approve. (not tried)
 - **Turn on merge rules** for the main branch: a pull request, a person's approval, and no force push or deletion. (read)
 - **Ask for code owner review** of the CI files and the clerk's config, because the CI job comes from the branch. (read)

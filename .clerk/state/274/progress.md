@@ -1,0 +1,3 @@
+# 274: Clerk's pipeline templates name a version of Clerk, and check the whole push
+
+- 2026-12-29 18:22 UTC: GitHub and GitLab templates, the version in _ci, the doctor line, docs and changelog are done. The Azure template waits for the owner's answer on issue 274 (comment 8195336934): Clerk refuses the edit. Next: Azure edit, self-review by a sub-agent, evidence steps, pull request.
