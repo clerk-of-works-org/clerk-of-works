@@ -131,7 +131,6 @@ class Card487(earlier.Tools):
                  "uncounted": ["tests/**"], "code": ["src/widgets", "tests"]}  # fmt: skip
         return self.theirs({"steps": steps, "tests": tests})
 
-    @unittest.expectedFailure
     def test_n1_a_quick_suite_runs_the_changed_code_and_not_kept_bytecode(self):
         files = {"src/widgets/__init__.py": DOUBLE, "tests/test_two.py": STRONG}
         checkout = self.branch(files)
@@ -140,7 +139,6 @@ class Card487(earlier.Tools):
         _, said = self.mutate(checkout, self.runner(first="build", copied=True))
         self.assertIn("1 selected, 1 tested (1 killed)", said, "N1: nor when a build copies it")
 
-    @unittest.expectedFailure
     def test_n2_a_weak_test_is_named_after_a_strong_one_in_the_same_file(self):
         """Both changes leave the file the same size, and the tests pass if it cannot load."""
         code = "def one(n):\n    return n + 1\n\n\ndef two(n):\n    return n + 2\n"
@@ -154,7 +152,6 @@ class Card487(earlier.Tools):
         self.assertIn("2 selected, 2 tested (1 killed, 1 survived)", said, "N2: one of each")
         self.assertRegex(said, r"src/widgets/__init__\.py:6 .*tests still pass when", "N2: which")
 
-    @unittest.expectedFailure
     def test_n1_tests_that_run_an_installed_copy_judge_nothing(self):
         files = {"src/widgets/__init__.py": DOUBLE, "tests/test_two.py": STRONG}
         checkout = self.branch(files)
@@ -169,7 +166,6 @@ class Card487(earlier.Tools):
         code, said = self.mutate(checkout, self.runner(first=str(checkout / "src")), "block")
         self.assertEqual(1, code, f"N2: it blocks where such a mutant does. {said}")
 
-    @unittest.expectedFailure
     def test_n1_each_file_is_judged_by_itself_and_a_weak_test_is_still_named(self):
         two = "def one(n):\n    return n + 1\n\n\ndef two(n):\n    return n + 2\n"
         checkout = self.branch({
@@ -193,7 +189,6 @@ class Card487(earlier.Tools):
                                 capture_output=True, encoding="utf-8", check=True)  # fmt: skip
         self.assertEqual(1, len(status.stdout.splitlines()), "N3: nothing is left behind")
 
-    @unittest.expectedFailure
     def test_n1_the_loops_step_says_what_it_could_not_judge(self):
         files = {"src/widgets/__init__.py": DOUBLE, "tests/test_two.py": STRONG}
         checkout = self.branch(files)
@@ -208,7 +203,6 @@ class Card487(earlier.Tools):
         row = re.search(r"(?m)^\| mutation \|.*$", text)
         self.assertIn(COULD_NOT, row[0] if row else "", "N1: the pull request says so too")
 
-    @unittest.expectedFailure
     def test_done_the_pages_say_what_to_put_in_code_and_what_not_judged_means(self):
         text = (ROOT / "tools/loop/settings.md").read_text(encoding="utf-8")
         for words in (CODE_LINE, "egg-info", COULD_NOT):
@@ -217,7 +211,6 @@ class Card487(earlier.Tools):
         row = re.search(r"(?m)^\| `clerk mutate`.*$", text)
         self.assertIn(NOT_JUDGED, row[0], "Done 1: commands.md")
 
-    @unittest.expectedFailure
     def test_done_a_task_that_cannot_be_split_is_refused_by_both_commands(self):
         checkout = self.branch({"src/widgets/__init__.py": DOUBLE, "tests/test_two.py": STRONG})
         tools = self.loop(self.runner())

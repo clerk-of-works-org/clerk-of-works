@@ -247,12 +247,14 @@ RULES: dict[str, dict[str, str]] = {
     },
     "mutation": {
         "what": "A small deliberate bug was put into a changed line, for example `<` turned "
-        "into `>=`, and every test still passed.",
+        "into `>=`, and every test still passed. Or it could not judge: the tests pass even "
+        "with the whole file broken, so they never used it.",
         "why": "Coverage shows a line ran, not that a test checked its result. Mutation "
         "testing is a far better guide to whether tests catch real faults (Just et al., 2014). "
         "Google shows surviving mutants in code review rather than demanding a score.",
         "fix": "Add or strengthen a test so it fails when that line is wrong. If the mutant "
-        "makes no real difference, the code may be simpler than it looks.",
+        "makes no real difference, the code may be simpler than it looks. If it could not judge, "
+        "add a test that uses the file, or stop the tests importing an installed copy.",
     },
     "dependency-unpinned": {
         "what": "A new dependency has no version limit (none, `*` or `latest`). In Terraform, a "

@@ -7,15 +7,20 @@ practice, the clerk only mutates changed lines, caps the number of
 mutants, and shows survivors to the developer rather than demanding a score
 (Petrovic and Ivankovic, 2018; Petrovic et al., 2021).
 
+A survivor says something of the tests only if they ran the changed file. So
+the first survivor in a file is followed by one run with that file broken: if
+the tests pass even then, they never used it, and it is not judged.
+
 Mutants are made in a throwaway worktree, never in the developer's files.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from clerk_of_works import coverage as coverage_mod
@@ -28,6 +33,9 @@ from clerk_of_works.paths import matches_any
 
 TIMEOUT_FLOOR = 10.0
 TIMEOUT_PADDING = 5.0
+# No language that is mutated can load this. PHP prints whatever stands before `<?php`.
+NO_CODE = b"<?php )]}\n"
+NOT_JUDGED = "not judged"
 
 # Fail-fast flags for known test runners, keyed by a marker in the command.
 # Applied only to auto-detected commands, never to a custom test_command.
@@ -72,6 +80,26 @@ class TestRun:
     work: Path
     env: dict[str, str]
     timeout: float
+    times: dict[Path, int] = field(default_factory=dict)  # the last that each file was given
+
+    def write(self, path: Path, content: bytes) -> None:
+        """Write a file and give it a time, in whole seconds, that no build has seen.
+
+        Python reuses bytecode when a file's size and whole second are unchanged, and
+        `cargo` builds again only if the file is newer than its last build.
+        """
+        before = max(int(path.stat().st_mtime), self.times.get(path, 0))
+        path.write_bytes(content)
+        self.times[path] = max(int(time.time()) + 2, before + 1)
+        os.utime(path, (self.times[path], self.times[path]))
+
+    def with_content(self, path: Path, content: bytes) -> tuple[bool, bool]:
+        """Run the tests with this in the file, and put it back: (passed, timed out)."""
+        original = path.read_bytes()
+        self.write(path, content)
+        passed, _, timed_out = _run(self.command, self.work, self.env, self.timeout)
+        self.write(path, original)
+        return passed, timed_out
 
 
 @dataclass
@@ -170,12 +198,10 @@ def _run(command: str, work: Path, env: dict[str, str], timeout: float) -> tuple
     return passed, time.monotonic() - started, timed_out
 
 
-def _swap_line(path: Path, number: int, new: str) -> str:
-    lines = path.read_text(encoding="utf-8").split("\n")
-    old = lines[number - 1]
+def _with_line(source: bytes, number: int, new: str) -> bytes:
+    lines = source.decode("utf-8").split("\n")
     lines[number - 1] = new
-    path.write_text("\n".join(lines), encoding="utf-8")
-    return old
+    return "\n".join(lines).encode("utf-8")
 
 
 def _finding(message: str, fix: str, severity: str, path: str = "", line: int = 0) -> Finding:
@@ -191,6 +217,7 @@ class Result:
     timed_out: int = 0
     survived: int = 0
     uncovered: int = 0
+    not_judged: int = 0
 
     def summary(self) -> str:
         if not self.selected:
@@ -208,6 +235,8 @@ class Result:
             parts.append(f"{pieces[0]} ({', '.join(pieces[1:])})" if len(pieces) > 1 else pieces[0])
         if self.uncovered:
             parts.append(f"{self.uncovered} on untested lines")
+        if self.not_judged:
+            parts.append(f"{self.not_judged} {NOT_JUDGED}")
         return ", ".join(parts)
 
 
@@ -230,6 +259,32 @@ def _line_covered(report: coverage_mod.Report, path: str, line: int) -> bool | N
     return None if hit is None else hit
 
 
+def _not_judged_finding(mutant: Mutant, severity: str) -> Finding:
+    return _finding(
+        "could not judge the tests of this file: they pass even when it is broken",
+        "add a test that uses this file, or, if one does, make the tests import "
+        "this checkout's code and not an installed copy",
+        severity,
+        mutant.path,
+        mutant.line,
+    )
+
+
+def _outcome(mutant: Mutant, run_cfg: TestRun, used: dict[str, bool]) -> str:
+    """What the tests made of it. `used` holds whether they use a file, once that is known."""
+    if used.get(mutant.path) is False:
+        return NOT_JUDGED
+    target = run_cfg.work / mutant.path
+    mutated = _with_line(target.read_bytes(), mutant.line, mutant.mutated)
+    passed, was_timeout = run_cfg.with_content(target, mutated)
+    if not passed:
+        used[mutant.path] = True
+        return "timed out" if was_timeout else "killed"
+    if mutant.path not in used:
+        used[mutant.path] = not run_cfg.with_content(target, NO_CODE)[0]
+    return "survived" if used[mutant.path] else NOT_JUDGED
+
+
 def _try_mutants(
     mutants: list[Mutant],
     report: coverage_mod.Report,
@@ -237,7 +292,8 @@ def _try_mutants(
     severity: str,
 ) -> Result:
     findings: list[Finding] = []
-    killed = timed_out = survived_count = uncovered = 0
+    killed = timed_out = survived_count = uncovered = not_judged = 0
+    used: dict[str, bool] = {}
     uncovered_locations: list[str] = []
     for mutant in mutants:
         cov = _line_covered(report, mutant.path, mutant.line)
@@ -245,16 +301,16 @@ def _try_mutants(
             uncovered += 1
             uncovered_locations.append(f"{mutant.path}:{mutant.line}")
             continue
-        target = run_cfg.work / mutant.path
-        original = _swap_line(target, mutant.line, mutant.mutated)
-        test_passed, _, was_timeout = _run(
-            run_cfg.command, run_cfg.work, run_cfg.env, run_cfg.timeout
-        )
-        _swap_line(target, mutant.line, original)
-        if was_timeout:
+        first = mutant.path not in used
+        outcome = _outcome(mutant, run_cfg, used)
+        if outcome == "timed out":
             timed_out += 1
-        elif not test_passed:
+        elif outcome == "killed":
             killed += 1
+        elif outcome == NOT_JUDGED:
+            not_judged += 1
+            if first:
+                findings.append(_not_judged_finding(mutant, severity))
         else:
             survived_count += 1
             findings.append(
@@ -283,12 +339,13 @@ def _try_mutants(
         )
     return Result(
         findings,
-        selected=killed + timed_out + survived_count + uncovered,
+        selected=killed + timed_out + survived_count + uncovered + not_judged,
         caught=caught,
         killed=killed,
         timed_out=timed_out,
         survived=survived_count,
         uncovered=uncovered,
+        not_judged=not_judged,
     )
 
 
@@ -306,6 +363,8 @@ def run(root: Path, config: Config, changes: list, limit: int | None = None) -> 
     report = _load_coverage(root, config)
     with git.temp_worktree(root, "HEAD", "clerk-mutate-") as work:
         env = gate.environment(work, root)
+        # A build step may give its copy of the code a time of its own: keep no bytecode either.
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
         passed, took, _ = _run(command, work, env, config.section("team")["gate_timeout"])
         if not passed:
             return Result(
