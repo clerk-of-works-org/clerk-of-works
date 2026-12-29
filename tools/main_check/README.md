@@ -30,11 +30,11 @@ Nothing reported at all blocks the merge too, once the check is required: GitHub
 
 | Setting | What to write | Left out or empty |
 | --- | --- | --- |
-| `check`, `app`, `branch`, `people` | The check's name, its app's number, the main branch, who decides | Refused |
-| `reads`, `runs` | The draft's jobs: `main-clerk`, `main-tests` | Refused |
-| `defining` | What says which checks run and how: pipelines, tool settings, locked versions | Only the usual names wait |
+| `check`, `app`, `branch`, `people` | The check's name, its app's number, the main branch, who decides | `could not judge:`, and nothing is posted |
+| `reads`, `runs` | The draft's jobs: `main-clerk`, `main-tests` | The same |
+| `defining` | What says which checks run and how: pipelines, tool settings, locked versions | Only the usual names wait as this kind |
 | `judge` | The file that says which Clerk is installed. Here it is Clerk's own source | Nothing waits as the judge |
-| `tests` | Your test folders. An edit or a deletion waits, a new test does not | Only the usual names wait, and a new test waits as a file on no list |
+| `tests` | Your test folders. An edit or a deletion waits, a new test does not | Only the usual names wait as this kind, and a new test waits if it is on no other list |
 | `claims` | Commit lines that clear a finding | Only `Clerk-Accepted` |
 | `ordinary` | What needs no person | **Every file on no other list waits** |
 
@@ -58,7 +58,7 @@ It cannot tell that a list is right. Ask of each `ordinary` file: could a change
 | `tests` | The one command that runs the change's tests, in the change's folder |
 | `count` | A pattern with exactly one group: the number of tests that ran. The last match in the output of `tests` counts |
 
-`{main}` and `{change}` stand for the two folders. No shell reads a command, so `&&` and `$NAME` do nothing. It passes only if every command ends well and the count is above 0. **If your runner counts skipped tests apart, `count` must leave them out.** `tools/run_tests.py` here does not, so a run of only skipped tests passes.
+`{main}` and `{change}` stand for the two folders. No shell reads a command, so `&&` and `$NAME` do nothing. It passes only if every command ends well and the count is above 0. **If your runner counts skipped tests apart, `count` must leave them out.** `tools/run_tests.py` here does not, so a run of only skipped tests passes. The command must stop what it starts: a server left running holds the job until its time limit.
 
 **`setup/action.yml` installs what main pins.** It must:
 
@@ -67,7 +67,7 @@ It cannot tell that a list is right. Ask of each `ordinary` file: could a change
 - leave a `python3` that is 3.11 or newer;
 - name `shell: bash` on each `run`, or GitHub refuses the file.
 
-**The draft starts from two workflows, by name, which no setting can change.** The checks of pull requests must be a workflow named `ci`. A second, named `loop-guard`, must run on `pull_request_review`, or an approval never turns the check green. Without the loop, this one is enough, as `.github/workflows/loop-guard.yml`:
+**The draft starts from two workflows, by name, which no setting can change.** The checks of pull requests must be a workflow named `ci`, which runs on `pull_request`. A second, named `loop-guard`, must run on `pull_request_review`, or an approval never turns the check green. Without the loop, this one is enough, as `.github/workflows/loop-guard.yml`:
 
 ```yaml
 name: loop-guard

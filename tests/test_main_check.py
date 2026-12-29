@@ -414,6 +414,16 @@ class MainCheckTests(unittest.TestCase):
         self.assertTrue(judge.startswith(f"Judged by main at {self.repo.main}: "), judge)
         self.assertEqual("\n".join(wanted[1:]), summary)
 
+    def test_the_kinds_are_named_in_their_order_with_files_on_no_list_last(self):
+        text = card.SETTINGS.replace('ordinary = ["**"]', "")
+        self.settings.write_text(text, encoding="utf-8")
+        files = {"checks/test_a.py": "b", "judge/a": "b", "a.py": f"# {card.LONG}"}
+        commit = self.repo.change(DEFINING | files, message="x\n\nFinding-Accepted: a")
+        hub = card.GitHub(self, commit)
+        kinds = "what defines the checks, the judge's own code, existing tests, accepted findings"
+        wanted = f"waiting for a person: {kinds}, {change.HIDES}, files on no list"
+        self.assert_said(wanted, self.look(hub, commit), hub)
+
     def test_more_files_than_a_check_can_name_are_not_passed_over(self):
         name = "ci/" + "x" * 200
         commit = self.repo.change({f"{name}{n}": "b" for n in range(3)})
@@ -1027,6 +1037,35 @@ class SettingsTests(unittest.TestCase):
                 why = f"the setting `{name}` is empty or of the wrong kind"
                 self.assertEqual(why, str(caught.exception))
 
+    # One name for each pattern that always counts, each in a folder where it may stand.
+    DEFINING = """.github/a .mise/a mise.toml .mise.toml mise.x.toml .mise.x.toml mise/a
+        .config/mise/a .config/mise.toml .tool-versions .python-version .clerk/bin/a .agents/a
+        .claude/a .kiro/a AGENTS.md CLAUDE.md setup.py tools/main_check/a a/.clerk/config.toml
+        a/CODEOWNERS a/.gitattributes a/.semgrepignore a/pyproject.toml a/ruff.toml a/.ruff.toml
+        a/setup.cfg a/tox.ini a/pytest.ini a/.pytest.ini a/conftest.py a/.coveragerc
+        a/requirements.txt a/requirements-x.txt a/x.lock a/package.json a/package-lock.json
+        a/pnpm-lock.yaml a/.npmrc a/x.config.js a/x.config.cjs a/x.config.mjs a/x.config.ts
+        a/tsconfig.json a/tsconfig.x.json a/Makefile a/Dockerfile a/go.mod a/go.sum a/Cargo.toml
+        a/pom.xml a/build.gradle a/build.gradle.kts a/Gemfile a/Rakefile"""
+    TESTS = "a/test/x a/tests/x a/__tests__/x a/test_x a/x_test.go a/x.test.js a/x.spec.ts"
+
+    def test_each_usual_name_counts_though_a_list_says_that_all_is_ordinary(self):
+        text = re.sub(r"(?m)^(defining|judge|tests) = .*\n", "", card.SETTINGS)
+        own = self.load(text)
+        # A link in the place of a folder has the folder's name alone.
+        links = [".claude", ".mise", ".config/mise", "tools/main_check"]
+        for paths, kind in (
+            ((*self.DEFINING.split(), *links), change.CHECKS),
+            ((*self.TESTS.split(), "a/tests"), change.TESTS),
+            (("src/a.py", "a/latest/x", ".claude-notes", "a/mise.toml"), None),
+        ):
+            for path in paths:
+                with self.subTest(path):
+                    wanted = {change.ORDINARY, *([kind] if kind else [])}
+                    self.assertEqual(wanted, {*change.kinds(path, own)})
+        own = self.load(text.replace('["**"]', '["a/**"]'))
+        self.assertEqual([change.NO_LIST], change.kinds("a", own), "a link is not the folder")
+
     def test_the_table_of_the_suite(self):
         good = card.SETTINGS + "[suite]\ntests = \"run 'a b'\"\ncount = '^ran (\\d+)'\n"
         self.assertIsNone(self.load(card.SETTINGS).suite)
@@ -1158,6 +1197,11 @@ class SuiteTests(unittest.TestCase):
         with self.subTest("a count that is no number"):
             said = self.suite("print('ran all')", count=r"^ran (\w+)$")
             self.assertEqual((1, f"no pass: the tests did not say {none}"), _last(said))
+        with self.subTest("a command that is killed"):
+            if sys.platform != "win32":
+                killed = "import os; print('ran 3', flush=True); os.kill(os.getpid(), 9)"
+                said = self.suite(killed)
+                self.assertEqual((1, "no pass: a command ended with exit code -9"), _last(said))
         with self.subTest("a step before that fails: the tests do not run"):
             code, out = self.suite("print('ran 3')", prepare="raise SystemExit(5)")
             self.assertEqual((1, "no pass: a command ended with exit code 5"), _last((code, out)))
@@ -1219,6 +1263,13 @@ class DraftTests(unittest.TestCase):
             (["src/clerk_of_works/**"], ["tests/**", "evals/**"]), (own.judge, own.tests)
         )
         self.assertEqual(("main-check", "main"), (own.check, own.branch))
+
+    def test_the_suite_here_puts_the_changes_package_in_place_of_mains(self):
+        suite = settings.load(FOLDER / "config.toml").suite
+        install = "mise exec -- uv pip install --no-config --no-deps --python .venv --editable"
+        self.assertEqual([f"{install} {{change}}"], suite.prepare)
+        said = "Tests that `discover` finds: 9\nRan 12 tests in 1.0s\n\nOK\n"
+        self.assertEqual(["12"], re.findall(suite.count, said, re.MULTILINE))
 
     def test_what_the_readme_says_to_add_reads_the_cards_of_this_repository(self):
         text = (FOLDER / "README.md").read_text(encoding="utf-8")

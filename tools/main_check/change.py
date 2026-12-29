@@ -142,12 +142,16 @@ class Change:
 
 def kinds(path: str, settings: Settings) -> list[str]:
     """Each kind that a file of this name is of, whatever a change does to it."""
-    lists = {CHECKS: settings.defining, JUDGE: settings.judge, TESTS: settings.tests}
-    lists[ORDINARY] = settings.ordinary
-    found = [kind for kind, patterns in lists.items() if matches(path, patterns)]
+    # A link or a submodule in the place of a protected folder has the folder's name alone.
+    folder = f"{path}/"
+    guarded = {CHECKS: settings.defining, JUDGE: settings.judge}
+    found = [k for k, names in guarded.items() if matches(path, names) or matches(folder, names)]
+    lists = {TESTS: settings.tests, ORDINARY: settings.ordinary}
+    found += [kind for kind, names in lists.items() if matches(path, names)]
     if not found:
         found = [NO_LIST]
-    if TESTS not in found and matches(path, KNOWN["tests"]):
+    usual = KNOWN["tests"]
+    if TESTS not in found and (matches(path, usual) or matches(folder, usual)):
         found.append(TESTS)  # by its name alone, so it may be on no list as well
     return found
 
