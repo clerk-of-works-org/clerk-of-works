@@ -24,6 +24,7 @@ needs_sh = unittest.skipIf(os.name == "nt" or SH is None, "clerk is started by a
 HERE = Path(__file__).parent.parent
 LAUNCHER, FRAMEWORK = ".clerk/bin/hook", ".pre-commit-config.yaml"
 GITHUB, GITLAB, AZURE = ".github/workflows/clerk.yml", ".gitlab-ci.yml", "azure-pipelines.yml"
+OWN_GITLAB, OWN_AZURE = ".gitlab/clerk.gitlab-ci.yml", ".azure/clerk-pipeline.yml"
 STILL = "Still there."  # what removal begins its list with
 MERGES, PUSHES = "Merges may not be stopped", "Pushes may not be checked"
 UNKNOWN = "could not tell your main branch"
@@ -126,6 +127,18 @@ class RemovalTests(Project):
                 self.assertEqual(named[0], flow, "card, removal: the pipeline comes first")
                 self.assertRegex(lines[0], "still runs Clerk.*required.*lift", "card, removal")
                 self.assertEqual({*named[1:]}, {*always, ".clerk"}, "card, removal: all of it")
+        for host, theirs, flow, says in (  # Clerk writes a file of its own beside a person's
+            ("gitlab", GITLAB, OWN_GITLAB, "only if your pipeline includes"),
+            ("azure", AZURE, OWN_AZURE, "still runs Clerk.*required.*lift"),
+        ):
+            with self.subTest("beside a person's pipeline", host=host):
+                self.setUp()
+                self.write(theirs, "steps: []\n")
+                self.init("--ci", host)
+                lines = self.stays()
+                self.assertTrue(lines[0].startswith(f"  - {flow}: "), "card, removal: Clerk's own")
+                self.assertRegex(lines[0], says, "card, removal: what it does")
+                self.assertNotIn(f"- {theirs}:", "\n".join(lines), "card, removal: not Clerk's")
         with self.subTest("a person's own files"):
             self.setUp()
             self.write(".github/workflows/mine.yml", "      - run: clerk check --base x\n")
@@ -168,7 +181,9 @@ class RemovalTests(Project):
                 said = "\n".join(self.stays())
                 code, refused = self.commit("after.txt")
                 self.assertEqual(code, 0, f"card, N3: an honest commit is refused: {refused}")
-                self.assertRegex(said, rf"{re.escape(path)}: still starts", "card, N3: who does")
+                self.assertRegex(
+                    said, rf"{re.escape(path)}: names {re.escape(LAUNCHER)}", "card, N3: who does"
+                )
                 self.write(path, "repos: []\n" if path == FRAMEWORK else "#!/bin/sh\n", 0o755)
                 said = self.clerk("uninstall")
                 self.assertFalse((self.root / LAUNCHER).exists(), "card, N3: gone, once unused")
@@ -211,6 +226,8 @@ class SetUpTests(Project):
                 self.assertNotIn(".venv/lib/x.py", staged, "card: a virtual environment")
                 self.assertTrue(self.read(".gitignore").startswith(before or ""), "card, N1")
                 once = self.read(".gitignore")
+                if name.startswith("one that covers"):
+                    self.assertNotIn("# clerk-of-works", once, "card: it would keep the block out")
                 self.init()
                 self.assertEqual(self.read(".gitignore"), once, "card: added once")
         for name, path in (
@@ -299,31 +316,37 @@ class SetUpTests(Project):
             self.write(".clerk/config.toml", '[team]\nbase = "it\'s+1"\n')
 
         def an_older_file() -> None:
-            self.init("--ci", "github")
-            self.write(GITHUB, re.sub(r"branches: \[.*\]", "branches: [main]", self.read(GITHUB)))
+            self.init("--ci", host)
+            old = re.sub(r"(branches|include): \[.*\]", r"\1: [main]", self.read(flow))
+            self.write(flow, old)
             self.git("branch", "-m", "master")
 
-        for state, says in (
-            (two_branches, UNKNOWN),
-            (a_remote_without_a_note, UNKNOWN),
-            (only_a_feature, UNKNOWN),
-            (a_note_that_leads_nowhere, UNKNOWN),
-            (an_odd_name, "it's+1"),
-            (an_older_file, "`master`"),
-        ):
-            with self.subTest(state.__name__):
+        cases = [
+            (GITHUB, two_branches, UNKNOWN),
+            (GITHUB, a_remote_without_a_note, UNKNOWN),
+            (GITHUB, a_note_that_leads_nowhere, UNKNOWN),
+            (GITHUB, an_odd_name, "it's+1"),
+        ]
+        for path in (GITHUB, AZURE, OWN_AZURE):
+            cases += [(path, only_a_feature, UNKNOWN), (path, an_older_file, "`master`")]
+        for flow, state, says in cases:
+            with self.subTest(state.__name__, flow=flow):
                 self.setUp()
+                host = "github" if flow == GITHUB else "azure"
+                if flow == OWN_AZURE:
+                    self.write(AZURE, "steps: []\n")
                 state()
-                first = self.points(self.init("--ci", "github"), PUSHES)
+                first = self.points(self.init("--ci", host), PUSHES)
                 self.assertEqual(len(first), 1, "card, N2: nothing says so")
                 self.assertIn(says, first[0], "card, N2: why")
-                self.assertIn(f"{GITHUB} names `main`", first[0], "card, N2: what it does")
+                self.assertIn(f"{flow} names `main`", first[0], "card, N2: what it does")
                 self.assertEqual(self.points(self.init(), PUSHES), first, "card, N2: again")
                 doctor = [ln for ln in self.clerk("doctor").splitlines() if says in ln]
                 self.assertRegex("\n".join(doctor), "^warn ", "card, N2: doctor says it too")
+        self.setUp()
+        self.init("--ci", "github")
         self.write(".clerk/config.toml", '[team]\nbase = "main"\n')
         self.git("branch", "-m", "feature")
-        self.write(GITHUB, re.sub(r"branches: \[.*\]", "branches: [main]", self.read(GITHUB)))
         self.assertEqual(self.points(self.init(), PUSHES), [], "card: a person said so")
         self.setUp()  # a pipeline that the person changed is not judged
         self.write(GITHUB, "on: push\njobs:\n  a:\n    steps:\n      - run: clerk check --base x\n")
