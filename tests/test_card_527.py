@@ -23,6 +23,7 @@ from tests import test_card_368 as cards
 from tests import test_card_369 as offers
 from tests import test_card_398 as lists
 from tests import test_card_410 as guard
+from tests import test_card_418 as plans
 from tests import warm_gh
 from tests.test_card_368 import AGENT, CARD, CARD_PULL, FINAL, ISSUE, OWNER, TESTS
 
@@ -31,7 +32,7 @@ posix_only = unittest.skipIf(os.name == "nt", "the stand-in for gh is a script; 
 
 # The fixed words on the card. A test reads no others.
 HERE = "Start: when approved"
-NOT_YET, NOT_APPROVED = "not yet:", "not approved"
+NOT_YET = "not yet:"
 LEAVES_OPEN, NOT_OPEN = "its build leaves the issue open", "its pull request is not open"
 NO_COMPARING = "main-check does not compare it"
 PLAN_ONLY = "and nothing is built"
@@ -39,7 +40,7 @@ OTHER_CARD, OTHER_TESTS = "CARD NOT AS APPROVED", "whose tests changed since"
 CHECKER = "tools/main_check/config.toml"
 IN_PLACE = f'[cards]\nin_place = "{HERE}"\n'
 
-BUILT, CARD_HERE = "b" * 40, cards.CARD_TEXT.replace("Start: when merged", HERE)
+BUILT, LAST, CARD_HERE = "b" * 40, "9" * 40, cards.CARD_TEXT.replace("Start: when merged", HERE)
 
 
 class GitHub(cards.GitHub):
@@ -150,6 +151,28 @@ class StartTests(LoopTests):
         world.event(world.reviews[-1])
         self.assert_not_yet("N1, he took it back", self.start(world))
 
+        # A push after his approval, his no to that commit, and the push taken away again.
+        world = World()
+        world.pushed(BUILT, 40, code="stray")
+        world.says("CHANGES_REQUESTED", BUILT, 50)
+        world.data["trees"][LAST] = world.data["trees"][FINAL]
+        world.pushed(LAST, 60)
+        self.assert_not_yet("N1, his last word was no", self.start(world))
+        world = World()
+        world.pull |= {"state": "closed", "closed_at": world.at(50)}
+        self.assert_refused("N1, he closed it", (NOT_OPEN,), self.start(world))
+        world.reviews.pop()
+        said = self.start(world)
+        self.assertTrue(said.lines[0].startswith(cards.NO_START), f"N1, no approval: {said.text}")
+        for seconds in (-20, 50):
+            with self.subTest("N1, the loop asks for changes", seconds=seconds):
+                world = World()
+                text = cards.verdict("changes", FINAL, 1, 2)
+                world.reviews.append(
+                    cards.review(AGENT, "COMMENTED", FINAL, world.at(seconds), text)
+                )
+                self.assert_refused("N1", (cards.LOOP_SAYS_NO,), self.start(world))
+
     @until_built
     def test_n1_n3_only_the_version_that_he_approved_as_a_plan_starts(self):
         for name in ("card", "tests"):
@@ -172,6 +195,27 @@ class StartTests(LoopTests):
         world.says("APPROVED", BUILT, 60)
         said = self.run_it(world, "still", str(record["id"]))
         self.assert_says("N1, he approved the same card again", cards.GO_ON, said)
+
+        world = World()
+        world.pushed(BUILT, 40, code="1")
+        world.data["files"][str(CARD_PULL)].append({"filename": "tools/one.py", "status": "added"})
+        world.pull["changed_files"] = 3
+        self.assert_refused("N1, code before a start", (cards.NOT_A_CARD,), self.start(world))
+        world = World()
+        world.data["trees"][FINAL].pop(CARD)
+        world.pushed(BUILT, 40, card=CARD_HERE)
+        self.assert_not_yet("N1, what he approved held no card", self.start(world))
+
+        settings = CARD_HERE
+        for role, model in (("engineer", cards.OPUS), ("reviewer", cards.FABLE)):
+            settings = settings.replace(f"{role}: {model}", f"{role}: settings")
+        world = World(settings)
+        older = plans.MODELS.replace("claude-opus-5-6", "claude-opus-5-5")
+        for tree in world.data["trees"].values():
+            tree[plans.SETTINGS] = older
+        world.main_moves(other="2")
+        world.data["trees"][cards.LATER][plans.SETTINGS] = plans.MODELS
+        self.assert_starts("N1, main's models and not the branch's", self.start(world))
 
         world = World()
         world.reviews.pop()
@@ -281,6 +325,8 @@ class StartTests(LoopTests):
         world = offers.World()
         world.shut(601, offers.SECOND, OWNER)
         record = world.record("engineer", offers.SECOND)
+        merge = f"merge: {'d' * 40}\n"
+        record["body"] = record["body"].replace(merge, f"approved: {'d' * 40}\n{merge}")
         world.data["pulls"]["601"]["body"] = cards.report(record["html_url"], offers.SECOND)
         world.data["files"]["601"].append({"filename": "a.py", "status": "modified"})
         folder = offers.CardTests.folder(self, world)
@@ -425,6 +471,11 @@ class CheckTests(lists.CardTests):
             with self.subTest(line):
                 check = self.judge(f"N1, {line}", base.WAITING, host)
                 self.assert_first(f"N1, {line}", lists.NO_CARD, check)
+        bare = self.repo.change({self.CHECKS: "marked\n"})
+        host = self.host(self.repo.change({self.PLAN: self.text, "src/a.py": "2\n"}, bare))
+        host.pushes[0]["after"] = host.reviews[0]["commit_id"] = bare
+        check = self.judge("N1, what he approved held no card", base.WAITING, host)
+        self.assert_first("N1, no card", lists.NO_CARD, check)
         host = self.host(commit)
         host.pushes[0]["after"] = self.repo.main
         self.judge("N1, the push log shows another commit", base.COULD_NOT, host)
