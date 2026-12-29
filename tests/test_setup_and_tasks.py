@@ -2,7 +2,6 @@ import io
 import json
 import os
 import re
-import shutil
 import subprocess
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -598,10 +597,10 @@ class LauncherAndUninstallTests(unittest.TestCase):
             with self.subTest(folder), TempRepo() as repo:
                 _init(repo)
                 repo.write("t.sh", f"sh {adapters.LAUNCHER_PATH}\n")
-                closed = f"{repo.root / folder}/"
+                closed = f"{(repo.root / folder).as_posix()}/"
 
                 def refuse(path, *args, closed=closed, **more):
-                    if str(path).startswith(closed):
+                    if str(path).replace(os.sep, "/").startswith(closed):
                         raise PermissionError(13, "Permission denied")
                     return real(path, *args, **more)
 
@@ -647,7 +646,7 @@ class LauncherAndUninstallTests(unittest.TestCase):
 
     def test_init_git_keeps_a_virtual_environment_out_too(self):
         with TempRepo() as repo:
-            shutil.rmtree(repo.root / ".git")
+            (repo.root / ".git").rename(repo.root / "was-git")  # Windows deletes no read-only file
             repo.write(".gitignore", "# clerk-of-works\n.env\n")
             repo.write(".venv/x.py", "x = 1\n")
             setup.apply(repo.root, setup.plan(repo.root, ["claude"], None, True))
