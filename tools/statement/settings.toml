@@ -1,10 +1,25 @@
-# What `collect` needs to know of this repository. Only a person changes this file. Which
-# repository it is stands in tools/loop/project.toml, and nowhere else.
+# What a statement about a commit on main must match, and what checks its signature. Only a person
+# changes this file. Whose main it is stands in tools/loop/project.toml, and nowhere else.
 
 branch = "main"
+# The workflow that signs, and that also starts the run.
+workflow = ".github/workflows/commit-statement.yml"
+issuer = "https://token.actions.githubusercontent.com"
 host = "https://github.com"
+# The branch that keeps the statements, one file for each commit.
+kept_on = "statements"
+# A certificate made later than this after its commit was made afterwards, whatever it says.
+late_hours = 24
 
 # Where the request and the card of an issue are. A project with no loop leaves this table out.
 [authorised]
 request = "work/plans/{issue}.md"
 card = "work/{issue}/card.md"
+
+# The sha256 of each file of cosign's own release, by system and machine. No other one is run.
+[cosign]
+version = "3.1.7"
+linux-x86_64 = "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"
+linux-aarch64 = "c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977"
+darwin-arm64 = "b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522"
+windows-amd64 = "be12bfd0f59136ea1c044edbca976a15b448a931239c58e020edc90dd6721695"
