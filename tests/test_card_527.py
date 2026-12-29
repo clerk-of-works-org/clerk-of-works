@@ -20,7 +20,9 @@ from pathlib import Path
 
 from tests import test_card_364 as base
 from tests import test_card_368 as cards
+from tests import test_card_369 as offers
 from tests import test_card_398 as lists
+from tests import test_card_410 as guard
 from tests import warm_gh
 from tests.test_card_368 import AGENT, CARD, CARD_PULL, FINAL, ISSUE, OWNER, TESTS
 
@@ -47,7 +49,8 @@ class GitHub(cards.GitHub):
             return super()._of_a_commit(path, query)
         sha = self._sha(found[1])
         old, new = self.world["trees"][cards.BASE], self.world["trees"][sha]
-        files = [{"filename": name, "status": "modified" if name in old else "added"}
+        files = [{"filename": name, "sha": cards.blob(new[name]),
+                  "status": "modified" if name in old else "added"}
                  for name in sorted(new) if new[name] != old.get(name)]  # fmt: skip
         return {"status": "diverged", "behind_by": 0, "files": files}
 
@@ -163,14 +166,19 @@ class StartTests(LoopTests):
         self.assertIn(f"git show {BUILT}:", record["body"], "N1: the newest approved version")
 
         world = World()
+        record = self.record(world, line="N1")
+        world.pushed(BUILT, 40, code="1")
+        world.data["trees"][BUILT].pop("tools/one.py")
+        world.says("APPROVED", BUILT, 60)
+        said = self.run_it(world, "still", str(record["id"]))
+        self.assert_says("N1, he approved the same card again", cards.GO_ON, said)
+
+        world = World()
         world.reviews.pop()
         world.builds("x")
         world.says("APPROVED", BUILT, 300)
         self.assert_not_yet("N3, he approved only a commit with code", self.start(world))
 
-    @until_built
-    def test_n1_what_cannot_be_read_is_no_approval(self):
-        self.assert_starts("N1, all can be read", self.start(World()))
         for line, path in (("its reviews", f"pulls/{CARD_PULL}/reviews"),
                            ("what the commit holds", f"compare/main...{FINAL}")):  # fmt: skip
             with self.subTest(line):
@@ -200,14 +208,13 @@ class StartTests(LoopTests):
         said = self.run_it(world, "still", str(record["id"]))
         self.assert_says("N2, he asks for changes in the build", cards.GO_ON, said)
 
-        plan = (("round", "0"), ("head", FINAL), ("brief", "x"))
-        world.pull["body"] = f"{cards.FIRST_LINE}\n\n```loop-report\nissue: {ISSUE}\n"
-        world.pull["body"] += "".join(f"{key}: {value}\n" for key, value in plan) + "```\n"
-        world.pull["head"]["sha"] = FINAL
-        self.assertEqual(3, self.waits(world), "N2, the plan's hand-over is not the build's")
-        world.pull["body"] = world.pull["body"].replace(FINAL, BUILT)
-        world.pull["head"]["sha"] = BUILT
-        self.assertEqual(0, self.waits(world), "N2, the build's hand-over")
+        plan, built = World(), World()
+        body = f"```loop-report\nissue: {ISSUE}\nround: 0\nhead: "
+        plan.pull["body"] = f"{cards.FIRST_LINE}\n\n{body}{FINAL}\n```\n"
+        self.assertEqual(3, self.waits(plan), "N2, the plan's hand-over is not the build's")
+        built.builds("x")
+        built.pull["body"] = f"Closes #{ISSUE}\n\n{body}{BUILT}\n```\n"
+        self.assertEqual(0, self.waits(built), "N2, the build's hand-over")
 
         *_, said = still(card=CARD_HERE.replace("One thing", "Another"))
         self.assert_refused("N2, the build changed its card", (cards.CHANGED,), said, cards.STOP)
@@ -246,6 +253,40 @@ class StartTests(LoopTests):
         said = self.run_it(world, "watch", "--post")
         self.assert_says("N5, built and merged: no false alarm", cards.NOTHING, said)
 
+        world = World()
+        world.data["trees"][cards.MERGE] = world.data["trees"][FINAL]
+        world.data["main"].insert(0, cards.MERGE)
+        world.pull |= {"state": "closed", "merged": True, "merged_by": cards.user(OWNER)}
+        world.pull |= {"merged_at": world.at(0), "closed_at": world.at(0)}
+        world.pull |= {"merge_commit_sha": cards.MERGE}
+        said = self.run_it(world, "watch", "--post")
+        self.assert_says("N5, he merged the card alone", cards.TOLD, said)
+
+        world = World()
+        world.pushes[0]["after"] = BUILT
+        said = self.run_it(world, "watch", "--post")
+        self.assert_says("N5, a push crossed his approval", cards.TOLD, said)
+        self.assertEqual([(CARD_PULL, [OWNER])], said.assigned, "N5: he is assigned there")
+        self.assertIn("approve again", said.comments[0]["body"].lower(), "N5: what to do")
+
+    @until_built
+    def test_n5_he_is_shown_the_next_step_and_what_he_closed_stays_closed(self):
+        story = guard.Story().ci().review()
+        title = f"{guard.WAITS.partition(':')[0]}: only the card of #{ISSUE}, {PLAN_ONLY}"
+        story.check(guard.DECIDER["check"], "action_required", guard.DECIDER["app"], title).look()
+        self.assertIn("Ready for review", story.lines[0], "N5: the step that starts it")
+        self.assertNotIn(guard.MERGE, story.lines[0], "N5: he is not told to merge a plan")
+        self.assertTrue(story.assigned, "N5: and it is his turn")
+
+        world = offers.World()
+        world.shut(601, offers.SECOND, OWNER)
+        record = world.record("engineer", offers.SECOND)
+        world.data["pulls"]["601"]["body"] = cards.report(record["html_url"], offers.SECOND)
+        world.data["files"]["601"].append({"filename": "a.py", "status": "modified"})
+        folder = offers.CardTests.folder(self, world)
+        said = self.run_it(folder, "next")
+        self.assertRegex(said.text, rf"(?m)^- #{offers.SECOND}: .*/pull/601", "N5: he closed it")
+
     @until_built
     def test_n6_the_story_tells_the_plans_approval_from_the_builds(self):
         world = World()
@@ -268,7 +309,7 @@ class StartTests(LoopTests):
     def waits(self, world: World) -> int:
         """The exit code of the reviewer's wait for the first hand-over of the build."""
         words = ["head", "--issue", str(ISSUE), "--since", world.at(0), "--until", world.at(1)]
-        words += ["--round", "0", "--plan", FINAL]
+        words += ["--round", "0", "--built"]
         return self.run_module(world, "tools.loop.wait", *words).returncode
 
     def story(self, world: World) -> str:
@@ -313,7 +354,7 @@ class CheckTests(lists.CardTests):
     def setUp(self) -> None:
         super().setUp()
         self.repo.main = self.repo.change({self.PLAN: None})
-        text = lists.plan(f"{lists.KEPT}, {self.PLAN}").replace("Words.", HERE)
+        text = lists.plan(lists.KEPT).replace("Words.", HERE)
         self.text, files = text, {self.PLAN: text, self.CHECKS: "marked\n"}
         self.plan = self.repo.change(files)
 
@@ -362,6 +403,15 @@ class CheckTests(lists.CardTests):
         check = self.judge("N2, the build let itself in", base.WAITING, host)
         self.assert_first("N2, it says so first", f"{OTHER_CARD} #{lists.RIGHT}", check)
         self.assert_outside("N2, held to the approved list", check, "src/b.py")
+
+        # Main has an older card of the issue, and has moved since he approved.
+        self.repo.main = self.repo.change({self.PLAN: lists.plan("src/b.py"), "src/c.py": "9"})
+        old = self.repo.change({"src/a.py": "2\n", self.CHECKS: "marked\n",
+                                self.PLAN: self.text.replace("size: 9", "size: 8")})  # fmt: skip
+        merge = self.repo.git("commit-tree", f"{old}^{{tree}}", "-p", self.plan,
+                              "-p", self.repo.main, "-m", "main in")  # fmt: skip
+        check = self.judge("N2, main has an older card", base.WAITING, self.host(merge))
+        self.assert_first("N2, an older one", f"{OTHER_CARD} #{lists.RIGHT}", check)
 
     @until_built
     def test_n1_n3_only_a_persons_approval_of_a_plan_gives_the_card(self):
