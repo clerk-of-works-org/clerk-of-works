@@ -13,7 +13,7 @@ Clerk of Works is a set of deterministic guardrails for AI-assisted software del
 ## What makes it different: protect these
 
 1. **It works in the background.** Most people never type a clerk command. New capability should reach people through a hook, CI output or the agent's context before it becomes a new command.
-2. **Agent-agnostic.** One core with thin adapters for Claude Code, GitHub Copilot and Kiro. Git hooks, and CI once you add it, cover every other agent, so a missing adapter costs only the early feedback.
+2. **Agent-agnostic.** One core with thin adapters for Claude Code, GitHub Copilot and Kiro. Git hooks, and CI once you add it, cover every other agent, so a missing adapter costs the early feedback and the guards that run only in agent hooks, such as the scope fence, but not the checks at commit.
 3. **Deterministic.** Checks are code, not model calls. Every finding gives a file, line, rule and fix, and costs the agent one line of context.
 4. **Offline, standard library only.** The core has no runtime dependencies, so it installs and runs on locked-down networks. Network calls (registry lookups, the update check) are optional, time-limited, and give up quietly.
 5. **Language agnostic.** Quality checks work the same in C, C++, C#, Dart, Go, Java, JavaScript, Kotlin, PHP, Python, Ruby, Rust, Scala, Swift and TypeScript, plus Terraform.

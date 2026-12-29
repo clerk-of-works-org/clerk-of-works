@@ -4,7 +4,7 @@ description: "Let a false positive through without weakening the checks."
 icon: lucide/badge-alert
 ---
 
-Run `clerk explain <rule>` first: most findings that look wrong are a rule doing its job. If it really is wrong, pick the narrowest fix below. Each one stays visible in review.
+Run `clerk explain <rule>` first: most findings that look wrong are a rule doing its job. If it really is wrong, pick the narrowest fix below. Each one can be seen in the change that adds it.
 
 Never use `git commit --no-verify` to get past one finding. It skips every check, including the secret scan. The commit then has no `Clerk-Checked` line, and with `[provenance] require_checked` on, `clerk check --base` and CI report it (`unchecked-commit`).
 

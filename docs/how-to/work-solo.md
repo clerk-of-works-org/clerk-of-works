@@ -29,7 +29,7 @@ Then run `clerk doctor` from inside your agent (ask it to run the command). Agen
 
     The feature list says what "done" means.
 
-2. **Let the agent work.** When the agent tries something risky (an invented package, a secret, an edit outside the task's scope, deleting assertions) the hook tells it what to fix. When it says it is done, the stop hook checks its uncommitted and committed work and sends it back if anything blocks, up to three times by default.
+2. **Let the agent work.** When the agent tries something risky (an invented package, a secret, an edit outside the task's scope, deleting assertions) the hook tells it what to fix. When it says it is done, the stop hook checks its uncommitted and committed work and sends it back if anything blocks, up to three times by default in a session.
 
 3. **Before you commit**, run `clerk check --worktree` to see the same findings the commit hook will.
 

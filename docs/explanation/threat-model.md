@@ -8,7 +8,7 @@ On its own, the clerk warns and shows. It does not stop a merge.
 
 How each statement is known:
 
-- **(tried)**: run with Clerk from main, which is no release, on 27 and 28 December 2026, on Linux.
+- **(tried)**: run with Clerk from main, no release, on 27 and 28 December 2026, on Linux.
 - **(read)**: it stands in the clerk's documentation or code, not run.
 - **(not tried)**: neither, such as advice about your code host.
 
@@ -57,4 +57,4 @@ How each statement is known:
 - **Turn on merge rules** for the main branch: a pull request, a person's approval, and no force push or deletion. (read)
 - **Ask for code owner review** of the CI files and the clerk's config, because the CI job comes from the branch. (read)
 - **Make the clerk a required check.** Without that, a failing check is only a report. See [Make the check required](../how-to/make-the-check-required.md). (read)
-- **Keep secrets away from branch jobs.** A branch's job can read them, including the key that the clerk's template takes for a private copy: make it read-only, and let it open nothing else. (not tried)
+- **Keep secrets away from branch jobs.** A branch's job reads those it is given, including the key that the clerk's template takes for a private copy: make it read-only, and let it open nothing else. (not tried)
