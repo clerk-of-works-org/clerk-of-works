@@ -20,7 +20,6 @@ from tests.helpers import TempRepo
 ROOT = Path(__file__).resolve().parents[1]
 CARD = "work/510/card.md"
 PAGE = "docs/explanation/threat-model.md"
-until_built = unittest.expectedFailure
 
 # Today's sentences that say more than the page does. The build adds them to the lists of #281.
 OLD = {
@@ -251,20 +250,17 @@ class TestCard(unittest.TestCase):
         repo.git("add", "-A")
         repo.git("commit", "-q", "--no-verify", "--allow-empty", "-m", message)
 
-    @until_built
     def test_n1_the_old_sentences_are_gone(self):
         for name, sentences in OLD.items():
             for sentence in sentences:
                 with self.subTest(name=name, sentence=sentence):
                     self.assertNotIn(sentence.lower(), read(name).lower(), f"N1: {name}")
 
-    @until_built
     def test_n1_no_page_says_them_in_near_words(self):
         for name in pages():
             with self.subTest(name=name):
                 self.assertEqual(BOAST.findall(read(name)), [], f"N1: {name}")
 
-    @until_built
     def test_n1_each_page_says_what_is_true_instead(self):
         for name, sentences in TRUE.items():
             for sentence in sentences:
@@ -278,7 +274,6 @@ class TestCard(unittest.TestCase):
                 with self.subTest(name=name, sentence=sentence):
                     self.assertIn(sentence, read(name), f"N2: {name} says less than is true")
 
-    @until_built
     def test_n3_the_lists_of_281_only_grow(self):
         lists = {**earlier.OLD_ELSEWHERE, **earlier.OLD}
         now = {short(name, one) for name, many in lists.items() for one in many}
@@ -292,7 +287,6 @@ class TestCard(unittest.TestCase):
                 missing = set(sentences) - set(lists.get(name, ()))
                 self.assertEqual(missing, set(), f"N3: not in the lists of #281: {name}")
 
-    @until_built
     def test_the_page_says_that_a_typed_line_clears_findings(self):
         text = (ROOT / PAGE).read_text(encoding="utf-8")
         part = earlier.items(earlier.section(text, earlier.NOT_CLAIMED))
@@ -343,11 +337,9 @@ class TestCard(unittest.TestCase):
                      for _ in range(4)]  # fmt: skip
             self.assertEqual(codes, [2, 2, 2, 0])
 
-    @until_built
     def test_decision_1_the_principle(self):
         self.assertIn(f"- {PRINCIPLE}", read("docs/explanation/product-principles.md"))
 
-    @until_built
     def test_decision_2_who_looks_after_clerk(self):
         for name in ("README.md", "SECURITY.md"):
             with self.subTest(name=name):
