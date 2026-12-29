@@ -67,11 +67,16 @@ class Change:
             found[CLAIMS] += [f"{quoted(name)}: {quoted(line)}" for line in self._trailers(name)]
         return {kind: items for kind, items in found.items() if items}
 
-    def files(self) -> list[File]:
+    def base(self, commit: str) -> str:
+        """The newest commit of main that this one holds."""
+        return self._git("merge-base", self.main, commit)[1].strip()
+
+    def files(self, old: str = "", new: str = "") -> list[File]:
+        """What differs between main and the change, or between two other commits."""
         # No renames: a file that moves is one deleted and one added. The last option is against
         # a .gitmodules file, which can hide a submodule's change.
         options = ("-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=none")
-        _, out = self._git("diff-tree", *options, self.main, self.commit)
+        _, out = self._git("diff-tree", *options, old or self.main, new or self.commit)
         words = out.split("\0")[:-1]
         files = []
         for facts, path in zip(words[::2], words[1::2], strict=True):
@@ -85,7 +90,7 @@ class Change:
         return files
 
     def text(self, commit: str, path: str) -> str | None:
-        """The text of a card in one of the two commits, or None when no such file is there."""
+        """The text of a card in a commit, or None when no such file is there."""
         _, out = self._git("ls-tree", "-z", "--full-tree", commit, "--", path)
         if not out:
             return None

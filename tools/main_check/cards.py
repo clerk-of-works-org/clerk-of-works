@@ -2,7 +2,8 @@
 that card's list. A card is an approved plan, and its list names the files its build may change.
 
 The settings say where a card is, never this file. Without their table `cards`, nothing here runs.
-The rule is work/398/card.md's, and work/438/card.md's for a card with a second list.
+The rule is work/398/card.md's, work/438/card.md's for a card with a second list, and
+work/527/card.md's for a card that is approved, and then built, in one pull request.
 """
 
 import re
@@ -10,9 +11,10 @@ from collections import Counter
 from typing import NamedTuple
 
 from tools.main_check.change import Change, File, quoted
-from tools.main_check.github import Pull
-from tools.main_check.settings import ISSUE, Cards, Settings, matches
+from tools.main_check.github import GitHub, Pull
+from tools.main_check.settings import ISSUE, Cards, Settings, Trouble, matches
 
+NEW_TESTS = "whose tests changed since"
 NO_CARD = "no card"  # what is recorded when there was none to compare with
 _NUMBER = "[1-9][0-9]{0,8}"
 _NAMED = re.compile(rf"(?<![^\W_])(?<![/&])#({_NUMBER})(?![0-9])")
@@ -33,13 +35,92 @@ class Compared(NamedTuple):
     lines: tuple[str, ...] = ()  # for the summary
     waits: bool = False
     card: str = ""  # for the record: `#<n>`, NO_CARD, or nothing when nothing was compared
+    unbuilt: bool = False  # a card that is built here later: no person can let it in yet
 
 
-def compare(settings: Settings, cards: Cards, change: Change, pull: Pull) -> Compared:
+class Kept(NamedTuple):
+    """The card that a build is held to."""
+
+    text: str
+    source: str  # where it was read, for the summary
+    changed: tuple[File, ...] = ()  # the card's own files that differ from the approved ones
+    own: tuple[str, ...] = ()  # path patterns that its build may always change
+
+
+def compare(
+    settings: Settings, cards: Cards, change: Change, pull: Pull, github: GitHub | None = None
+) -> Compared:
     if pull.author in settings.people:
         return Compared(lines=("Not compared with a card: a person who decides opened it.",))
     files = change.files()
-    return _planning(cards, change, files) or _build(cards, change, files, pull.first)
+    if planned := _planning(cards, change, files):
+        return planned
+    issues = set(_NAMED.findall(pull.first))
+    if len(issues) != 1:
+        return _none(f"the first line names {'more than one' if issues else 'none'}")
+    issue = issues.pop()
+    kept = _in_place(settings, change, pull, issue, github)
+    if kept is None:
+        text = change.text(change.main, cards.card.replace(ISSUE, issue))
+        kept = f"#{issue} has none" if text is None else Kept(text, "as main has it")
+    return _none(kept) if isinstance(kept, str) else _build(cards, files, f"#{issue}", kept)
+
+
+def _own(cards: Cards, issue: str) -> list[str]:
+    return [pattern.replace(ISSUE, issue) for pattern in cards.own]
+
+
+def _says_here(cards: Cards, text: str | None) -> bool:
+    """Whether a card has the line, in a fence too: where a card's words end is not known here."""
+    lines = (text or "").replace("\r\n", "\n").split("\n")
+    return bool(cards.in_place) and cards.in_place in lines
+
+
+def _in_place(
+    settings: Settings, change: Change, pull: Pull, issue: str, github: GitHub
+) -> Kept | str | None:
+    """The approved card of a pull request that brings its own, why there is none, or None when
+    the card is main's to give."""
+    cards = settings.cards
+    if not cards.in_place:
+        return None
+    path = cards.card.replace(ISSUE, issue)
+    brought = change.text(change.commit, path)
+    if brought is None or brought == change.text(change.main, path):
+        return None
+    own = _own(cards, issue)
+    approved = _approved(settings.people, change, pull, (path, own), github)
+    text = change.text(approved[1], path) if approved else None
+    if not _says_here(cards, text):
+        why = f"no version of #{issue}'s card stands approved in this pull request"
+        return why if _says_here(cards, brought) else None
+    who, commit = approved
+    changed = [file for file in change.files(commit) if matches(file.path, own)]
+    source = f"as {who} approved it here in {commit[:7]}"
+    return Kept(text, source, tuple(changed), tuple(own))
+
+
+def _approved(
+    people: list[str], change: Change, pull: Pull, card: tuple[str, list[str]], github: GitHub
+) -> tuple[str, str] | None:
+    """Who approved the plan, and which commit of it: the newest verdict of a person who decides,
+    on a commit that holds the plan and nothing else, if no person took it back."""
+    path, own = card
+    verdicts = [one for one in github.verdicts(pull.number) if one[0] in people]
+    for who, state, commit, at, number in sorted(verdicts, key=lambda one: one[3:], reverse=True):
+        files = change.files(change.base(commit), commit)
+        alone = all(matches(file.path, own) for file in files)
+        if not alone or change.text(commit, path) is None:
+            continue
+        stands = True
+        if state == "DISMISSED":
+            state, stands = github.dismissed(pull.number, number)
+        if state != "APPROVED" or not stands:
+            return None
+        if github.held(pull, at) != commit:
+            raise Trouble("the push log and the approval of the card name different commits")
+        return who, commit
+    return None
 
 
 def _planning(cards: Cards, change: Change, files: list[File]) -> Compared | None:
@@ -50,40 +131,40 @@ def _planning(cards: Cards, change: Change, files: list[File]) -> Compared | Non
     if len(issues) != 1:
         return None
     issue = issues.pop()
-    own = [pattern.replace(ISSUE, issue) for pattern in cards.own]
+    own = _own(cards, issue)
     if not all(matches(file.path, own) for file in files):
         return None
     path = cards.card.replace(ISSUE, issue)
     text, before = change.text(change.commit, path), change.text(change.main, path)
     words = f"only the card of #{issue}"
+    # The guard reads these words, to tell the owner what comes next.
+    unbuilt = text != before and _says_here(cards, text)
+    words += ", and nothing is built" if unbuilt else ""
     entries = listed(text or "", cards.block)
     if not entries:
-        return Compared(f"{words}, whose list cannot be used", _each_list(f"#{issue}", text or ""))
+        lists = _each_list(f"#{issue}", text or "")
+        return Compared(f"{words}, whose list cannot be used", lists, unbuilt, unbuilt=unbuilt)
     old = entries if before is None else listed(before, cards.block) or []
     new = [entry for entry in dict.fromkeys(entries) if entry not in old]
     if new:
         words += ", whose list grew"
-    return Compared(words, tuple(f"- new on the list: {quoted(entry)}" for entry in new))
+    lines = tuple(f"- new on the list: {quoted(entry)}" for entry in new)
+    return Compared(words, lines, unbuilt, unbuilt=unbuilt)
 
 
-def _build(cards: Cards, change: Change, files: list[File], first: str) -> Compared:
+def _build(cards: Cards, files: list[File], name: str, kept: Kept) -> Compared:
     """Any other change is held to the card that its description's first line names."""
-    issues = set(_NAMED.findall(first))
-    if len(issues) != 1:
-        return _none(f"the first line names {'more than one' if issues else 'none'}")
-    name = f"#{issues.copy().pop()}"
-    text = change.text(change.main, cards.card.replace(ISSUE, name[1:]))
-    if text is None:
-        return _none(f"{name} has none")
+    text = kept.text
     entries = listed(text, cards.block)
     if entries is None:
         return _none(f"{name}'s list cannot be used", _each_list(name, text))
     if not entries:
         return _none(f"{name} has no list")
     heading = next(line for line in text.replace("\r\n", "\n").split("\n") if line.strip())
-    lines = [f"Compared with card {name}, as main has it: {quoted(heading)}"]
+    lines = [f"Compared with card {name}, {kept.source}: {quoted(heading)}"]
+    lines += [f"- not as approved: {quoted(file.path)} ({file.how})" for file in kept.changed]
     outside, by_folder = [], Counter()
-    for file in files:
+    for file in (file for file in files if not matches(file.path, list(kept.own))):
         folder = next((x for x in entries if x.endswith("/") and file.path.startswith(x)), "")
         if file.path not in entries and folder:
             by_folder[folder] += 1
@@ -95,7 +176,12 @@ def _build(cards: Cards, change: Change, files: list[File], first: str) -> Compa
     words = f"card {name} names every file"
     if outside:
         words = f"OUTSIDE CARD {name} ({_files(len(outside))})"
-    return Compared(words, tuple(lines), bool(outside), name)
+    if kept.changed:
+        path = cards.card.replace(ISSUE, name[1:])
+        folder = path[: path.rfind("/") + 1] or path
+        other = any(file.path.startswith(folder) for file in kept.changed)
+        words = f"CARD NOT AS APPROVED {name}; {words}" if other else f"{words}, {NEW_TESTS}"
+    return Compared(words, tuple(lines), bool(outside or kept.changed), name)
 
 
 def _none(why: str, lists: tuple[str, ...] = ()) -> Compared:

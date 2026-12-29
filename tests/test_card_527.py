@@ -27,7 +27,6 @@ from tests import test_card_418 as plans
 from tests import warm_gh
 from tests.test_card_368 import AGENT, CARD, CARD_PULL, FINAL, ISSUE, OWNER, TESTS
 
-until_built = unittest.expectedFailure
 posix_only = unittest.skipIf(os.name == "nt", "the stand-in for gh is a script; loops run on Linux")
 
 # The fixed words on the card. A test reads no others.
@@ -131,7 +130,6 @@ for name in [name for name in dir(cards.CardTests) if name.startswith("test_")]:
 
 @posix_only
 class StartTests(LoopTests):
-    @until_built
     def test_n1_only_his_standing_approval_of_a_plan_starts_its_build(self):
         record = self.assert_starts("N1, he approved the card", self.start(World()))
         self.assertIn(f"git show {FINAL}:{CARD}", record["body"], "N1: the version he approved")
@@ -173,7 +171,6 @@ class StartTests(LoopTests):
                 )
                 self.assert_refused("N1", (cards.LOOP_SAYS_NO,), self.start(world))
 
-    @until_built
     def test_n1_n3_only_the_version_that_he_approved_as_a_plan_starts(self):
         for name in ("card", "tests"):
             with self.subTest(name):
@@ -237,7 +234,6 @@ class StartTests(LoopTests):
         said = self.start(world)
         self.assertTrue(said.lines[0].startswith(cards.COULD_NOT), f"the push log: {said.text}")
 
-    @until_built
     def test_n2_a_build_goes_on_only_with_the_approved_card(self):
         def still(**files: str) -> tuple[World, dict, cards.Said]:
             world = World()
@@ -268,7 +264,6 @@ class StartTests(LoopTests):
         said = self.run_it(world, "still", str(record["id"]))
         self.assert_refused("N2, closed", (NOT_OPEN,), said, cards.STOP)
 
-    @until_built
     def test_n4_work_that_may_need_more_than_one_pull_request_stays_on_the_old_way(self):
         leaves = CARD_HERE.replace(f"first-line: Closes #{ISSUE}", f"first-line: Refs #{ISSUE}")
         said = self.start(World(leaves))
@@ -276,7 +271,6 @@ class StartTests(LoopTests):
         said = self.start(World(settings="check = 'main-check'\n"))
         self.assert_refused("N4, nothing compares it", (NO_COMPARING,), said)
 
-    @until_built
     def test_n5_he_is_told_when_an_approved_plan_starts_nothing(self):
         world = World()
         said = self.run_it(world, "watch", "--post")
@@ -313,7 +307,6 @@ class StartTests(LoopTests):
         self.assertEqual([(CARD_PULL, [OWNER])], said.assigned, "N5: he is assigned there")
         self.assertIn("approve again", said.comments[0]["body"].lower(), "N5: what to do")
 
-    @until_built
     def test_n5_he_is_shown_the_next_step_and_what_he_closed_stays_closed(self):
         story = guard.Story().ci().review()
         title = f"{guard.WAITS.partition(':')[0]}: only the card of #{ISSUE}, {PLAN_ONLY}"
@@ -333,7 +326,6 @@ class StartTests(LoopTests):
         said = self.run_it(folder, "next")
         self.assertRegex(said.text, rf"(?m)^- #{offers.SECOND}: .*/pull/601", "N5: he closed it")
 
-    @until_built
     def test_n6_the_story_tells_the_plans_approval_from_the_builds(self):
         world = World()
         world.builds("x")
@@ -424,7 +416,6 @@ class CheckTests(lists.CardTests):
         names = {"code": "src/a.py", "card": self.PLAN, "checks": self.CHECKS, "other": "src/b.py"}
         return self.repo.change({names[n]: x for n, x in files.items()}, self.plan)
 
-    @until_built
     def test_n3_his_approval_of_a_plan_lets_nothing_in(self):
         host = self.host(self.plan)
         host.reviews = []
@@ -434,7 +425,6 @@ class CheckTests(lists.CardTests):
         host.reviews = self.host(self.plan).reviews
         self.judge("N3, a plan that he approved", base.WAITING, host, "--earlier")
 
-    @until_built
     def test_n2_a_build_is_held_to_the_version_he_approved(self):
         names = lists.names_all(lists.RIGHT)
         check = self.judge("N2, it kept to it", base.PASSES, self.host(self.built(code="2\n")))
@@ -459,7 +449,6 @@ class CheckTests(lists.CardTests):
         check = self.judge("N2, main has an older card", base.WAITING, self.host(merge))
         self.assert_first("N2, an older one", f"{OTHER_CARD} #{lists.RIGHT}", check)
 
-    @until_built
     def test_n1_n3_only_a_persons_approval_of_a_plan_gives_the_card(self):
         commit = self.built(code="2\n")
         self.judge("N1, he approved it", base.PASSES, self.host(commit))

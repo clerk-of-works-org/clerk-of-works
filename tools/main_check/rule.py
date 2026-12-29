@@ -1,6 +1,6 @@
 """The rule: four answers, or none due. The order of the steps is the first card's, which
 `git show 51f30a4:work/364/card.md` prints. The second card, there now, adds a kind to step 5, and
-work/398/card.md what is said of cards."""
+work/398/card.md and work/527/card.md what is said of cards."""
 
 import json
 import re
@@ -136,7 +136,9 @@ class Rule:
         settings = self._settings
         if not settings.cards:
             return Compared()
-        each = [compare(settings, settings.cards, self._change, pull) for pull in pulls]
+        each = [
+            compare(settings, settings.cards, self._change, pull, self._github) for pull in pulls
+        ]
         each = sorted(dict.fromkeys(each), key=lambda one: not one.waits)
         self._cards = frozenset(one.card for one in each if one.card)
         if self._cards and not self._earlier:
@@ -159,7 +161,8 @@ class Rule:
             words.insert(0, changed)
         lines = tuple(line for one in each for line in one.lines)
         waits = bool(others) or any(one.waits for one in each)
-        return Compared("; ".join(dict.fromkeys(words)), lines, waits)
+        unbuilt = any(one.unbuilt for one in each)
+        return Compared("; ".join(dict.fromkeys(words)), lines, waits, unbuilt=unbuilt)
 
     def _covers(self, record: Record) -> bool:
         """Whether every card compared now was on show then. Closing one of two pull requests
@@ -184,6 +187,13 @@ class Rule:
         if not changes and not card.waits:
             words = f"{first}the jobs passed, and nothing here needs a person"
             return Answer(PASSES, words, (*shown, *card.lines))
+        if card.unbuilt:
+            how = (
+                "Approving this card is the yes to build it, and lets nothing in: once it is"
+                " approved, `Ready for review` starts its build in this pull request. What is"
+                " built needs its own approval."
+            )
+            return Answer(WAITING, card.words, (how, *card.lines, *listed))
         who = self._ticked_by() or self._approved_by(pulls)
         if who:
             kinds = ", ".join([*["the card"] * card.waits, *changes])
@@ -220,13 +230,13 @@ class Rule:
         if not self._earlier:
             return ""
         approved = ""
-        for number, author, _ in pulls:
+        for number, author, *_ in pulls:
             newest: dict[str, tuple[str, str, str]] = {}
             verdicts = self._github.verdicts(number)
             for who, *verdict in sorted(verdicts, key=lambda one: one[3]):
                 if who in self._settings.people:
                     newest[who] = tuple(verdict)
-            for who, (state, commit, at) in newest.items():
+            for who, (state, commit, at, _) in newest.items():
                 if state == "CHANGES_REQUESTED":
                     return ""
                 right = state == "APPROVED" and commit == self._change.commit and who != author

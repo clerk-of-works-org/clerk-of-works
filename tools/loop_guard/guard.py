@@ -33,6 +33,7 @@ PAUSE = 3  # seconds between tries
 TOOLS = Path(__file__).parents[1]
 ON, STUCK = "on", "stuck"  # show whose turn it is, and also tell the owner of a quiet loop
 TELLING, TOLD = "telling", "told"
+_CARD = re.compile(r"Refs #[1-9][0-9]* \(the card; nothing is built\)")
 _MARK = re.compile(rf"{rules.MARKER}\s+<!-- loop-turn (telling|told) ([0-9a-f]{{40}}) -->")
 
 
@@ -278,6 +279,7 @@ class Look:
         answers = self._answers()
         title = (answers[-1]["output"]["title"] or "") if answers else ""
         said = next((kind for kind in turn.KINDS if title.startswith(kind)), "")
+        plan = said == turn.WAITING and turn.PLAN_ONLY in title
         return turn.Facts(
             version=head,
             decider=decider().check,
@@ -285,12 +287,15 @@ class Look:
             reviewed=reviewed,
             holds_main=held == newest,
             checks_passed=self.pull.ci_green,
-            approved=self._approved(answers, said),
-            draft=self.data["draft"],
+            # Main-check never takes the approval of a card, so that one counts whenever it came.
+            approved=self._approved(answers, "" if plan else said),
+            # The engineer makes it a draft again, and then gives it the build's first line.
+            draft=self.data["draft"] and not (plan and not _CARD.match(self.pull.body)),
             question=self._question_waits(),
             decision=bool(decision.problems),
             news=self._news() if quiet else None,
             main_moved=self._main_moved(newest) if quiet and held != newest else None,
+            plan=plan,
         )
 
     def _without_closed_requests(self) -> tuple[rules.Entry, ...]:

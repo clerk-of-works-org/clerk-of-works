@@ -27,6 +27,7 @@ Your brief's id then starts `brief-<n>-challenger-start-`: code made it from a r
 - **If the issue has changed since,** check that the card says how.
 - **If the card's pull request is open already,** the loop has been there before: read its reviews, and go on in the next round.
 - **Before your first review, each hand-over and any `LOOP STOPPED`,** ask `still` with your record's number, as "When the brief is a start record" in [engineer.md](engineer.md) says, and do what it says there of each answer. The rest of that part is for builds.
+- **After `ready`, on a card with `Start: when approved`,** ask `still` before any round too. If an engineer's record is on the issue for this card, the plan is over: end, and post nothing. The builder's commits are not a new version of the card.
 
 ## The work
 
@@ -44,7 +45,7 @@ E. **Try to break it.**
    - In the scratchpad, have a fresh sub-agent build it from the card alone, with the marks off. It writes nothing on GitHub. What it had to guess, and what passes and is still wrong, are findings.
    - Then write careless versions that do less than the card says, one at a time, for at most 30 minutes in all: these are the planted faults of step 5. One that passes every test is a finding. It blocks if it makes a "must never" line or a claim on the card fail, and the card does not name that very gap. List those you had no time for: they do not bar `ready`.
    - Run again the facts that the card rests on.
-   - Check the start: `Start: when merged` and `Merge: <owner-name>` stand alone and exact above `## For the engineer`, there is one `loop-build` block with its five fields, and the pull request's first line is exactly `Refs #<n> (the card; nothing is built)`.
+   - Check the start: `Merge: <owner-name>` and either `Start: when merged` or `Start: when approved` (only where [planner.md](planner.md) allows it) stand alone and exact above `## For the engineer`, there is one `loop-build` block with its five fields, and the pull request's first line is exactly `Refs #<n> (the card; nothing is built)`.
    - Check the card against "The card" in [planner.md](planner.md), its limits and fields included. Can the owner judge his part on a phone in two minutes?
 
 ## Blocking means
