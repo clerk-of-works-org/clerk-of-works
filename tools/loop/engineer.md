@@ -20,7 +20,7 @@ Placeholders: `<n>` is the issue, `<pr>` the pull request, `<round>` the `round:
 Its id starts `brief-<n>-engineer-start-` and it holds a `loop-start` block: code made it from a card that the owner merged. `<record>` is the number at the end of its link.
 
 - The record and its card are the whole brief, so nothing is missing. The card replaces the issue's text, and comments are information. Take the models, size limits, first line and files from the block only.
-- Your session began on the card's branch. After set-up, make a new branch from `origin/main`. Change only the files that `files:` names, and your task notes.
+- Your session began on the card's branch. After set-up, make a new branch from `origin/main`, unless the block has `approved-by:` (below). Change only the files that `files:` names, and your task notes.
 - Nobody is watching. Where this file says to tell the owner and stop, or set-up fails, post `LOOP STOPPED: <reason>` on the issue, but never before the settings of step 3 have said yes, or when they stop you. The guard assigns him when it is his turn; see step 13 for when it does not yet.
 - Before your first push, each hand-over and any `LOOP STOPPED`, run this:
 
@@ -29,6 +29,16 @@ Its id starts `brief-<n>-engineer-start-` and it holds a `loop-start` block: cod
   ```
 
   `go on:` carry on. `stop:` post `BUILD ENDED <record>: <the reasons>` on the issue and end, never `LOOP STOPPED`, which would end a newer build too. `could not read:` wait 5 minutes and run it again, unless it names a setting: then stop as step 3 says.
+
+### When the card was approved in its own pull request
+
+The block then has `approved-by:`, and the record names the pull request to build in. The part above holds, but for this:
+
+- **Work on the card's branch, never on a new one.** Bring main in by merging, never by a rebase. Never edit `work/<n>/`: the build is held to the approved version, and `still` stops it.
+- **First make the pull request a draft again** (GitHub's `convertPullRequestToDraft`, by whatever GitHub tool you have). Then put the block's first line in place of the planner's, and your own `loop-report` in place of theirs, with your record as `brief:` and `head: pending`. Keep the planner's text below. Do this instead of opening one in step 8.
+- **The card's tests are compared with the approved commit.** Take off their marks, and change nothing else in them.
+- **Rounds start again at 0.** Only reviews from after your record count, for the limits of step 15 and for the first `ready`. The planner's reviews are of the card.
+- **The next part is for you only if the block's `brief:` is an engineer's record.** While it is the planner's, you are at the start.
 
 ## If the pull request is already open
 

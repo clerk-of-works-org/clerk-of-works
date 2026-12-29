@@ -19,6 +19,9 @@ class Cards:
     card: str  # where the card of an issue is
     own: list[str]  # path patterns: all that a pull request which plans may hold
     block: str  # the name of the fenced block with the card's list
+    # The line in a card that is approved, and then built, in one pull request. Empty: there is
+    # no such card, and all are read from main.
+    in_place: str = ""
 
 
 @dataclass(frozen=True)
@@ -46,7 +49,14 @@ def load(path: Path) -> Settings:
     if cards is not None:
         if not isinstance(cards, dict):
             raise Trouble("the setting `cards` is empty or of the wrong kind")
+        in_place = cards.pop("in_place", None)
         _check(Cards, cards, "the settings of `cards` lack")
+        if in_place is not None:
+            if not isinstance(in_place, str) or not in_place or in_place != in_place.strip():
+                raise Trouble("the setting `in_place` is empty or of the wrong kind")
+            if len(in_place.splitlines()) != 1:
+                raise Trouble("the setting `in_place` is not one line")
+            cards["in_place"] = in_place
         if ISSUE not in cards["card"]:
             raise Trouble(f"the setting `card` does not hold `{ISSUE}`")
         cards = Cards(**cards)

@@ -337,8 +337,9 @@ class SettingsTests(unittest.TestCase):
             ({"reviewer": "openai/gpt-7"}, ["not the settings' model"]),
         ):
             with self.subTest(named):
-                desk = SimpleNamespace(roles_in={"m": chosen}.get)
-                card = SimpleNamespace(block=plain | named, desk=desk, merge="m", pair=roles.BUILD)
+                card = SimpleNamespace(
+                    block=plain | named, chosen=lambda chosen=chosen: chosen, pair=roles.BUILD
+                )
                 found = start.Card.models.func(card)
                 self.assertEqual((chosen.pair("engineer"), reasons), found)
 
@@ -381,6 +382,8 @@ class SettingsTests(unittest.TestCase):
                     pull={"merged": merged, "number": 9},
                     block=block,
                     merge="abc",
+                    settled=merged,
+                    happened="was merged as abc",
                     only="not only a card",
                     reasons=lambda: ["the card is incomplete"],
                     reasons_to_wait=lambda: [],

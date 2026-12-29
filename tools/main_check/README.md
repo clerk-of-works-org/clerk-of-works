@@ -49,11 +49,16 @@ Only for a project with cards, and off until `config.toml` has a table `[cards]`
 | `OUTSIDE CARD #368 (2 files)` | The summary names them first | Yes |
 | `CARD CHANGED (#368 before, #341 now)` | The same commit was compared with another card before | Yes |
 | `no card to compare with (…)` | It names none or two, or that card has no list that can be used | Yes |
+| `only the card of #527, and nothing is built` | A card that is approved, and then built, in this pull request. Your approval is the yes to build it | Always waits: no approval or tick lets it in |
+| `CARD NOT AS APPROVED #527` | The build changed its card since you approved it. The summary names each file, and the build is held to the approved list | Yes |
+| `…, whose tests changed since` | Only the card's tests differ from those you approved, as when their marks came off | Yes |
 | `only the card of #398` | A planning pull request. `whose list grew`: the summary has each new entry. `whose list cannot be used`: a build from it will wait | No |
 
 **Is that number the one you expect?** The build names its card, in the first line of its description. The summary gives the card's heading. A pull request you opened is not compared, even if an agent pushes to it.
 
 The settings: `card` is where a card is, with `{issue}` for the number; `own` is all that a planning pull request may hold; `block` is the name of the fenced block whose `files:` line is the list. An entry is an exact path, or a folder that ends in `/`.
+
+**A card that is approved in its own pull request** has the exact line that the setting `in_place` gives, on any line. Its build is compared with the version you approved, whatever main has: your newest review of a commit that holds only the card's files, if it is an approval that you did not take back. A push that dismisses it changes nothing. If GitHub's push log shows another commit at that time, the answer is `could not judge:`, and only a new approval helps. Without `in_place` every card is read from main.
 
 **A card has one list line.** GitHub does not show a block's name, so any line that starts with `files:`, in any letter case and with any symbols, list number or ticked box around the word, looks like the list. A second one anywhere on the card, in a block or in the text, makes the list unusable. The summary of `cannot be used` then shows each: ``- a list of card #90, at line 12: `files: src/a.py` ``. GitHub's Code view has the line numbers.
 
@@ -81,6 +86,7 @@ For the owner, after this is merged:
    ```
 
 2. **Try it.** Ask an agent for two pull requests whose first line is `Refs #398 (a trial)`. One adds a line to `.clerk/state/398/progress.md`: `passes: card #398 names every file; …`. The other also changes a word in the main `README.md`: `waiting for a person: OUTSIDE CARD #398 (1 file)`. Then have it change that first line to `Refs #368`, and review it with a comment: `CARD CHANGED (#398 before, #368 now)`. *Undo:* close both unmerged and delete their branches. If you see anything else, do step 1's undo and tell the planner.
+3. **Cards that are approved in their own pull request:** in the same table add `in_place = "Start: when approved"`, in a pull request of yours. Then make two saved tasks, one for each role, with the build text of [launchers.md](../loop/launchers.md), which gives their event and filters. Try it on a small card. *Undo:* take that line out, and switch the tasks off.
 
 ## What to believe
 

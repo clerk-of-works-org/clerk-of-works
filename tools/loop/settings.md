@@ -49,6 +49,8 @@ For pytest, `all` and `some` can both be `python -m pytest -q`, and `count` `'(\
 | `loop_guard/config.toml` | `trusted_authors`, `agent_authors`, `former_repositories`, where a name left there still leads here, and `required_checks` |
 | `main_check/config.toml` | `app`, `people`, `defining`, `judge` and `tests`. A project without main-check deletes the file |
 
+**`in_place` in `main_check/config.toml`,** under `[cards]`, turns on cards that are approved, and then built, in one pull request. Its value is the exact line `Start: when approved`. Without it such a card starts nothing, because nothing would say that a build changed its card.
+
 **A copied `defining` in `carry.toml` misses the project's own files.** Name each file that decides what a check does, such as `package.json`. It must name `.clerk/config.toml` too, as `max_mutants` there can empty `mutation`.
 
 ## What the settings cannot do

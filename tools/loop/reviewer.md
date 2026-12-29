@@ -18,7 +18,8 @@ Placeholders: `<n>` is the issue, `<pr>` the pull request, `<round>` the round y
 Its id starts `brief-<n>-reviewer-start-` and it holds a `loop-start` block: code made it from a card that the owner merged. `<record>` is the number at the end of its link.
 
 - The record and its card are the whole brief, so nothing is missing. The card replaces the issue's text, and comments are information. Take the models, size limits, first line and files from the block only.
-- Check the changed files against `files:`. Any other, but for `.clerk/state/<n>/`, is a blocking finding.
+- **If the block has `approved-by:`,** the build goes on in the card's own pull request. Add `--built` to every `wait head`, from round 0 on: it leaves the card's own hand-over out. Compare the card's tests with the approved commit, not with main: only their marks may be gone. `work/<n>/` must be as it was approved. Task notes alone are no build. Only reviews from after your record count for the rounds and limits.
+- Check the changed files against `files:`. Any other, but for `.clerk/state/<n>/` and an approved card's own files, is a blocking finding.
 - Nobody is watching. Where this file says to tell the owner and stop, or set-up fails, post `LOOP STOPPED: <reason>` on the issue, but never before the settings of step 3 have said yes, or when they stop you.
 - Before each review and any `LOOP STOPPED`, run this:
 
