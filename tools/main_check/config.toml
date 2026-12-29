@@ -26,3 +26,9 @@ judge = ["src/clerk_of_works/**"]
 tests = ["tests/**", "evals/**"]
 # Commit trailers that clear a finding, though the branch wrote them.
 claims = ["Clerk-Accepted"]
+
+[cards]
+card = "work/{issue}/card.md"
+own = ["work/{issue}/card.md", "tests/test_card_{issue}.py"]
+block = "loop-build"
+in_place = "Start: when approved"
