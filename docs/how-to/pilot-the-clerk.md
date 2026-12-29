@@ -101,4 +101,4 @@ A few lines on these questions are enough:
 clerk uninstall
 ```
 
-This removes hooks and clerk files but keeps `AGENTS.md`, your config and task state, so you can delete those yourself if you want.
+This removes hooks and clerk files, and lists what is still there, such as the pipeline, which still runs Clerk. [Remove it](set-up-a-project.md#remove-it) says what to do with each, and how to remove the package.

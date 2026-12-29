@@ -55,7 +55,7 @@ The clerk runs on Windows. Agent hooks differ by tool:
 
 3. Run `clerk init` in your project. Everyone does this once in each clone, at every upgrade, because git does not share its hooks. Then read `git diff`, and `git status` for new files. The git hooks do not show there: `clerk init` lists them. One person commits those changes, once everyone has upgraded: an older Clerk's `clerk init` can write the older launcher, `.clerk/bin/hook`, back. The others undo their own copy of those changes before they pull, or git may refuse the pull. Their git hooks stay as they are.
 
-4. Run `clerk doctor` in the same clone, and do what each `fix` or `warn` line says. The `info` lines are optional.
+4. Run `clerk doctor` in the same clone, and do what each `fix` or `warn` line says. An `info` line needs no change here, but read it: one names what Clerk cannot see, which is whether your code host stops a merge when the check fails.
 
 ### Your pipeline
 

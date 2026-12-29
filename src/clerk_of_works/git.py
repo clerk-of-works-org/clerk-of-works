@@ -945,11 +945,17 @@ def _read(root: Path, args: list[str], trusted: str, keep: bool = False) -> list
     return changes
 
 
+# How the reason starts when the branch or commit to compare with is not in this clone.
+NO_BASE = "there is no `"
+
+
 def _collect_objects(root: Path, mode: str, base: str | None = None) -> list[FileChange]:
     try:
         trusted = base if mode == "base" else head(root)
         return _read(root, _comparison(root, mode, base), trusted or "", mode == "worktree")
     except (GitError, subprocess.TimeoutExpired) as exc:
+        if mode == "base" and run_with_code(root, "rev-parse", "--verify", "-q", str(base))[0] == 1:
+            return [_unread(GitError(f"{NO_BASE}{base}` here"))]
         return [_unread(exc)]
 
 
@@ -1187,6 +1193,21 @@ def _untracked(root: Path) -> list[FileChange]:
 def ls_files(root: Path, *args: str) -> list[str]:
     """File names exactly as stored, however unusual: -z output is never quoted."""
     return [name for name in run(root, "ls-files", "-z", *args, check=False).split("\0") if name]
+
+
+def lines_with(root: Path, text: str, *paths: str) -> tuple[list[tuple[str, str]], bool]:
+    """(path, line) for each line that holds ``text`` in a file that git tracks or would add, and
+    whether git could read them all."""
+    plain = ("grep.lineNumber", "grep.column", "color.grep", "submodule.recurse")
+    settings = [word for name in plain for word in ("-c", f"{name}=false")]
+    look = ("grep", "--untracked", "-z", "-a", "-F", "-e", text, "--", *paths)
+    code, out, said = _exec(root, *settings, *look)
+    found, path = [], ""
+    for row in out.splitlines():
+        before, mark, line = row.partition("\0")
+        path = before if mark else path  # a line with a lone carriage return comes in two
+        found.append((path, line if mark else row))
+    return found, code in (0, 1) and not said
 
 
 def read_as_new(root: Path, changes: list[FileChange]) -> None:
