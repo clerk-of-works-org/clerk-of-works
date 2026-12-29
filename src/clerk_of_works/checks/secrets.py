@@ -500,13 +500,48 @@ def added_markers(
     return sorted((m for m, _ in _without(new, old)), key=lambda m: (m.path, m.line))
 
 
+def _allowed(config: Config | None) -> list[str]:
+    return config.section("paths").get("secrets_allow", []) if config else []
+
+
+def read_moved_out(changes: list[FileChange], config: Config) -> None:
+    """Read each file that leaves a ``secrets_allow`` path as a new one, for ``check``: what
+    was let off there was never judged.
+
+    Git may pair a file moved in ordinary code with a copy of it in the allowed folder. So
+    each file with the same old content that the same commit takes away from outside the
+    folder excuses one: that content was outside before, and is nothing new.
+    """
+    allowed = _allowed(config)
+    outside: Counter[tuple[str, str]] = Counter()
+    left = []
+    for change in changes:
+        old = change.path if change.deleted else change.old_path
+        if not old or not change.entry:
+            continue
+        content = (change.commit, change.entry.old_id)
+        stays_out = not change.deleted and not matches_any(change.path, allowed)
+        if not matches_any(old, allowed):
+            outside[content] += not stays_out
+        elif stays_out:
+            left.append((change, content))
+    unexcused = []
+    for change, content in left:
+        if outside[content] > 0:
+            outside[content] -= 1
+        else:
+            unexcused.append(change)
+    git.read_as_new(config.root, unexcused)
+
+
 def check(changes: list[FileChange], config: Config | None) -> list[Finding]:
-    allowed = config.section("paths").get("secrets_allow", []) if config else []
+    allowed = _allowed(config)
     findings: list[Finding] = []
     for change in changes:
         if not change.deleted and not matches_any(change.path, allowed):
-            findings.extend(scan_text(change.path, change.added))
-            findings.extend(scan_raw(change.path, change.raw))
-            if change.truncated:
+            read = change.whole or change
+            findings.extend(scan_text(change.path, read.added))
+            findings.extend(scan_raw(change.path, read.raw))
+            if read.truncated:
                 findings.append(_partly_scanned(change.path))
     return findings

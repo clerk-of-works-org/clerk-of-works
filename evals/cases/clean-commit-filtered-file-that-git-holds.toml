@@ -1,0 +1,9 @@
+description = "A commit adds a file behind a git filter that stores in git what is published, so it was read"
+expect = []
+git_settings = ["filter.tidy.clean=git stripspace"]
+
+[before]
+".gitattributes" = "*.txt filter=tidy\n"
+
+[after]
+"notes.txt" = "A line with spaces at its end   \n"

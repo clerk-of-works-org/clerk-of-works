@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TypeVar
 
@@ -50,6 +50,16 @@ class FileChange:
     # Set when the file could not be inspected: "<reason>: <detail>" (see ``inventory``).
     # An empty path then means the whole change. No check reads such a file's lines.
     unchecked: str = ""
+    # Set when git holds only a stand-in for the content: LFS_POINTER or SUBMODULE. The
+    # stand-in's own lines are still checked, and the file is named as not checked.
+    stand_in: str = ""
+    # The commit that made the change, where several are read at once (``collect_session``).
+    commit: str = ""
+    # The new bytes of a file that moved and was edited: the store that holds them can be a
+    # throwaway one (see ``_all_staged``). None if it only moved, as the repository has it.
+    moved: bytes | None = field(default=None, compare=False, repr=False)
+    # The whole file as a new one is read, for the secret scan alone (``read_as_new``).
+    whole: FileChange | None = field(default=None, compare=False, repr=False)
     # What git's inventory says of the file: its modes and object ids, before and after.
     # For a file git does not track the ids are "". None in an audit, which has no change.
     entry: Entry | None = field(default=None, compare=False, repr=False)
@@ -57,6 +67,20 @@ class FileChange:
     @property
     def size(self) -> int:
         return len(self.added) + len(self.removed)
+
+
+# Why the content of a changed path was not read: git does not hold it.
+LFS_POINTER, SUBMODULE = "lfs-pointer", "submodule"
+# A Git LFS pointer, as `git lfs pointer --check` knows one: under this many bytes.
+_POINTER_LIMIT = 1024
+_POINTER = re.compile(
+    rb"\s*version (?:https://git-lfs\.github\.com/spec/v1|https://hawser\.github\.com/spec/v1"
+    rb"|http://git-media\.io/v/2)\r?\n(?:.*\n)*?oid "
+)
+
+
+def _is_pointer(data: bytes) -> bool:
+    return len(data) < _POINTER_LIMIT and _POINTER.match(data) is not None
 
 
 _TIMEOUT = 30
@@ -497,6 +521,11 @@ class Entry:
     def is_link(self) -> bool:
         return self.new_mode in (_LINK, _GITLINK)
 
+    @property
+    def is_submodule(self) -> bool:
+        """It is a submodule, or was one until this change took it out."""
+        return (self.old_mode if self.new_mode == _NOTHING else self.new_mode) == _GITLINK
+
 
 class GitTimeout(GitError):
     pass
@@ -822,6 +851,12 @@ def _inspect(group: _Group, entry: Entry, marked: set[str]) -> _Reading:
         b"" if link or not int(mode) else group.blob(ident)
         for link, (mode, ident) in zip(links, sides, strict=True)
     )
+    if links[1]:
+        change.stand_in = SUBMODULE
+    elif _is_pointer(new):  # nothing, for a file that is gone
+        change.stand_in = LFS_POINTER
+    if entry.old_path and not links[1]:
+        change.moved = new
     nul = b"\0" in new[:_SNIFF]
     data = b"\0" in old[:_SNIFF] if change.deleted else nul and not _reads_as_text(new)
     hidden = entry.path in marked and not change.deleted
@@ -986,9 +1021,12 @@ def collect_commit(root: Path, parent: str, sha: str, trusted: str) -> list[File
     """What the commit ``sha`` changes compared with ``parent``."""
     try:
         args = ["diff-tree", "-r", _ALL_SUBMODULES, _renames(root), parent, sha]
-        return _read(root, args, trusted)
+        changes = _read(root, args, trusted)
     except (GitError, subprocess.TimeoutExpired) as exc:
         return [_unread(exc)]
+    for change in changes:
+        change.commit = sha
+    return changes
 
 
 def _kept(root: Path, commits: list[str], start: str) -> list[tuple[str, str]]:
@@ -1133,6 +1171,10 @@ def _untracked(root: Path) -> list[FileChange]:
         # Git lists a repository inside this one as a folder, and adds it as a submodule.
         mode = _LINK if link else _GITLINK if change.path.endswith("/") else "100644"
         change.entry = Entry("A", change.path.rstrip("/"), _NOTHING, mode, "", "")
+        if mode == _GITLINK:
+            change.stand_in = SUBMODULE
+        elif link:
+            change.stand_in = ""
         # A link is not the file it names: git stores its target's name, which is text.
         if change.path in kept or link:
             change.unknown = ""
@@ -1144,12 +1186,47 @@ def ls_files(root: Path, *args: str) -> list[str]:
     return [name for name in run(root, "ls-files", "-z", *args, check=False).split("\0") if name]
 
 
+def read_as_new(root: Path, changes: list[FileChange]) -> None:
+    """Set ``whole`` for each of these moved files, from the objects git holds and never from
+    disk. One that git cannot read comes to be ``unchecked``."""
+    left = []
+    for change in changes:
+        if change.entry and change.entry.is_submodule:
+            change.stand_in = SUBMODULE  # it is never read, only named
+        else:
+            left.append(change)
+    ids = [c.entry.new_id for c in left if c.entry and c.moved is None]
+    found = _find(root, ids) if len(ids) > 1 else {}
+
+    def size(change: FileChange) -> int:
+        blob = found.get(change.entry.new_id) if change.entry else None
+        return blob[1] if blob else 0
+
+    for part in _groups(left, size):
+        blobs = _blobs(root, [found.get(c.entry.new_id) for c in part if c.entry])
+        for change in part:
+            ident = change.entry.new_id if change.entry else ""
+            data = blobs.get(ident) if change.moved is None else change.moved
+            try:
+                data = read_blob(root, ident) if data is None else data
+            except GitError as exc:
+                change.unchecked = f"unreadable-object: {exc}"
+                continue
+            change.whole = _as_new(change.path, data)
+            change.stand_in = change.whole.stand_in
+
+
 def _whole_file(root: Path, rel: str) -> FileChange:
-    change = FileChange(path=rel)
     try:
         data = (root / rel).read_bytes()
     except OSError:
-        return change
+        return FileChange(path=rel)
+    return _as_new(rel, data)
+
+
+def _as_new(path: str, data: bytes) -> FileChange:
+    """The lines of a file that is all new, from its whole content."""
+    change = FileChange(path, stand_in=LFS_POINTER if _is_pointer(data) else "")
     nul = b"\0" in data[:_SNIFF] and _reads_as_text(data)
     binary = b"\0" in data[:_SNIFF] and not nul
     try:
@@ -1189,7 +1266,8 @@ def collect(root: Path, mode: str, base: str | None = None) -> list[FileChange]:
     if mode == "all":
         # Not ls_files, which reads a git failure as no files: an audit of nothing passes.
         names = run(root, "ls-files", "-z").split("\0")
-        return [_whole_file(root, rel) for rel in names if rel]
+        # What git holds a stand-in for is named in a change, never in an audit.
+        return [replace(_whole_file(root, rel), stand_in="") for rel in names if rel]
     raise GitError(f"unknown mode: {mode}")
 
 

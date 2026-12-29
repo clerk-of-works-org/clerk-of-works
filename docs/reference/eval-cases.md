@@ -56,7 +56,7 @@ The list makes a removal visible; it does not prevent it. A branch can edit the 
 
 - **A table in `expect`** pins what is said, not just the rule:
   `{ rule = "secrets", severity = "block", message_contains = "token" }`.
-  `severity` is `block` or `warn`. Any other key, a rule pinned twice or an
+  `severity` is `block`, `warn` or `notice`. Any other key, a rule pinned twice or an
   empty `message_contains` is refused. Push cases cannot pin a message: the
   catch log keeps none.
 - **`cannot_check`** says what the case stops Clerk checking, such as a
@@ -113,3 +113,4 @@ Never put real-looking secrets or markers in a case, or this repository's own ch
 | `{TODO}`                                                   | The word TODO                   |
 | `{ALLOW_MARKER}`                                           | The secret-allow marker comment |
 | `{LINES:n}`                                                | `n` lines of filler code        |
+| `{SUBMODULE}1`, as a file's whole text                     | A submodule at commit `1111…`   |

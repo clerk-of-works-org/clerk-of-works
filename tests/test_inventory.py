@@ -241,3 +241,137 @@ class InventoryTests(unittest.TestCase):
         self.repo.git("update-index", "--add", "--cacheinfo", f"160000,{commit},sub")
         (change,) = git.collect(self.repo.root, "staged")
         self.assertEqual((change.path, change.added), ("sub", [(1, f"Subproject commit {commit}")]))
+
+
+POINTER = f"version https://git-lfs.github.com/spec/v1\noid sha256:{'a' * 64}\nsize 9\n"
+STOPS = ("secrets", "block")
+
+
+class NotHeldTests(unittest.TestCase):
+    """Files that leave a secrets_allow folder, and stand-ins for content (the card of #272)."""
+
+    def setUp(self) -> None:
+        self.repo = self.enterContext(TempRepo())
+        self.repo.stage(".clerk/config.toml", '[paths]\nsecrets_allow = ["fixtures/**"]\n')
+
+    def begin(self, **files: str) -> None:
+        for name, text in files.items():
+            self.repo.stage(f"{name.replace('__', '/')}.py", text)
+        self.repo.git("commit", "-q", "-m", "before")
+
+    def move(self, old: str, new: str) -> None:
+        (self.repo.root / new).parent.mkdir(parents=True, exist_ok=True)
+        self.repo.git("mv", old, new)
+
+    def judged(self, changes: list[git.FileChange]) -> list[tuple[str, str, str]]:
+        found, _ = checks.run_all(changes, load(self.repo.root))
+        return [(f.rule, f.severity, f.path) for f in found if f.rule in RULES]
+
+    def staged(self) -> list[tuple[str, str, str]]:
+        return self.judged(git.collect(self.repo.root, "staged"))
+
+    def session(self, start: tuple[str, str]) -> list[tuple[str, str, str]]:
+        return self.judged(git.collect_session(self.repo.root, 0, *start))
+
+    def test_only_what_git_lfs_takes_for_a_pointer_is_one(self) -> None:
+        head, oid, size = POINTER.splitlines(keepends=True)
+        fill = "x" * (1023 - len(POINTER) - 1) + "\n"
+        cases = {
+            "1023 bytes": (POINTER + fill, True),
+            "1024 bytes": (POINTER + "x" + fill, False),
+            "no oid": (head + size, False),
+            "oid in another word": (head + "void 1\n" + size, False),
+            "another version": (head.replace("v1", "v11") + oid + size, False),
+            "something before it": ("x\n" + POINTER, False),
+        }
+        for name, (text, named) in cases.items():
+            with self.subTest(name):
+                self.repo.stage("big.bin", text)
+                expected = [("not-checked", "notice", "big.bin")] if named else []
+                self.assertEqual(self.staged(), expected)
+
+    def test_each_of_many_files_that_leave_is_read(self) -> None:
+        texts = {f"fixtures__f{n}": f"{KEY_LINE}n = {n}\n" * 9 for n in range(4)}
+        self.begin(**texts)
+        for n in range(4):
+            self.move(f"fixtures/f{n}.py", f"src/f{n}.py")
+        blob = self.repo.git("rev-parse", ":src/f2.py").strip()
+        loose = self.repo.root / ".git" / "objects" / blob[:2] / blob[2:]
+        loose.chmod(stat.S_IWRITE)
+        loose.unlink()
+        found = self.staged()
+        blocked = [(*STOPS, f"src/f{n}.py") for n in (0, 1, 3) for _ in range(9)]
+        self.assertEqual(sorted(found), [("not-checked", "block", "src/f2.py"), *blocked])
+
+    def test_a_copy_that_goes_into_the_folder_excuses_one_too(self) -> None:
+        # Git pairs by name, so it takes fixtures/a.py for the file that is now src/a.py.
+        self.begin(lib__b=KEY_LINE * 3, fixtures__a=KEY_LINE * 3)
+        self.move("fixtures/a.py", "src/a.py")
+        self.move("lib/b.py", "fixtures/b.py")
+        self.assertEqual(self.staged(), [])
+
+    def test_a_copy_that_stays_outside_excuses_none(self) -> None:
+        self.begin(lib__b=KEY_LINE, fixtures__a=KEY_LINE)
+        self.move("fixtures/a.py", "src/a.py")
+        self.move("lib/b.py", "lib2/b.py")
+        self.assertEqual(self.staged(), [(*STOPS, "src/a.py")])
+
+    def test_a_file_deleted_in_another_commit_excuses_none(self) -> None:
+        self.begin(lib__b=KEY_LINE, fixtures__a=KEY_LINE)
+        start = git.head(self.repo.root), git.reflog_anchor(self.repo.root)
+        self.move("fixtures/a.py", "src/a.py")
+        self.repo.git("commit", "-q", "-m", "moved")
+        self.repo.git("rm", "-q", "lib/b.py")
+        self.repo.git("commit", "-q", "-m", "deleted")
+        self.assertEqual(self.session(start), [(*STOPS, "src/a.py")])
+
+    def test_a_pointer_changed_in_two_commits_is_named_once(self) -> None:
+        self.begin()
+        start = git.head(self.repo.root), git.reflog_anchor(self.repo.root)
+        for digit in "bc":
+            self.repo.stage("big.bin", POINTER.replace("a" * 64, digit * 64))
+            self.repo.git("commit", "-q", "-m", digit)
+        self.assertEqual(self.session(start), [("not-checked", "notice", "big.bin")])
+
+    def test_a_long_binary_file_that_leaves_says_it_was_read_in_part(self) -> None:
+        self.repo.write("fixtures/a.dat", "")
+        (self.repo.root / "fixtures/a.dat").write_bytes(b"\0\1\2\xff" * 9 + KEY_LINE.encode())
+        self.repo.git("add", "-f", "fixtures/a.dat")
+        self.begin()
+        self.move("fixtures/a.dat", "src/a.dat")
+        with mock.patch.object(git, "RAW_LIMIT", 36):
+            self.assertEqual(self.staged(), [("secrets", "warn", "src/a.dat")])
+
+    def test_other_checks_do_not_see_the_old_lines_of_a_file_that_leaves(self) -> None:
+        self.begin(fixtures__a="breakpoint()\nx = 1\n")
+        self.move("fixtures/a.py", "src/a.py")
+        found, _ = checks.run_all(git.collect(self.repo.root, "staged"), load(self.repo.root))
+        self.assertEqual(found, [])
+
+    def test_an_audit_names_none_and_counts_as_before(self) -> None:
+        commit = self.repo.git("rev-parse", "HEAD").strip()
+        self.repo.git("update-index", "--add", "--cacheinfo", f"160000,{commit},sub")
+        self.repo.stage("big.bin", POINTER)
+        files = len(self.repo.git("ls-files").splitlines())
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["-C", str(self.repo.root), "check", "--all", "--format", "json"])
+        doc = json.loads(said.getvalue())
+        self.assertEqual(doc["files_checked"], files)
+        self.assertNotIn("not-checked", [f["rule"] for f in doc["findings"]])
+
+    @unittest.skipIf(os.name == "nt", "symlinks need Developer Mode on Windows")
+    def test_a_new_link_to_a_pointer_is_not_one(self) -> None:
+        self.repo.stage("big.bin", POINTER)
+        self.begin()
+        (self.repo.root / "link").symlink_to("big.bin")
+        self.assertEqual(self.judged(git.collect(self.repo.root, "worktree")), [])
+
+    def test_a_submodule_that_goes_is_not_counted_and_a_file_in_its_place_is(self) -> None:
+        commit = self.repo.git("rev-parse", "HEAD").strip()
+        self.repo.git("update-index", "--add", "--cacheinfo", f"160000,{commit},sub")
+        self.repo.git("commit", "-q", "-m", "before")
+        self.repo.git("rm", "-q", "--cached", "sub")
+        self.assertEqual(cli._change_counts(git.collect(self.repo.root, "staged")), (0, 0))
+        self.repo.stage("sub", "x = 1\n")
+        self.assertEqual(cli._change_counts(git.collect(self.repo.root, "staged")), (1, 1))

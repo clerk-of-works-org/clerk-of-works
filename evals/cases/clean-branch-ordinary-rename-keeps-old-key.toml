@@ -1,0 +1,14 @@
+description = "A branch renames a file in ordinary code that has held a key for long"
+kind = "branch"
+expect = []
+deleted = ["lib/a.py"]
+
+[before]
+"lib/a.py" = """
+{LINES:20}key = "{FAKE_AWS_KEY}"
+"""
+
+[after]
+"lib/b.py" = """
+{LINES:20}key = "{FAKE_AWS_KEY}"
+"""
