@@ -61,12 +61,18 @@ OLD = {
     "docs/reference/checks.md": (
         "These always block, in every layer, and ignore config",
         "exceptions are visible in the change itself",
+        "so a pass always means the change was read",
     ),
     "docs/reference/configuration.md": (
         "Agents cannot edit it",
         "cannot relax the rules CI judges it by",
     ),
-    "docs/how-to/handle-a-wrong-finding.md": ("Agents cannot edit `.clerk/config.toml`",),
+    "docs/how-to/handle-a-wrong-finding.md": (
+        "Agents cannot edit `.clerk/config.toml`",
+        "so an agent cannot edit a template",
+    ),
+    "docs/how-to/work-in-a-team.md": ("CI still checks their pull requests",),
+    "docs/index.md": ("before each commit and in CI.",),
     "docs/how-to/work-solo.md": ("sends it back if anything blocks.",),
     "docs/tutorials/try-it-in-10-minutes.md": (
         "Agents cannot do this",
@@ -94,6 +100,7 @@ TRUE = {
         "A comment that allows a secret, or a file listed in the protected config, does let one"
         " through.",
         "nothing names it again",
+        "no severity setting, prompt or commit message switches them off",
     ),
     "docs/explanation/design-principles.md": (
         "**Nobody can accept a red line.**",
@@ -101,9 +108,28 @@ TRUE = {
     ),
     "docs/reference/checks.md": (
         "They block",
+        "no severity setting turns them down",
+        "at commit and in CI the change is named, not refused",
         "nobody can accept one",
         "a file listed in the protected config",
     ),
+    "docs/explanation/evidence.md": (
+        "nobody can accept a red line",
+        "Secrets and key files block",
+        "Agents' edit tools are refused clerk rules, hooks and CI",
+        "agents' edit tools refused config, hooks and scope",
+        "a pull request could relax the rules it is judged by",
+    ),
+    "docs/explanation/how-it-works.md": (
+        "or whose edit tool names the clerk's config or CI files",
+    ),
+    "docs/reference/configuration.md": ("An agent's edit tools are refused it",),
+    "docs/how-to/handle-a-wrong-finding.md": (
+        "An agent's edit tools are refused `.clerk/config.toml`",
+        "so an agent's edit tools are refused a template",
+    ),
+    "docs/how-to/work-in-a-team.md": ("once you add it",),
+    "docs/index.md": ("once you add it",),
     "docs/how-to/work-solo.md": ("up to three times by default",),
     "docs/tutorials/try-it-in-10-minutes.md": ("up to three times by default",),
 }
@@ -117,7 +143,8 @@ PRINCIPLE = (
 )
 KEEPER = "One person looks after Clerk of Works, in their own time. There is no promise of support."
 TYPED = (
-    "A typed line can clear most findings in CI, which stay listed as accepted, but no red line."
+    "A line typed in a commit message can clear most findings in CI, which stay listed as"
+    " accepted, but no red line."
 )
 # What Clerk does refuse, or does promise, and goes on saying.
 KEPT = {
@@ -129,6 +156,8 @@ KEPT = {
     ),
     "SECURITY.md": (
         "An acknowledgement, aiming for within 5 working days.",
+        "An assessment and a plan, kept private until a fix is available.",
+        "Credit in the changelog when the fix is released, if you would like it.",
         "Only the latest release and `main` receive security fixes.",
         "Red lines cannot be accepted with a commit trailer",
     ),
@@ -136,6 +165,16 @@ KEPT = {
         "A commit that adds a key it recognises is refused.",
         "It refuses a commit with a blocking finding, and can be got round.",
         "a blocking finding makes its check fail",
+        "Have CI check every pull request, and a person review it.",
+        "Use your agent tool's sandbox",
+        "can change its rules",
+        "Go by the account that approved the pull request.",
+        "Push often",
+        "Turn on the rules below.",
+        "treat it as leaked and change it",
+        "look for it in review",
+        "run your own tests",
+        "make it read-only, and let it open nothing else",
     ),
     "docs/explanation/exceptions.md": (
         "So a trailer must never be able to let a secret through.",
@@ -150,7 +189,10 @@ KEPT = {
     "docs/how-to/handle-a-wrong-finding.md": (
         "An agent that writes it through a file tool is refused",
     ),
-    "docs/reference/checks.md": ("which cannot be accepted with `clerk accept` or a trailer",),
+    "docs/reference/checks.md": (
+        "which cannot be accepted with `clerk accept` or a trailer",
+        "reports it as a block afterwards",
+    ),
     "docs/tutorials/try-it-in-10-minutes.md": ("it does not work for red lines such as secrets",),
 }
 # The sentences that the lists of #281 held when this card was written, as short hashes.
@@ -260,7 +302,7 @@ class TestCard(unittest.TestCase):
             ["To prove who made a commit, from the lines typed in it"],
             "the page: typed lines",
         )
-        self.assertIn("28 December 2026", text, "the page: when it was tried")
+        self.assertIn("on 27 and 28 December 2026", text, "the page: when it was tried")
 
     def test_what_the_new_sentences_rest_on(self):
         """Passes today. The pages may say these things only while they are so."""
