@@ -55,8 +55,8 @@ class FileChange:
     stand_in: str = ""
     # The commit that made the change, where several are read at once (``collect_session``).
     commit: str = ""
-    # The new bytes of a file that moved and was edited: the store that holds them can be a
-    # throwaway one (see ``_all_staged``). None if it only moved, as the repository has it.
+    # The new bytes of a file that moved and was edited, if the store that holds them is a
+    # throwaway one (see ``_all_staged``). Else None: they are read again by id if needed.
     moved: bytes | None = field(default=None, compare=False, repr=False)
     # The whole file as a new one is read, for the secret scan alone (``read_as_new``).
     whole: FileChange | None = field(default=None, compare=False, repr=False)
@@ -779,8 +779,11 @@ class _Group:
     """What git says about some changed files, asked for all of them at once. What it does
     not say that way is asked again for the one file, so a failure is that file's alone."""
 
-    def __init__(self, root: Path, entries: list[Entry], blobs: dict[str, bytes]) -> None:
+    def __init__(
+        self, root: Path, entries: list[Entry], blobs: dict[str, bytes], keep: bool = False
+    ) -> None:
         self.root = root
+        self.keep = keep  # the store is a throwaway one, so moved files' bytes are kept
         self._paths = [entry.path for entry in entries]
         self._blobs = blobs
         self._attributes: dict[str, str] | None = None
@@ -855,7 +858,7 @@ def _inspect(group: _Group, entry: Entry, marked: set[str]) -> _Reading:
         change.stand_in = SUBMODULE
     elif _is_pointer(new):  # nothing, for a file that is gone
         change.stand_in = LFS_POINTER
-    if entry.old_path and not links[1]:
+    if group.keep and entry.old_path and not links[1]:
         change.moved = new
     nul = b"\0" in new[:_SNIFF]
     data = b"\0" in old[:_SNIFF] if change.deleted else nul and not _reads_as_text(new)
@@ -923,7 +926,7 @@ def _unread(why: Exception) -> FileChange:
     return FileChange("", unchecked=f"git-failed: {first}")
 
 
-def _read(root: Path, args: list[str], trusted: str) -> list[FileChange]:
+def _read(root: Path, args: list[str], trusted: str, keep: bool = False) -> list[FileChange]:
     """The one reader of tracked files: each path that ``args`` lists is inspected from its
     objects, or comes back ``unchecked`` with the reason. It is never dropped and never
     read as empty. The attributes committed at ``trusted`` are the project's policy."""
@@ -938,14 +941,14 @@ def _read(root: Path, args: list[str], trusted: str) -> list[FileChange]:
     changes = []
     for part in _groups(entries, size):
         blobs = _blobs(root, [found.get(i) for entry in part for i in _object_ids(entry)])
-        changes += _read_group(_Group(root, part, blobs), part, marked)
+        changes += _read_group(_Group(root, part, blobs, keep), part, marked)
     return changes
 
 
 def _collect_objects(root: Path, mode: str, base: str | None = None) -> list[FileChange]:
     try:
         trusted = base if mode == "base" else head(root)
-        return _read(root, _comparison(root, mode, base), trusted or "")
+        return _read(root, _comparison(root, mode, base), trusted or "", mode == "worktree")
     except (GitError, subprocess.TimeoutExpired) as exc:
         return [_unread(exc)]
 

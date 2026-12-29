@@ -151,18 +151,18 @@ Nor does it see `--collect-only`, `--ignore-glob`, `-o` or `-c` in `addopts`, Go
 
 ## What the clerk does not read
 
-The clerk reads what git holds. For some files that is only a stand-in for the content, so a change to one is listed as `not-checked`, as a notice, at commit, in CI, with `--worktree` and when the agent stops:
+The clerk reads what git holds. For some files that is only a stand-in for the content, so a change to one is listed as `not-checked`, as a notice, at commit, in CI, with `--worktree` and when the agent stops with nothing left to fix:
 
 ```text
 model.bin [notice] not-checked: not checked (change-content, lfs-pointer): git holds a Git LFS pointer here, and the clerk read only that, not the file | fix: a person checks the content where it is kept
 ```
 
-- **Git LFS:** git holds a pointer. The clerk checks the file's name and the pointer's own lines, never the file behind it. The reason is `lfs-pointer`. Before `git add`, `--worktree` reads the file as it is on disk.
-- **A submodule:** git holds the id of a commit in another repository. The clerk reads nothing in that repository. The reason is `submodule`.
+- **Git LFS:** git holds a pointer. The clerk checks the file's name and the pointer's own lines, never the file behind it. The reason is `lfs-pointer`. A new file that git does not track yet is read by `--worktree` as it is on disk.
+- **A submodule:** git holds the id of a commit in another repository. The clerk reads nothing in that repository. With `--worktree`, a repository inside yours that git does not track yet is named too. The reason is `submodule`.
 - **It fails nothing, and no setting hides it,** also where warnings fail. There is one line for each file, and the summary's count of files and lines leaves these out. **A key in such a file can be merged if nobody reads the line.**
 - **Not listed:** one that was deleted, or renamed with the same content, unless it leaves a `secrets_allow` path.
 - **Stand-ins of other tools,** such as git-annex, are not recognised. They are read as the text they are, and nothing says that the real content is elsewhere.
-- **`clerk check --all` does not name any of this.** An audit counts LFS pointers and submodules as files, and says nothing about what is behind them.
+- **`clerk check --all` does not name any of this.** An audit reads what is on disk: the real file if Git LFS fetched it, the pointer if not, and nothing in a submodule. It counts each as a file, and does not say which it read.
 
 What to do: check the content where it is kept. Run the clerk in the submodule's own repository, and scan LFS files for secrets before you push them.
 

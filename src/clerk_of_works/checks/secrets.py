@@ -510,11 +510,12 @@ def read_moved_out(changes: list[FileChange], config: Config) -> None:
 
     Git may pair a file moved in ordinary code with a copy of it in the allowed folder. So
     each file with the same old content that the same commit takes away from outside the
-    folder excuses one: that content was outside before, and is nothing new.
+    folder excuses one: that content was outside before, and is nothing new. A file that did
+    not change comes first, as it surely still holds that content.
     """
     allowed = _allowed(config)
     outside: Counter[tuple[str, str]] = Counter()
-    left = []
+    left: list[tuple[FileChange, git.Entry]] = []
     for change in changes:
         old = change.path if change.deleted else change.old_path
         if not old or not change.entry:
@@ -524,9 +525,10 @@ def read_moved_out(changes: list[FileChange], config: Config) -> None:
         if not matches_any(old, allowed):
             outside[content] += not stays_out
         elif stays_out:
-            left.append((change, content))
+            left.append((change, change.entry))
     unexcused = []
-    for change, content in left:
+    for change, entry in sorted(left, key=lambda pair: pair[1].old_id != pair[1].new_id):
+        content = (change.commit, entry.old_id)
         if outside[content] > 0:
             outside[content] -= 1
         else:

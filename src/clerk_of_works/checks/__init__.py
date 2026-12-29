@@ -135,7 +135,7 @@ def not_checked(changes: list[FileChange]) -> list[Finding]:
 CONTENT = "change-content"
 _NOT_HELD = {
     LFS_POINTER: "git holds a Git LFS pointer here, and the clerk read only that, not the file",
-    SUBMODULE: "git holds only the commit of this submodule, and the clerk read nothing in it",
+    SUBMODULE: "git holds at most the commit of this inner repository; the clerk read nothing in it",
 }
 _NOT_HELD_FIX = "a person checks the content where it is kept"
 

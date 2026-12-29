@@ -310,6 +310,30 @@ class NotHeldTests(unittest.TestCase):
         self.move("lib/b.py", "fixtures/b.py")
         self.assertEqual(self.staged(), [])
 
+    def test_the_excuse_goes_first_to_a_file_that_did_not_change(self) -> None:
+        text = "".join(f"v{n} = {n}\n" for n in range(20))
+        for clean in "ab":
+            with self.subTest(clean), TempRepo() as self.repo:
+                self.repo.stage(".clerk/config.toml", '[paths]\nsecrets_allow = ["fixtures/**"]\n')
+                self.begin(
+                    **dict.fromkeys(("fixtures__a", "fixtures__b", "lib__z"), text + KEY_LINE)
+                )
+                for name in "ab":
+                    self.move(f"fixtures/{name}.py", f"src/{name}.py")
+                self.repo.stage(f"src/{clean}.py", text)
+                self.repo.git("rm", "-q", "lib/z.py")
+                self.assertEqual(self.staged(), [])
+
+    def test_only_the_throwaway_store_has_the_bytes_of_a_moved_file_kept(self) -> None:
+        self.begin(lib__a=KEY_LINE * 9)
+        self.move("lib/a.py", "src/a.py")
+        self.repo.stage("src/a.py", KEY_LINE * 10)
+        kept = {
+            mode: [c.moved for c in git.collect(self.repo.root, mode)]
+            for mode in ("staged", "worktree")
+        }
+        self.assertEqual(kept, {"staged": [None], "worktree": [KEY_LINE.encode() * 10]})
+
     def test_a_copy_that_stays_outside_excuses_none(self) -> None:
         self.begin(lib__b=KEY_LINE, fixtures__a=KEY_LINE)
         self.move("fixtures/a.py", "src/a.py")
