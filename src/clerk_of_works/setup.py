@@ -8,6 +8,7 @@ deletes outside the repository: `_checked` decides that over the whole plan.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -869,7 +870,7 @@ def _written_base(root: Path, remotes: list[str]) -> str:
     base = base.removeprefix("refs/heads/").removeprefix("refs/remotes/")
     before = [f"{r}/" for r in ("origin", *remotes) if base.startswith(f"{r}/")]
     base = base.removeprefix(max(before, key=len, default=""))
-    return "" if base == "HEAD" else base
+    return "" if base == "HEAD" or re.fullmatch(r"[0-9a-f]{40,64}", base) else base
 
 
 def _main_branch(root: Path) -> str:
@@ -924,6 +925,8 @@ def apply(root: Path, actions: list[Action]) -> None:
         # A git template or a setting for this folder may have brought hooks of its own.
         kept = [a for a in actions if a.kind != "run" and a.path not in planned]
         actions = kept + _git_hooks(root)
+        if not any(a.path == ".gitignore" for a in actions):
+            actions += _gitignore(root)  # only now can git say what of `.venv` is new
     for action in _checked(root, actions):
         if action.kind == "skip":
             continue
@@ -976,11 +979,24 @@ class _Remains:
             self.unread(where)
             return ""
 
+    def there(self, where: str) -> bool:
+        """Whether something is there. A place that cannot be looked at is, and is listed."""
+        try:
+            os.stat(self.root / where)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:  # a loop of links leads nowhere
+                return False
+            self.unread(where)
+        return True
+
     def names_launcher(self, where: str, text: str) -> None:
         """Lists ``where`` if a line of ``text`` that is no comment names the launcher."""
         if any(adapters.LAUNCHER_PATH in line for line in _commands(text)):
-            there = (self.root / adapters.LAUNCHER_PATH).exists()
-            so = "so that file stays" if there else "which is not there"
+            so = "so that file stays"
+            if not self.there(adapters.LAUNCHER_PATH):
+                so = "which is not there"
             again = "take that line out, then run `clerk uninstall` again"
             self.add(where, f"names {adapters.LAUNCHER_PATH}, {so}: {again}")
             self.keep_launcher = True
@@ -1020,7 +1036,7 @@ def _remove_settings(root: Path) -> list[str]:
         (root / rel).write_text(json.dumps(cleaned, indent=2) + "\n")
     except json.JSONDecodeError:
         return [f"left {rel}: not valid JSON"]
-    except (AttributeError, TypeError):
+    except (AttributeError, TypeError, RecursionError):
         return [f"left {rel}: its hooks are not in a form that Clerk knows"]
     except OSError as exc:
         return [f"left {rel}: {exc.strerror}"]
@@ -1039,19 +1055,23 @@ def _remove_files(root: Path) -> list[str]:
             elif path.is_symlink() or not path.is_dir():
                 path.unlink()
                 report.append(f"removed {rel}")
-            elif _remove_skill(path):
-                report.append(f"removed {rel}")
+            else:
+                report += [f"removed {rel}{what}" for what in _remove_skill(path)]
         except OSError as exc:
             report.append(f"left {rel}: {exc.strerror}")
     return report
 
 
-def _remove_skill(folder: Path) -> bool:
-    """Removes Clerk's skill, and its folder only if nothing of a person's is in it."""
-    (folder / "SKILL.md").unlink(missing_ok=True)
-    if empty := not any(folder.iterdir()):
-        folder.rmdir()
-    return empty
+def _remove_skill(folder: Path) -> list[str]:
+    """Removes Clerk's skill, and its folder only if nothing of a person's is in it. Returns what
+    went: "" for the whole folder."""
+    skill = folder / "SKILL.md"
+    went = ["/SKILL.md"] if os.path.lexists(skill) else []
+    skill.unlink(missing_ok=True)
+    if any(folder.iterdir()):
+        return went
+    folder.rmdir()
+    return [""]
 
 
 def _remove_launcher(root: Path, left: _Remains) -> list[str]:
@@ -1091,6 +1111,18 @@ def _list_pipelines(left: _Remains) -> None:
         left.add(GITLAB_OWN, "holds Clerk's jobs, which run only if your pipeline includes it")
 
 
+def _files_in(left: _Remains, folder: Path) -> list[Path]:
+    """The files in a folder of hooks, and in its folders: a hook may run each file of one."""
+    if not left.there(str(folder)) or not folder.is_dir():  # /dev/null switches hooks off
+        return []
+    found = []
+    for at, folders, names in os.walk(folder, onerror=lambda exc: left.unread(str(exc.filename))):
+        if left.root.is_relative_to(folder):  # the project itself, which git has searched
+            folders.clear()
+        found += [Path(at, name) for name in names if os.path.isfile(Path(at, name))]
+    return sorted(found)
+
+
 def _list_launcher_users(left: _Remains) -> None:
     """Every place that names the launcher, in a line that is no comment. It may be prose."""
     root = left.root
@@ -1104,17 +1136,10 @@ def _list_launcher_users(left: _Remains) -> None:
         if not complete:
             left.unread("a file that git knows")
     for folder in folders:
-        shown = os.path.relpath(folder, root)
-        shown = str(folder) if shown.startswith("..") else Path(shown).as_posix()
-        try:
-            names = (
-                sorted(p.name for p in folder.iterdir() if p.is_file()) if folder.exists() else []
-            )
-        except OSError:
-            left.unread(shown)
-            continue
-        for name in names:
-            left.names_launcher(f"{shown}/{name}", left.read(f"{shown}/{name}"))
+        for path in _files_in(left, folder):
+            shown = os.path.relpath(path, root)
+            shown = str(path) if shown.startswith("..") else Path(shown).as_posix()
+            left.names_launcher(shown, left.read(shown))
     for rel in (".claude/settings.json", ".claude/settings.local.json"):
         left.names_launcher(rel, left.read(rel))
 
@@ -1129,16 +1154,31 @@ def _list_kept(left: _Remains) -> None:
         left.add("CLAUDE.md", "imports AGENTS.md: delete that line, if you want neither")
     ignore, attributes = left.read(".gitignore"), left.read(".gitattributes")
     if GITIGNORE_MARKER in ignore or VENV_COMMENT in ignore:
-        left.add(".gitignore", "has Clerk's lines in it, which keep secrets out of git")
+        left.add(".gitignore", "has Clerk's lines in it, which keep secrets or `.venv` out of git")
     if team.UNION_MERGE in attributes:
         left.add(".gitattributes", f"has Clerk's line in it: {by_hand}")
     if left.read(".claude/settings.json").split() == ["{}"]:
         left.add(".claude/settings.json", "is empty now, so you can delete it")
+    _list_skills(left)
+    if left.there(".clerk"):
+        what = "holds your settings, decisions and task notes: delete it if unwanted"
+        if left.keep_launcher and left.there(adapters.LAUNCHER_PATH):
+            what = "holds the hook file that must stay for now, your settings and task notes"
+        left.add(".clerk", what)
+
+
+def _list_skills(left: _Remains) -> None:
     for rel in _skills():
-        if (left.root / rel).is_dir() and _inside(_tops(left.root), left.root / rel):
-            left.add(rel, "stays, as it holds files that Clerk did not write")
-    if (left.root / ".clerk").exists():
-        left.add(".clerk", "holds your settings, decisions and task notes: delete it if unwanted")
+        folder = left.root / rel
+        try:
+            if not left.there(rel) or not _inside(_tops(left.root), folder):
+                continue
+            mine = set(os.listdir(folder)) - {"SKILL.md"}
+        except OSError:
+            left.unread(rel)
+            continue
+        why = "as it holds files that Clerk did not write" if mine else "as it could not be removed"
+        left.add(rel, f"stays, {why}")
 
 
 def _left(where: str) -> str:
@@ -1507,6 +1547,8 @@ def something_to_commit(root: Path) -> bool:
         str(CONFIG_PATH), adapters.LAUNCHER_PATH, *GENERATED, *(f"{d}/SKILL.md" for d in _skills()),
         *(f".husky/{name}" for name in GIT_HOOKS), *_NAMING, ".gitlab-ci.yml", GITLAB_OWN,
     )  # fmt: skip
+    hooks = [os.path.relpath(_hook_path(root, name), root) for name in GIT_HOOKS]
+    places += tuple(hook for hook in hooks if not hook.startswith(".."))
     look = ("status", "--porcelain", "--untracked-files=all", "--", *places)
     code, out = git.run_with_code(root, *look)
     return code != 0 or bool(out)

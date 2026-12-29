@@ -2,6 +2,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -589,6 +590,78 @@ class LauncherAndUninstallTests(unittest.TestCase):
                 report = "\n".join(setup.uninstall(repo.root))
                 self.assertEqual((repo.root / adapters.LAUNCHER_PATH).exists(), stays, report)
                 self.assertEqual(f"  - {path}: names {adapters.LAUNCHER_PATH}" in report, stays)
+                self.assertEqual("  - .clerk: holds the hook file that must stay" in report, stays)
+
+    def test_a_folder_that_cannot_be_looked_into_does_not_end_uninstall(self):
+        real = os.stat
+        for folder in (".claude", ".agents/skills", ".github", ".clerk"):
+            with self.subTest(folder), TempRepo() as repo:
+                _init(repo)
+                repo.write("t.sh", f"sh {adapters.LAUNCHER_PATH}\n")
+                closed = f"{repo.root / folder}/"
+
+                def refuse(path, *args, closed=closed, **more):
+                    if str(path).startswith(closed):
+                        raise PermissionError(13, "Permission denied")
+                    return real(path, *args, **more)
+
+                with patch.object(os, "stat", refuse):
+                    report = "\n".join(setup.uninstall(repo.root))
+                self.assertRegex(report, rf"  - {re.escape(folder)}/.*: could not be read")
+                self.assertTrue((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    def test_uninstall_looks_in_folders_of_the_hooks_folder(self):
+        with TempRepo() as repo:
+            _init(repo)
+            hook = repo.root / ".git/hooks/pre-commit.d/10"
+            hook.parent.mkdir()
+            hook.write_text(f"sh {adapters.LAUNCHER_PATH} pre-commit || exit 1\n")
+            report = "\n".join(setup.uninstall(repo.root))
+            self.assertIn("  - .git/hooks/pre-commit.d/10: names ", report)
+            self.assertTrue((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    @unittest.skipIf(os.name == "nt", "there is no /dev/null")
+    def test_hooks_switched_off_do_not_keep_the_launcher(self):
+        with TempRepo() as repo:
+            _init(repo)
+            repo.git("config", "core.hooksPath", "/dev/null")
+            report = "\n".join(setup.uninstall(repo.root))
+            self.assertNotIn("/dev/null: could not", report)
+            self.assertFalse((repo.root / adapters.LAUNCHER_PATH).exists())
+
+    def test_uninstall_says_what_it_removed_from_a_skill_folder_that_stays(self):
+        with TempRepo() as repo:
+            _init(repo)
+            folder = str(Path(adapters.SKILL_PATH).parent.as_posix())
+            repo.write(f"{folder}/mine.md", "mine\n")
+            report = setup.uninstall(repo.root)
+            self.assertIn(f"removed {adapters.SKILL_PATH}", report)
+            self.assertIn(
+                f"  - {folder}: stays, as it holds files that Clerk did not write", report
+            )
+
+    def test_settings_nested_too_deep_do_not_end_uninstall(self):
+        with TempRepo() as repo:
+            repo.write(".claude/settings.json", "[" * 200_000)
+            self.assertIn("left .claude/settings.json: ", "\n".join(setup.uninstall(repo.root)))
+
+    def test_init_git_keeps_a_virtual_environment_out_too(self):
+        with TempRepo() as repo:
+            shutil.rmtree(repo.root / ".git")
+            repo.write(".gitignore", "# clerk-of-works\n.env\n")
+            repo.write(".venv/x.py", "x = 1\n")
+            setup.apply(repo.root, setup.plan(repo.root, ["claude"], None, True))
+            self.assertEqual(repo.git("status", "--porcelain", "--", ".venv"), "")
+
+    def test_new_hooks_in_a_folder_of_the_project_are_to_be_committed(self):
+        with TempRepo() as repo:
+            _init(repo)
+            repo.git("add", "-A")
+            repo.git("commit", "-q", "--no-gpg-sign", "-m", "set up")
+            self.assertFalse(setup.something_to_commit(repo.root))
+            repo.git("config", "core.hooksPath", ".githooks")
+            _init(repo)
+            self.assertTrue(setup.something_to_commit(repo.root))
 
     def test_the_main_branch_of_the_project(self):
         origin = ("remote", "add", "origin", "https://example.org/x.git")
@@ -597,6 +670,7 @@ class LauncherAndUninstallTests(unittest.TestCase):
             ("origin/release/1.0", [origin], "release/1.0"),
             ("refs/heads/trunk", [], "trunk"),
             ("HEAD", [], "main"),
+            ("a" * 40, [], "main"),
             ("", [("branch", "-m", "trunk")], ""),
             ("", [("branch", "-m", "trunk"), ("config", "init.defaultBranch", "trunk")], "trunk"),
             ("", [origin], ""),
