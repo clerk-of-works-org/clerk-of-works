@@ -25,7 +25,7 @@ This holds at commit, in CI and with `--worktree`.
 **`forbidden_allow` needs no decision:** a forbidden file that leaves such a folder is blocked today (ran).
 ## What this cannot do
 - **Look inside** LFS files or submodules, or know other tools' stand-ins, such as git-annex's.
-- **Tell a harmless sample from a key.** One that leaves its folder is blocked until a person marks or lists it. One marked `clerk:allow-secret` leaves in silence. To rename the folder, first merge both names.
+- **Tell a harmless sample from a key.** One that leaves its folder is blocked until a person marks or lists it. A marked one leaves in silence. To rename the folder, first merge both names.
 - **Mend the agent's stop.** It judges each commit alone, and misses a key in a file that is edited again after its commit, as today.
 
 ## For the engineer
