@@ -143,12 +143,11 @@ def _planning(cards: Cards, change: Change, files: list[File]) -> Compared | Non
     entries = listed(text or "", cards.block)
     if not entries:
         lists = _each_list(f"#{issue}", text or "")
-        words += ", whose list cannot be used" if not unbuilt else "; its list cannot be used"
-        return Compared(words, lists, unbuilt, unbuilt=unbuilt)
+        return Compared(f"{words}, whose list cannot be used", lists, unbuilt, unbuilt=unbuilt)
     old = entries if before is None else listed(before, cards.block) or []
     new = [entry for entry in dict.fromkeys(entries) if entry not in old]
     if new:
-        words += "; its list grew" if unbuilt else ", whose list grew"
+        words += ", whose list grew"
     lines = tuple(f"- new on the list: {quoted(entry)}" for entry in new)
     return Compared(words, lines, unbuilt, unbuilt=unbuilt)
 

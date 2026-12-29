@@ -1,4 +1,4 @@
-"""Tell the owner when a merged card or request, or a card approved in its pull request, needs them.
+"""Tell the owner, on the issue, when a merged card or request needs them.
 
 loop-watch.yml runs it every half hour, as the workflow's own account, so it does not depend on
 the sessions it watches. Each thing is told once. The cards say what: work/368/card.md,
@@ -239,11 +239,12 @@ def _why(card: Card, missing: str, found: tuple[list[str], roles.Pair] | None = 
     """Why a card did not start, in this file's words and no one else's."""
     reasons, models = found or _reasons(card)
     why = "; ".join(reasons) or "no rule stands in the way, so no session came"
+    done = "holds a card that was approved as" if isinstance(card, InPlace) else "was merged as"
     names = " and ".join(f"{role} {name}" for role, name in models.items())
     names = f" The models are {names}. Is each one's saved task set to the same?" if names else ""
     if "build is open" in why:
         names += " Close that build's pull request first."
     return (
-        f"PR #{card.pull['number']} {card.happened}, and has no {missing} record. "
+        f"PR #{card.pull['number']} {done} {card.merge}, and has no {missing} record. "
         f"Why: {why}.{names} `tools/loop/launchers.md` says how to start one by hand."
     )

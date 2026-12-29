@@ -183,11 +183,9 @@ def check_head(
 
 
 def _only_the_card(reader: Reader, pull: int, issue: int) -> bool:
-    files = reader.get_all(f"pulls/{pull}/files")
-    names = {file[key] for file in files for key in ("filename", "previous_filename")
-             if file.get(key)}  # fmt: skip
-    own = (f"work/{issue}/", f"tests/test_card_{issue}.py")
-    return all(name.startswith(own[0]) or name == own[1] for name in names)
+    from tools.loop.in_place import holds_more  # it needs this file
+
+    return not holds_more(reader.get_all(f"pulls/{pull}/files"), issue)
 
 
 def _report_readable(block: rules.Fields) -> bool:

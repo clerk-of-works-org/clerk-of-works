@@ -1,9 +1,9 @@
 """Whether a merged or approved card starts its build, and whether a running one may go on.
 
 A merged request starts a plan in the same way: start_plan.py says what differs there, and
-in_place.py for a card that is approved and built in one pull request. It reads and writes GitHub
-through `gh`, and writes only with `--post`. The cards say what each answer means and what must
-never happen: work/368/card.md, work/418/card.md and work/527/card.md. Run it with:
+in_place.py for a card that is built where it was approved (work/527/card.md). It reads
+and writes GitHub through `gh`, and writes only with `--post`. The cards say what each answer
+means and what must never happen: work/368/card.md and work/418/card.md. Run it with:
 python3 -m tools.loop.start card 392 --role engineer --model <maker>/<model>
 """
 
@@ -29,7 +29,7 @@ EXITS |= {"next:": 0, "refresh:": 0, "keep:": 0, "nothing next:": 3, "close:": 4
 EXITS |= {"could not read:": wait.COULD_NOT_READ}
 BY_SETTINGS = "settings"  # what a card says in place of a model
 FIELDS = ("engineer", "reviewer", "size", "first-line", "files")
-ALREADY, UNAPPROVED = "already started", "not approved"
+ALREADY = "already started"
 WHEN_MERGED = "Start: when merged"
 # A line that says how the build starts, in a list, a quote or bold too, and what it says.
 START_LINE = re.compile(
@@ -145,11 +145,6 @@ class Card:
         """When the owner said yes to it, as their merge does here."""
         return story.moment(self.pull["merged_at"])
 
-    @property
-    def happened(self) -> str:
-        """What the owner did with it, for a note to them."""
-        return f"was merged as {self.merge}"
-
     def chosen(self) -> roles.Settings | None:
         """The settings that this version is built by, or None from before there were any."""
         return self.desk.roles_in(self.merge)
@@ -185,7 +180,7 @@ class Card:
         found = {
             "the issue is not open": self.story.issue["state"] != "open",
             "not merged by the owner": not his,
-            UNAPPROVED: not self.approved(),
+            "not approved": not self.approved(),
         }
         if merged:
             found |= {

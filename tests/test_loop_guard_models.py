@@ -389,7 +389,6 @@ class SettingsTests(unittest.TestCase):
                     block=block,
                     merge="abc",
                     settled=merged,
-                    happened="was merged as abc",
                     only="not only a card",
                     reasons=lambda: ["the card is incomplete"],
                     reasons_to_wait=lambda: [],

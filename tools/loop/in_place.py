@@ -7,19 +7,21 @@ an agent can write. The card says what must never happen: work/527/card.md.
 
 import re
 import tomllib
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cached_property
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 
 from tools.loop import project, story, wait
-from tools.loop.ask import Desk, when
-from tools.loop.start import START_LINE, UNAPPROVED, Card, record_in, start_and_merge
+from tools.loop.ask import Desk
+from tools.loop.start import START_LINE, Card, record_in, start_and_merge
+from tools.loop.start_plan import builds_of
 from tools.loop_guard import roles, rules
+from tools.loop_guard.history import History
 
 HERE = "Start: when approved"
 NOT_OPEN, LEAVES_OPEN = "its pull request is not open", "its build leaves the issue open"
 NOT_COMPARED, CHECKER = "main-check does not compare it", "tools/main_check/config.toml"
+UNAPPROVED = "not approved"
 MOST_FILES = 300  # that GitHub names when it compares two commits
 CLOSING = "Closes|Fixes|Resolves"
 FIRST = re.compile(rf"(?:Refs|{CLOSING}) #([1-9][0-9]{{0,8}})(?![0-9])")
@@ -52,12 +54,7 @@ def is_new_kind(block: rules.Fields) -> bool:
 
 def card_at(records: story.Records, pull: dict, issue: int) -> str:
     """The issue's card in the newest commit of a pull request, or nothing."""
-    path, head = f"work/{issue}/card.md", pull["head"]["sha"]
-    what = f"the card in PR #{pull['number']}"
-    file = records.one(what, f"contents/{path}?ref={head}", may_be_absent=True)
-    if file is None:
-        return ""
-    return story.text_in(records, what, file)
+    return story.text_at(records, f"work/{issue}/card.md", pull["head"]["sha"])
 
 
 def is_in_place(records: story.Records, pull: dict) -> bool:
@@ -88,14 +85,11 @@ def holds_more(files: list[dict], issue: int) -> bool:
 # --- which version was approved ------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Approved:
-    """The version that counts: its first commit, and the first and newest yes to its files."""
+class Approved(NamedTuple):
+    """The first and the newest yes to the files of the version that counts."""
 
-    commit: str
-    first: datetime
-    newest: datetime
-    review: dict  # the first yes
+    first: story.Verdict
+    newest: story.Verdict
 
 
 class Verdicts:
@@ -103,6 +97,8 @@ class Verdicts:
 
     def __init__(self, of: story.Story, pull: dict):
         self.story, self.records, self.pull = of, of.records, pull
+        self.history = History(lambda path: self.records.one(path, path))
+        of.find_issue()  # the push log is read only for a branch of the same repository
         self.all = of.gates.verdicts(pull, of.gates.policy().owner)
         if not all(one.kind and one.review["commit_id"] for one in self.all):
             raise self.records.fail(f"a review of PR #{pull['number']}", "no record says what of")
@@ -122,7 +118,7 @@ class Verdicts:
         # Until a build began, the last word must be a yes, whatever commit it is about.
         if not all(map(self._is_yes, later)) and not self.began(_commit(first)):
             return None
-        return Approved(_commit(first), first.at, newest.at, first.review)
+        return Approved(first, newest)
 
     def began(self, commit: str) -> bool:
         """Whether either role has started on this version."""
@@ -134,16 +130,8 @@ class Verdicts:
 
     def files(self, commit: str) -> dict[str, tuple[str, str]]:
         """The card's files at a commit, each with its mode and its content's id."""
-        what = f"the files of {commit[:7]}"
-        found = self.records.one(what, f"git/trees/{commit}?recursive=1")
-        if found["truncated"] is not False:
-            raise self.records.fail(what, "GitHub gave only part of the list")
-        entries = [one for one in found["tree"] if one["type"] != "tree"]
-        return {
-            one["path"]: (one["mode"], one["sha"])
-            for one in entries
-            if is_the_cards(one["path"], self.story.number)
-        }
+        found = self.history._files(commit)  # the same use as in start.py
+        return {path: found[path] for path in found if is_the_cards(path, self.story.number)}
 
     def _is_yes(self, one: story.Verdict) -> bool:
         """Whether it is an approval that stands. One that a push dismissed does, as the build's
@@ -169,7 +157,11 @@ class Verdicts:
     def _held(self, one: story.Verdict) -> bool:
         """Whether the branch held that commit when it was reviewed. The platform can move the
         commit that a review names, so its push log is asked too."""
-        return self.story.gates.held(self.pull, one.at) == _commit(one)
+        then = self.pull | {"head": self.pull["head"] | {"sha": _commit(one)}}
+        state = self.story.gates.seen(then, one)[0]
+        if state not in (story.YES, story.MISSING):
+            raise self.records.fail("the push log", "it does not show what was approved")
+        return state == story.YES
 
 
 def _commit(one: story.Verdict) -> str:
@@ -196,9 +188,9 @@ class InPlace(Card):
         if self.issue:
             verdicts = Verdicts(self.story, self.pull)
             self.approval = verdicts.version()
-            self.begun = bool(self.approval) and verdicts.began(self.approval.commit)
+            self.begun = bool(self.approval) and verdicts.began(self._version())
         # With no yes yet, the newest version is looked at, so that every other reason is found.
-        self.head = self.merge = self.approval.commit if self.approval else self.newest_commit
+        self.head = self.merge = self._version() if self.approval else self.newest_commit
 
     @property
     def settled(self) -> bool:
@@ -206,11 +198,10 @@ class InPlace(Card):
 
     @property
     def decided(self) -> datetime:
-        return self.approval.newest if self.approval else datetime.now(UTC)
+        return self.approval.newest.at if self.approval else datetime.now(UTC)
 
-    @property
-    def happened(self) -> str:
-        return f"holds a card that was approved as {self.merge}"
+    def _version(self) -> str:
+        return _commit(self.approval.first)
 
     @cached_property
     def text(self) -> str:
@@ -220,7 +211,7 @@ class InPlace(Card):
         """Main's when the owner first approved this version. The branch's copy may be older."""
         if not self.desk._had_roles("main"):
             return None
-        first = self.approval.first if self.approval else datetime.now(UTC)
+        first = self.approval.first.at if self.approval else datetime.now(UTC)
         return self.desk.roles_as_of(first.strftime("%Y-%m-%dT%H:%M:%SZ"))
 
     def reasons(self, running: bool = False) -> list[str]:
@@ -249,14 +240,7 @@ class InPlace(Card):
 
     def _is_compared(self) -> bool:
         """Whether main's own settings hold a build to the card that was approved like this."""
-        what, path = f"{CHECKER} on main", f"contents/{CHECKER}?ref=main"
-        file = self.records.one(what, path, may_be_absent=True)
-        if file is None:
-            return False
-        try:
-            cards = tomllib.loads(story.text_in(self.records, what, file)).get("cards")
-        except ValueError:
-            raise self.records.fail(what, "it is not a TOML file") from None
+        cards = tomllib.loads(story.text_at(self.records, CHECKER, "main")).get("cards")
         return isinstance(cards, dict) and cards.get("in_place") == HERE
 
     def changed(self, running: bool) -> bool:
@@ -290,22 +274,12 @@ def is_built(card: Card) -> bool:
 
 def builds_in_place(desk: Desk, issue: int, pulls: list[dict]) -> list[dict]:
     """The loop's pull requests that an engineer's record of this kind started on the issue."""
-    links = set()
-    for one in sorted(filter(desk.by_loop, desk.comments(issue)), key=when):
+    found = []
+    for one in filter(desk.by_loop, desk.comments(issue)):
         block = record_in(one)
         if block.get("role") == roles.BUILD[0] and is_new_kind(block):
-            links.add(one["html_url"])
-    found = []
-    for pull in filter(desk.by_loop, pulls if links else []):
-        reports = rules.blocks_in(pull["body"] or "", "loop-report")
-        if pull["base"]["ref"] == "main" and any(one.get("brief") in links for one in reports):
-            found.append(pull)
+            found += builds_of(desk, one, pulls)
     return found
-
-
-def approved_plan(of: story.Story, pull: dict) -> Approved | None:
-    """For the story: the version of the plan that was approved in this pull request."""
-    return Verdicts(of, pull).version()
 
 
 def is_both(of: story.Story, pull: dict) -> bool:

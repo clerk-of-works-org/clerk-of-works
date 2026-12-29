@@ -130,11 +130,13 @@ class Records:
             return otherwise
 
 
-def text_in(records: Records, what: str, file: dict) -> str:
-    """The text of a file that GitHub gave."""
-    if file["encoding"] != "base64":
+def text_at(records: Records, path: str, ref: str) -> str:
+    """The text of a file at a commit, or nothing when it is not there."""
+    what = f"{path} at {ref[:7]}"
+    file = records.one(what, f"contents/{path}?ref={ref}", may_be_absent=True)
+    if file and file["encoding"] != "base64":
         raise records.fail(what, "GitHub gave no text")
-    return base64.b64decode(file["content"]).decode()
+    return base64.b64decode(file["content"]).decode() if file else ""
 
 
 class Story:
@@ -685,8 +687,13 @@ class Gates:
             repo = pull["head"]["repo"]  # none: it was another repository, since deleted
             if not repo or not self.story.web.lower().endswith(f"/{repo['full_name'].lower()}"):
                 return NOT_SHOWN, ""
-        what, log, left = self._pushes(pull)
-        if held := self._newest_before(left, approval.at):
+        ref = quote(f"refs/heads/{pull['head']['ref']}", safe="")
+        what = f"the push log of PR #{pull['number']}"
+        log = self.records.page(what, f"activity?ref={ref}&per_page={LOG}")
+        left = [(moment(one["timestamp"]), one["after"]) for one in log if one["after"].strip("0")]
+        before = [entry for entry in left if entry[0] < approval.at]
+        if before:
+            held = max(before, key=lambda entry: entry[0])[1]  # of equals, the first is newest
             return (YES if named and held == final else MISSING), held
         if any(after == final for _, after in left):
             return MISSING, ""
@@ -696,48 +703,24 @@ class Gates:
             self.records.fail(what, "it does not go back to the approval")
         return NOT_READ, ""
 
-    def _pushes(self, pull: dict) -> tuple[str, list[dict], list[tuple[datetime, str]]]:
-        """The push log's name, its entries, and when the branch got each commit."""
-        ref = quote(f"refs/heads/{pull['head']['ref']}", safe="")
-        what = f"the push log of PR #{pull['number']}"
-        log = self.records.page(what, f"activity?ref={ref}&per_page={LOG}")
-        left = [(moment(one["timestamp"]), one["after"]) for one in log if one["after"].strip("0")]
-        return what, log, left
-
-    @staticmethod
-    def _newest_before(left: list[tuple[datetime, str]], at: datetime) -> str:
-        before = [entry for entry in left if entry[0] < at]
-        # Of equals, the first is newest.
-        return max(before, key=lambda entry: entry[0])[1] if before else ""
-
-    def held(self, pull: dict, at: datetime) -> str:
-        """What the push log says the branch held at that time. If it does not say, that raises."""
-        repo = pull["head"]["repo"]
-        if not repo or repo["full_name"] != pull["base"]["repo"]["full_name"]:
-            what = f"the push log of PR #{pull['number']}"
-            raise self.records.fail(what, "its branch is in another repository")
-        what, _, left = self._pushes(pull)
-        if held := self._newest_before(left, at):
-            return held
-        raise self.records.fail(what, "it does not go back to the approval")
-
     def approved_plan(self, pull: dict) -> Gate:
         """The gate of the plan in a pull request that holds its build too."""
         from tools.loop import in_place  # it needs this file
 
-        found, number = in_place.approved_plan(self.story, pull), pull["number"]
+        found, number = in_place.Verdicts(self.story, pull).version(), pull["number"]
         policy, author = self.policy(), account(pull["user"])
         said = f", PR #{number}{self._merge(pull)}; no version of its card stands approved"
         gate = Gate(MISSING, said, policy.of(PLAN), author, pull=pull)
         if not found:
             return gate
-        verdicts = [one for one in self.verdicts(pull, policy.owner) if one.at <= found.newest]
-        by = account(found.review["user"])
-        said = f", {by} approved the card in PR #{number} at {shown(found.first)}, "
-        said += f"commit {found.commit[:7]}, which is not approval of its build"
+        first, newest = found
+        verdicts = [one for one in self.verdicts(pull, policy.owner) if one.at <= newest.at]
+        by, commit = account(first.review["user"]), first.review["commit_id"]
+        said = f", {by} approved the card in PR #{number} at {shown(first.at)}, "
+        said += f"commit {commit[:7]}, which is not approval of its build"
         return replace(gate, state=YES, said=said, approver=by, changed=self.changed(verdicts),
-                       evidence=plain(found.review["html_url"], 300), at=found.first,
-                       version=found.commit, until=found.newest)  # fmt: skip
+                       evidence=plain(first.review["html_url"], 300), at=first.at,
+                       version=commit, until=newest.at)  # fmt: skip
 
     def change(self, name: str, pull: dict) -> Gate:
         """One gate for one pull request: the owner's newest verdict decides."""

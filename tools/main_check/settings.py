@@ -52,10 +52,8 @@ def load(path: Path) -> Settings:
         in_place = cards.pop("in_place", None)
         _check(Cards, cards, "the settings of `cards` lack")
         if in_place is not None:
-            if not isinstance(in_place, str) or not in_place or in_place != in_place.strip():
-                raise Trouble("the setting `in_place` is empty or of the wrong kind")
-            if len(in_place.splitlines()) != 1:
-                raise Trouble("the setting `in_place` is not one line")
+            if not isinstance(in_place, str) or in_place.strip().splitlines() != [in_place]:
+                raise Trouble("the setting `in_place` is not one line of text")
             cards["in_place"] = in_place
         if ISSUE not in cards["card"]:
             raise Trouble(f"the setting `card` does not hold `{ISSUE}`")
