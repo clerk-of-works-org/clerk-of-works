@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from functools import cached_property
 from typing import ClassVar
 
-from tools.loop import story, wait
+from tools.loop import project, story, wait
 from tools.loop.ask import Desk, when
 from tools.loop.start import START_LINE, UNAPPROVED, Card, record_in, start_and_merge
 from tools.loop_guard import roles, rules
@@ -67,6 +67,7 @@ def is_in_place(records: story.Records, pull: dict) -> bool:
 
 def card_of(desk: Desk, number: int) -> Card:
     """The pull request as the kind of card that it is."""
+    project.owner_name()  # first, so that nothing is read without it
     pull = desk.records.one(f"PR #{number}", f"pulls/{number}")
     if not pull["merged"] and is_in_place(desk.records, pull):
         return InPlace(desk, number)
