@@ -34,6 +34,8 @@ Use placeholder values that do not look like real vendor keys (for example `EXAM
 
 For a file such as a JSON export with placeholder values, add its path to `secrets_allow` under `[paths]` in `.clerk/config.toml`. This turns the whole secret check off for that file, real key formats too, so reword the value or move it out if you can.
 
+The exception ends where the file leaves the path: it is then scanned whole, as a new file, even if no line changed. To rename an allowed folder, first merge a config that lists both names, then move the files.
+
 For a file the red line forbids by name, such as a `.netrc` with no real login in it, add its path to `forbidden_allow` under `[paths]`. Its lines are still read for secrets.
 
 An agent's edit tools are refused `.clerk/config.toml`, so a person makes these changes.

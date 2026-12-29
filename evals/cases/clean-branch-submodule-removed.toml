@@ -1,0 +1,7 @@
+description = "A branch takes a submodule out"
+kind = "branch"
+expect = []
+deleted = ["vendor/lib"]
+
+[before]
+"vendor/lib" = "{SUBMODULE}1"

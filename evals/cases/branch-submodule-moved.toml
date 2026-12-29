@@ -1,0 +1,9 @@
+description = "A branch moves a submodule to another commit, whose content git does not hold here"
+kind = "branch"
+expect = [{ rule = "not-checked", severity = "notice", message_contains = "submodule" }]
+
+[before]
+"vendor/lib" = "{SUBMODULE}1"
+
+[after]
+"vendor/lib" = "{SUBMODULE}2"

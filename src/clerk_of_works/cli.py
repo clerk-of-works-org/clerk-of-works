@@ -303,7 +303,10 @@ def _fail_on(config, strict: bool, mode: str) -> str:
 
 
 def _change_counts(changes: list[git.FileChange]) -> tuple[int, int]:
-    return len(changes), sum(len(c.added) for c in changes)
+    """How many files and added lines were checked: not those that git holds a stand-in for,
+    nor a submodule. Right only after the checks ran, as they can find a stand-in."""
+    read = [c for c in changes if not (c.stand_in or (c.entry and c.entry.is_submodule))]
+    return len(read), sum(len(c.added) for c in read)
 
 
 def _commits_ahead(root: Path, base: str) -> int:
@@ -391,7 +394,6 @@ def _check(args: argparse.Namespace, root: Path) -> int:
     _say_warnings(config, kept)
     changes = git.collect(config.root, mode, args.base)
     fail_on = _fail_on(config, args.strict, mode)
-    files_checked, lines_checked = _change_counts(changes)
     idle = not changes and not kept.problems
     if mode == "staged" and idle and args.format == "text":
         print("clerk: nothing staged. Try `clerk check --worktree` for uncommitted work.")
@@ -414,7 +416,7 @@ def _check(args: argparse.Namespace, root: Path) -> int:
     verbose_plan: tuple[list[str], dict[str, str]] | None = None
     if args.verbose:
         verbose_plan = checks.check_plan(config, audit=is_audit, branch=is_branch)
-    report = CheckReport(ran, fail_on, mode, config, verbose_plan, files_checked, lines_checked)
+    report = CheckReport(ran, fail_on, mode, config, verbose_plan, *_change_counts(changes))
     # Collected apart from the findings, so no allow list, trailer or acceptance clears one.
     old = None
     if not is_audit:

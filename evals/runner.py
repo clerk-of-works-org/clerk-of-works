@@ -29,7 +29,8 @@ Case format::
     git_settings = ["diff.noprefix=true"]  # optional: git config the checks run under
 
     [before]                   # files committed first (commit cases). "{LINK}README.md"
-                               # as the text makes the path a symlink to README.md
+                               # as the text makes the path a symlink to README.md, and
+                               # "{SUBMODULE}1" a submodule at the commit 1111... (one digit)
     "tests/test_pay.py" = "..."
 
     [branch_before]            # optional, commit cases: committed on a branch after [before]
@@ -102,7 +103,7 @@ from pathlib import Path
 import clerk_of_works
 from clerk_of_works import caught, checks, git, hooks, tasks, team
 from clerk_of_works.config import Config, load
-from clerk_of_works.findings import AllowMarker, Finding
+from clerk_of_works.findings import NOTICE, AllowMarker, Finding
 from clerk_of_works.session import SessionState
 
 CASES = Path(__file__).parent / "cases"
@@ -201,8 +202,8 @@ def _expectations(data: dict) -> tuple[list[str], dict[str, dict[str, str]]]:
             raise ValueError("each expected entry needs a rule")
         if entry["rule"] in pins:
             raise ValueError(f"{entry['rule']} is pinned twice")
-        if entry.get("severity", "block") not in ("block", "warn"):
-            raise ValueError("severity must be block or warn")
+        if entry.get("severity", "block") not in ("block", "warn", NOTICE):
+            raise ValueError("severity must be block, warn or notice")
         text = entry.get("message_contains", "text")
         if not isinstance(text, str) or not text:  # "" is in every message
             raise ValueError("message_contains must be text")
@@ -293,6 +294,8 @@ def _git(root: Path, *args: str) -> None:
 
 def _write(root: Path, files: dict[str, str]) -> None:
     for rel, text in files.items():
+        if text.startswith(SUBMODULE):  # only the index holds one
+            continue
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.is_symlink():  # the change replaces the link; it does not write through it
@@ -303,6 +306,18 @@ def _write(root: Path, files: dict[str, str]) -> None:
             path.write_bytes(bytes.fromhex(text[5:]))
         else:
             path.write_text(text, encoding="utf-8")
+
+
+SUBMODULE = "{SUBMODULE}"
+
+
+def _add_submodules(root: Path, *states: dict[str, str]) -> None:
+    """Stage the submodules that ``states``, one after the other, leave. ``git add`` drops
+    one that has no folder, so this comes after it, each time."""
+    for rel, text in {rel: text for state in states for rel, text in state.items()}.items():
+        if text.startswith(SUBMODULE):
+            commit = text.removeprefix(SUBMODULE) * 40
+            _git(root, "update-index", "--add", "--cacheinfo", f"160000,{commit},{rel}")
 
 
 _TEMPLATE_LOCK = threading.Lock()
@@ -347,6 +362,7 @@ def run_case(case: Case) -> Outcome:
             _write(root, {".clerk/config.toml": "\n".join(config_parts) + "\n"})
         _write(root, {"README.md": "# eval\n", **case.before})
         _git(root, "add", "-A")
+        _add_submodules(root, case.before)
         _git(root, "commit", "-q", "-m", "before")
         for setting in case.git_settings:
             _git(root, "config", *setting.split("=", 1))
@@ -444,12 +460,16 @@ def _run_change(root: Path, case: Case, config: Config) -> list[Found]:
         _git(root, "checkout", "-q", "-b", "feature")
         _write(root, case.branch_before)
         _git(root, "add", "-A", "-f")
+        _add_submodules(root, case.before, case.branch_before)
         _git(root, "commit", "-q", "-m", "earlier on the branch")
     refused = [f for call in case.hook_calls for f in _run_hook(root, call, config)[1]]
     _write(root, case.after)
+    kept = {**case.before, **case.branch_before, **case.after}
     for rel in case.deleted:
-        (root / rel).unlink()
+        if not kept.pop(rel, "").startswith(SUBMODULE):
+            (root / rel).unlink()
     _git(root, "add", "-A", "-f")
+    _add_submodules(root, kept)
     _write(root, case.local)
     if case.kind in ("branch", "push"):
         _git(root, "checkout", "-q", "-b", "feature")

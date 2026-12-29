@@ -1,0 +1,18 @@
+description = "A branch moves a file with a key out of a folder where secrets are allowed, with no line changed"
+kind = "branch"
+expect = [{ rule = "secrets", severity = "block", message_contains = "AWS access key" }]
+deleted = ["fixtures/a.py"]
+
+[before]
+".clerk/config.toml" = """
+[paths]
+secrets_allow = ["fixtures/**"]
+"""
+"fixtures/a.py" = """
+{LINES:20}key = "{FAKE_AWS_KEY}"
+"""
+
+[after]
+"src/a.py" = """
+{LINES:20}key = "{FAKE_AWS_KEY}"
+"""

@@ -610,7 +610,7 @@ class TrapTests(ReaderTestCase):
         self.repo.git("clone", "-q", ".", str(self.repo.root / "nested"))
         self.repo.write("nested/other.cfg", KEY_LINE)
         self.edit_other()
-        self.assertEqual(self.folder(), [OTHER])
+        self.assertEqual(self.folder(), [("not-checked", "nested"), OTHER])
 
     def test_a_file_added_with_intent_to_add(self) -> None:
         self.repo.write("new.cfg", KEY_LINE)

@@ -21,8 +21,8 @@ from clerk_of_works.checks import (
     web,
 )
 from clerk_of_works.config import CONFIG_PATH, UNKNOWN_SETTING, Config
-from clerk_of_works.findings import NOT_CHECKED, Finding
-from clerk_of_works.git import FileChange
+from clerk_of_works.findings import NOT_CHECKED, NOTICE, Finding
+from clerk_of_works.git import LFS_POINTER, SUBMODULE, FileChange
 
 ChangeCheck = Callable[[list[FileChange], Config], list[Finding]]
 
@@ -132,6 +132,25 @@ def not_checked(changes: list[FileChange]) -> list[Finding]:
     return out
 
 
+CONTENT = "change-content"
+_NOT_HELD = {
+    LFS_POINTER: "git holds a Git LFS pointer here, and the clerk read only that, not the file",
+    SUBMODULE: "git holds at most the commit of this inner repository, and none of it was read",
+}
+_NOT_HELD_FIX = "a person checks the content where it is kept"
+
+
+def not_held(changes: list[FileChange]) -> list[Finding]:
+    """What git holds only a stand-in for, once for each path. A notice under every setting,
+    as an ordinary project with Git LFS or submodules must be able to commit."""
+    named = dict.fromkeys((c.path.rstrip("/"), c.stand_in) for c in changes if c.stand_in)
+    return [
+        Finding(NOT_CHECKED, NOTICE, f"not checked ({CONTENT}, {reason}): {_NOT_HELD[reason]}",
+                path, 0, _NOT_HELD_FIX, "", CONTENT, reason, "none")
+        for path, reason in named
+    ]  # fmt: skip
+
+
 def config_findings(config: Config) -> list[Finding]:
     """What the clerk could not use in ``config``, as findings no setting or acceptance
     clears. Apart from ``run_all``, which the Stop hook uses too: an agent may not edit
@@ -162,8 +181,10 @@ def run_all(
 ) -> tuple[list[Finding], int]:
     """Run every enabled check."""
     will_run, _ = check_plan(config, audit=audit, branch=branch)
+    secrets.read_moved_out(changes, config)
     findings = not_checked(changes)
     everything, changes = changes, [c for c in changes if not c.unchecked]  # one outcome each
+    findings += not_held(changes)
     added = deps.added_dependencies(changes, config.root) if _DEP_CHECKS & set(will_run) else None
     for name in will_run:
         check = CHANGE_CHECKS.get(name)
