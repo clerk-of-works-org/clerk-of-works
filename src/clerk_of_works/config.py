@@ -271,6 +271,7 @@ DEFAULTS: dict[str, Any] = {
         "go_proxy": "https://proxy.golang.org",
         "terraform_registry": "https://registry.terraform.io",
         "min_age_days": 30,
+        "known": [],  # globs for private packages, which are never looked up
     },
     # Security analysis (`clerk scan`). Registry rule sets need access to semgrep.dev;
     # locked-down teams can list rule files in the repository instead.
