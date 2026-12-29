@@ -29,7 +29,6 @@ from typing import NamedTuple
 
 from tests.helpers import FAKE_GITHUB_TOKEN, quiet_git
 
-until_built = unittest.expectedFailure  # every mark comes off when it is built
 posix_only = unittest.skipIf(os.name == "nt", "the stand-ins need a POSIX shell")
 ROOT = Path(__file__).resolve().parents[1]
 HOST, REPO = "https://github.com", "clerk-of-works-org/clerk-of-works"
@@ -342,7 +341,6 @@ class CardTests(unittest.TestCase):
 
     # --- the card's lines ---
 
-    @until_built
     def test_p1_it_holds_what_github_shows_and_answers_the_five_questions(self):
         found = self.collected("P1")
         self.assertEqual({"gitCommit": self.commit}, found["subject"][0]["digest"], "card, P1")
@@ -377,7 +375,6 @@ class CardTests(unittest.TestCase):
         self.assertIn("last commit: NO", text, "card, P1: other files were merged")
         self.assertRegex(text, r"(?m)^5\. .*nobody", "card, P1: approved only after the merge")
 
-    @until_built
     def test_p2_a_project_with_no_loop_gets_its_facts_too(self):
         self.without("authorised")
         self.world["answers"][f"pulls/{PULL}"]["body"] = None
@@ -385,7 +382,6 @@ class CardTests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^1\. .*no loop here", "card, P2")
         self.assertRegex(text, r"(?m)^5\. .*owner-x.*approved.*owner-x", "card, P2")
 
-    @until_built
     def test_n1_only_mains_own_workflow_on_a_push_of_this_commit_counts(self):
         good = self.collected("N1")
         tools = self.folder / "main/tools/statement"
@@ -427,7 +423,6 @@ class CardTests(unittest.TestCase):
         with self.subTest("somebody else's authority"):
             self.checked("N1, another authority", "invalid", [self.sign(good, by="wrong")])
 
-    @until_built
     def test_n2_a_changed_unsigned_or_moved_statement_is_invalid(self):
         good = self.collected("N2")
         true = self.sign(good)
@@ -452,7 +447,6 @@ class CardTests(unittest.TestCase):
         text = self.checked("N2, junk beside a true one", "verified", [good, true])
         self.assertRegex(text, r"(?m)^another statement.* invalid", "card, N2: the junk is named")
 
-    @until_built
     def test_n3_a_claim_never_reads_as_a_fact(self):
         found = self.collected("N3")
         inside = dict(found["predicate"])
@@ -492,7 +486,6 @@ class CardTests(unittest.TestCase):
         found = self.collected("N3, two into main", exit=6)
         self.assertIsNone(found["predicate"].get("pull_request"), "card, N3: neither is chosen")
 
-    @until_built
     def test_n4_it_is_never_verified_when_something_was_not_read_or_not_checked(self):
         for path in (r"/check-runs$", r"/reviews$", r"^activity", rf"^commits/{HEAD}$",
                      rf"/{PULL}/commits$", r"/status$", rf"^commits/{CARD}/pulls$"):  # fmt: skip
@@ -541,7 +534,6 @@ class CardTests(unittest.TestCase):
         found = self.collected("N4, pushed with no pull request")
         self.checked("N4, no pull request", "incomplete", [self.sign(found)])
 
-    @until_built
     def test_n5_made_afterwards_is_said_and_never_verified(self):
         found = self.collected("N5", "--afterwards")
         hand = {"trigger": "workflow_dispatch", "commit": HEAD}
@@ -565,7 +557,6 @@ class CardTests(unittest.TestCase):
         text = self.checked("N5, two true ones", "verified", [later, first])
         self.assertRegex(text, r"(?m)^5\. .*approved by owner-x", "card, N5: the earlier counts")
 
-    @until_built
     def test_n6_a_missing_one_says_whether_it_was_deleted_or_not_fetched(self):
         text = self.checked("N6, not fetched", "missing", None)
         fetch = f"git fetch origin {KEPT_ON}:refs/remotes/origin/{KEPT_ON}"
