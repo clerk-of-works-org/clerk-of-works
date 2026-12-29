@@ -160,6 +160,7 @@
 !/tools/statement/*.py
 !/tools/statement/README.md
 !/tools/statement/settings.toml
+!/tools/statement/trusted_root.json
 
 # endregion
 
