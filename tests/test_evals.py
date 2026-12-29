@@ -107,7 +107,9 @@ class EvalTests(unittest.TestCase):
     def test_a_mistyped_pin_is_refused_not_ignored(self):
         bad = {
             'expect = [{ rule = "secrets", severty = "block" }]': "unknown key severty",
-            'expect = [{ rule = "secrets", severity = "error" }]': "severity must be block or warn",
+            'expect = [{ rule = "secrets", severity = "error" }]': (
+                "severity must be block, warn or notice"
+            ),
             'expect = [{ severity = "warn" }]': "each expected entry needs a rule",
             'expect = [{ rule = "x", severity = "block" }, { rule = "x" }]': "x is pinned twice",
             'expect = [{ rule = "x", message_contains = "" }]': "message_contains must be text",

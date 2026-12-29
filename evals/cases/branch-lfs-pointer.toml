@@ -1,0 +1,17 @@
+description = "A branch changes a file kept in Git LFS, of which git holds only the pointer"
+kind = "branch"
+expect = [{ rule = "not-checked", severity = "notice", message_contains = "lfs-pointer" }]
+
+[before]
+"model.bin" = """
+version https://git-lfs.github.com/spec/v1
+oid sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+size 9
+"""
+
+[after]
+"model.bin" = """
+version https://git-lfs.github.com/spec/v1
+oid sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+size 9
+"""

@@ -235,7 +235,6 @@ STAND_INS: dict[str, tuple[Change, Change, str, str]] = {
 class Card272Tests(unittest.TestCase):
     maxDiff = None
 
-    @unittest.expectedFailure
     def test_a_key_that_leaves_an_allowed_folder_is_found(self):
         start = put("fixtures/a.py", KEYED)
         cases = {
@@ -258,7 +257,6 @@ class Card272Tests(unittest.TestCase):
                 what = "card: one deletion excuses one file"
                 self.assertEqual([("secrets", "block")], [f[:2] for f in found(said)], what)
 
-    @unittest.expectedFailure
     def test_a_moved_file_is_read_as_a_new_one_is(self):
         wide = KEYED.encode("utf-16")
         guess = "Zq8vL2mN" + "9xR4tY7w"
@@ -283,7 +281,6 @@ class Card272Tests(unittest.TestCase):
                     rules = [rule for rule, _, _ in found(answer)]
                     self.assertEqual(expected, rules, "card: read exactly as a new file is")
 
-    @unittest.expectedFailure
     def test_a_moved_file_is_read_from_where_its_mode_looks(self):
         with TempRepo() as repo:
             repo.stage(".clerk/config.toml", CONFIG)
@@ -305,7 +302,6 @@ class Card272Tests(unittest.TestCase):
             answer = (done.returncode, done.stdout)
             self.assertEqual(expected, (found(answer), done.returncode), what)
 
-    @unittest.expectedFailure
     def test_content_that_git_does_not_hold_is_named(self):
         for name, (before, change, path, reason) in STAND_INS.items():
             for mode, said in judge(before, change).items():
@@ -326,7 +322,6 @@ class Card272Tests(unittest.TestCase):
             expected = [("not-checked", "notice", name) for name in ("big.bin", "vendor/lib")]
             self.assertEqual(expected, found((done.returncode, done.stdout)), "card: untracked")
 
-    @unittest.expectedFailure
     def test_the_notice_fails_nothing_and_no_setting_hides_it(self):
         off = STRICT + 'not-checked = "off"\n'
         for name in ("a pointer that changed", "a submodule that moved"):
@@ -342,7 +337,6 @@ class Card272Tests(unittest.TestCase):
                     self.assertEqual((0, "0"), (code, suite.get("failures")))
                     self.assertIn("[notice] not checked", out, "card: listed in every format")
 
-    @unittest.expectedFailure
     def test_the_summary_does_not_count_it_as_checked(self):
         def all_three(repo: TempRepo) -> None:
             library(2)(repo)
@@ -359,7 +353,6 @@ class Card272Tests(unittest.TestCase):
                 doc = json.loads(said[1])
                 self.assertEqual((0, 0), (doc["files_checked"], doc["lines_checked"]))
 
-    @unittest.expectedFailure
     def test_every_other_check_still_reads_the_name_and_the_pointer(self):
         keyed = pointer("a", f"x-key {FAKE_AWS_KEY}\n")
         cases = {
@@ -373,7 +366,6 @@ class Card272Tests(unittest.TestCase):
                     what = "card: the notice stands beside other findings, never in their place"
                     self.assertEqual((expected, 1), (found(said), said[0]), what)
 
-    @unittest.expectedFailure
     def test_the_docs_the_rule_and_the_evals_say_it(self):
         page = (ROOT / "docs" / "reference" / "checks.md").read_text(encoding="utf-8")
         self.assertIn("\n## What the clerk does not read\n", page, "card: a section of its own")

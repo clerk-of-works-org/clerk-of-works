@@ -35,7 +35,7 @@ The numbers grow as cases are added. Any miss or false alarm fails the run. The 
 
 1. Create `evals/cases/<name>.toml`. Start the name with `clean-` for a change that must stay quiet, or `gap-` for a known gap.
 2. Set `description` and `expect`. A case passes only if exactly the rules in `expect` fire.
-3. Put the files as they were before the change under `[before]`, and the changed files under `[after]`. List removed files in `deleted`.
+3. Put the files as they were before the change under `[before]`, and the changed files under `[after]`. List removed files in `deleted`. For a submodule, give its path the text `{SUBMODULE}` and one digit, which stands for its commit.
 4. For a whole-branch check, as in CI, set `kind = "branch"`. For an agent action, set `kind = "hook"` and use a `[hook]` table with `tool` and `input` instead of `[before]` and `[after]`.
 5. Use placeholders such as `{FAKE_GITHUB_TOKEN}` for anything that looks like a secret or marker.
 6. Run `python -m evals --write-index` to add the case to `evals/cases/index.txt`, and commit the list with the case. If it says a line was removed or changed, explain why in the pull request.

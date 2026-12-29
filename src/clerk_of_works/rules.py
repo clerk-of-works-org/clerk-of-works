@@ -153,12 +153,15 @@ RULES: dict[str, dict[str, str]] = {
         "a status the clerk does not know, a git command failed, or an object could not be read. "
         "Or .clerk/config.toml: the file cannot be read, or a setting in it cannot be used "
         "(a wrong value, a misspelt name, a name in the wrong place), so the default stands in "
-        "for that part. A name the clerk does not know at all only warns.",
+        "for that part. A name the clerk does not know at all only warns. As a notice: git holds "
+        "only a stand-in for the content, a Git LFS pointer or the commit of a submodule.",
         "why": "A pass must mean the change was read, and judged by the rules the project asked "
-        "for. What nobody read is said, and blocks, rather than counted as checked.",
+        "for. What nobody read is said, and never counted as checked. It blocks, except for Git "
+        "LFS and submodules: a project that uses them must be able to commit.",
         "fix": "Make the change readable to git, or have a person correct the config, and check "
-        "again. For a setting from a newer release, update the clerk. No setting lowers this "
-        "finding and no acceptance clears it.",
+        "again. For a setting from a newer release, update the clerk. For Git LFS or a submodule, "
+        "a person checks the content where it is kept. No setting lowers or hides this finding "
+        "and no acceptance clears it.",
     },
     "binary-text": {
         "what": "A text file has a NUL byte in its first 8000 bytes (a stray one in source, "

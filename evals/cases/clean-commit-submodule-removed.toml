@@ -1,0 +1,6 @@
+description = "A commit takes a submodule out"
+expect = []
+deleted = ["vendor/lib"]
+
+[before]
+"vendor/lib" = "{SUBMODULE}1"
