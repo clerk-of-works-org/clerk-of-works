@@ -51,7 +51,7 @@ clerk check --base origin/main --format junit > clerk.xml
 
 ## Look up new packages
 
-The pipelines from `clerk init --ci` run `clerk deps`, which fails on an added package that does not exist, and on one it [could not look up](../explanation/how-the-checks-work.md#dependencies). It needs the network. A pipeline you already have does not change, so add the line yourself, after `clerk check`.
+The pipelines from `clerk init --ci` run `clerk deps`, which fails on an added package that does not exist, and on one it [could not look up](../explanation/how-the-checks-work.md#dependencies). It needs the network. A pipeline you already have does not change, so add the line yourself, after `clerk check`. First read what to do about [private packages](work-on-a-restricted-network.md#private-packages).
 
 GitHub, as a step of its own (on a push, use `--base HEAD~1`):
 
@@ -63,8 +63,6 @@ GitHub, as a step of its own (on a push, use `--base HEAD~1`):
 ```
 
 GitLab and Azure, in the script that runs `clerk check --base "$BASE"`: `clerk deps --base "$BASE"`.
-
-For private packages, first read [Private packages](work-on-a-restricted-network.md#private-packages).
 
 ## Make warnings fail pull requests
 

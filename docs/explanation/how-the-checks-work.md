@@ -40,7 +40,7 @@ What it cannot do:
 - **Tell a squatted name from a real one** once it is over `min_age_days` old, or a new Go module from an old one.
 - **Know a private registry that only `.npmrc`, `pyproject.toml` or `requirements.txt` names.** Unless a lockfile shows it, the name goes to the public registry.
 - **Read every lockfile.** It reads those of uv, Poetry, PDM, Cargo and npm (not version 1). A changed `yarn.lock`, `pnpm-lock.yaml` or other unread one gets a notice that names it.
-- **Read every table.** Packages under `[tool.hatch.build]`, `[tool.uv.extra-build-dependencies]` or another tool's own table in `pyproject.toml` are not seen, unless a lockfile names them.
+- **Read every file and table.** In a `requirements/` folder, and of `constraints*`, only `.txt`, `.in` and `.pip` files are read. Packages under `[tool.hatch.build]`, `[tool.uv.extra-build-dependencies]` or another tool's own table in `pyproject.toml` are not seen, unless a lockfile names them.
 
 ## Security analysis
 

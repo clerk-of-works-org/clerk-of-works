@@ -234,15 +234,32 @@ def _reader(path: str):
     return readers.get(name)
 
 
+def _own_name(file: Path) -> str | None:
+    """What a manifest calls its own project, "" if nothing; None for a requirements file."""
+    if file.name not in ("package.json", "pyproject.toml", "Cargo.toml"):
+        return None
+    text = file.read_text(encoding="utf-8-sig")
+    data = json.loads(text) if file.suffix == ".json" else tomllib.loads(text)
+    tables = (data, data.get("project", {}), data.get("package", {}))
+    return next((plain("pypi", t["name"]) for t in tables if "name" in t), "")
+
+
 @functools.lru_cache(maxsize=64)
 def beside(root: Path, path: str) -> list[Listed]:
-    """What the lockfiles next to a manifest, or in a folder above it, say of every package."""
-    found = []
+    """What the lockfiles next to a manifest, or in a folder above it, say of every package.
+    One counts as the project's own only if the lockfile is this manifest's: it lies in the
+    same folder, or lists this manifest's project as its own too, as for a workspace."""
+    found, own = [], None
+    with contextlib.suppress(OSError, *UNREADABLE):
+        own = _own_name(root / path)
     for folder in PurePosixPath(path).parents:
         for name in (*_TOML_LOCKS, "package-lock.json", "npm-shrinkwrap.json"):
             # One that cannot be read is reported where a change touches it.
             with contextlib.suppress(OSError, *UNREADABLE):
-                found += listed(name, (root / folder / name).read_bytes())
+                said = listed(name, (root / folder / name).read_bytes())
+                local = {plain("pypi", p.name) for p in said if p.host is None}
+                here = own is not None and folder == PurePosixPath(path).parent
+                found += [p for p in said if p.host is not None or here or own in local]
     return found
 
 
@@ -267,9 +284,8 @@ def line_of(path: str, data: bytes, name: str, added: set[int]) -> int:
         ".toml": r"""(["'.{,]|^)\s*{}(?=["'\s\[\]<>=!~;(@.]|$)""",
     }
     file = PurePosixPath(path)
-    npm = file.name in ("package-lock.json", "npm-shrinkwrap.json")
-    place = places.get("npm" if npm else file.suffix, r"(?<![\w@/-]){}(?![\w-]|\.\w)")
-    pattern = re.compile(place.replace("{}", re.escape(name)))
+    kind = "npm" if file.name in ("package-lock.json", "npm-shrinkwrap.json") else file.suffix
+    pattern = re.compile(places[kind].replace("{}", re.escape(name)))
     lines = enumerate(data.decode("utf-8-sig").splitlines(), start=1)
     found = [number for number, line in lines if pattern.search(line)]
     return next((n for n in found if n in added), found[0] if found else 0)

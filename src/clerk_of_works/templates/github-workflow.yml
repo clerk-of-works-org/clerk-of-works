@@ -57,9 +57,8 @@ jobs:
           else
             clerk check --base HEAD~1
           fi
-      # Looks up each package that the change adds, so it needs the network. It fails on
-      # one that does not exist, and on one it could not look up. For a private package,
-      # see [deps] known in .clerk/config.toml.
+      # Looks up each added package, so it needs the network. Fails on one that does not
+      # exist or was not looked up. Private packages: [deps] known in .clerk/config.toml.
       - name: Package lookup
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then

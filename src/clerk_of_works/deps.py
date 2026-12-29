@@ -361,7 +361,6 @@ def lockfile_drift(
 # --- online checks ------------------------------------------------------------
 
 Fetcher = Callable[[str], "dict | None"]  # URL -> JSON, None for not found
-NOT_LOOKED_UP = "not looked up: "
 _AT_ONCE = 8
 _MOST_FAILURES = 10  # at one registry, before it is asked no more
 # The setting that names each registry, and keys of which one is in every answer of its own.
@@ -612,8 +611,8 @@ class Lookup:
     def leave(self, severity: str, why: str, fix: str, at: _Item, count: int = 1) -> None:
         """Say that ``count`` packages, or files, were not looked up."""
         self.left_out += count
-        why = f"{NOT_LOOKED_UP}{why}"
-        self.findings.append(Finding("dependency-missing", severity, why, at.path, at.line, fix))
+        said = f"not looked up: {why}"
+        self.findings.append(Finding("dependency-missing", severity, said, at.path, at.line, fix))
 
     def summary(self) -> str:
         if not (self.missing or self.left_out):
@@ -671,8 +670,9 @@ def _settle(item: _Item, ask: dict[tuple, _Item], rest: dict[tuple, _Item], root
     """Corrects ``ask`` by what the lockfiles beside a manifest say of the package."""
     said = locks.beside(root, item.path)
     hosts = {p.host for p in said if (p.ecosystem, locks.plain(p.ecosystem, p.name)) == item.key}
-    # The project's own, as its lockfile says, or a URL that the manifest names.
-    if hosts == {None} or (item.host and item.key in rest):
+    if hosts == {None}:
+        rest[item.key] = replace(item, aside="a lockfile lists it as the project's own")
+    if item.key in rest and (item.host or hosts == {None}):  # or a URL that the manifest names
         del ask[item.key]
     elif not item.host and (others := sorted(filter(None, hosts))):
         ask[item.key] = replace(item, host=others[0])
@@ -692,8 +692,8 @@ def look_up(
     result = Lookup([])
     for item in rest:
         level = NOTICE if item.aside else severity
-        fix = "repair the file, or rename it if it lists no packages"
-        fix = "check by hand what it adds" if item.aside else fix
+        repair = "repair the file, or rename it if it lists no packages"
+        fix = "check by hand what it adds" if item.aside else repair
         result.leave(level, f"`{item.name}`: {item.aside or item.failed}", fix, item)
     if refused and ask:
         why = f"{len(ask)} added packages, such as `{ask[0].name}`: {refused}"
@@ -719,7 +719,7 @@ def _judge(
     now = datetime.now(UTC)
     unasked: dict[str, list[_Item]] = {}
     for item, answer in zip(items, answers, strict=True):
-        host = _origin(_address(item.ecosystem, config))[1]
+        host, at = _origin(_address(item.ecosystem, config))[1], (item.path, item.line)
         if answer.unasked:
             unasked.setdefault(str(host), []).append(item)
         elif answer.failed:
@@ -733,16 +733,14 @@ def _judge(
             why = f"`{item.name}` does not exist on the {item.ecosystem} registry at {host}"
             fix = "check the name: AI tools invent package names that attackers then register; "
             fix += f"if it is private, {_KNOWN}"
-            finding = config.finding("dependency-missing", why, fix, item.path, item.line)
-            result.findings.append(finding)
+            result.findings += [config.finding("dependency-missing", why, fix, *at)]
         else:
             result.found += 1
             age = max((now - answer.first).days, 0) if answer.first else None
             if age is not None and age < config.section("deps")["min_age_days"]:
                 why = f"`{item.name}` was first published {age} days ago"
                 fix = "make sure it is the package you meant and who publishes it"
-                finding = config.finding("dependency-new", why, fix, item.path, item.line)
-                result.findings.append(finding)
+                result.findings += [config.finding("dependency-new", why, fix, *at)]
     for host, left in unasked.items():
         why = f"{len(left)} more packages, such as `{left[0].name}`: {host} failed too often"
         result.leave(severity, why, "run it again once the registry answers", left[0], len(left))

@@ -2,7 +2,9 @@ import contextlib
 import copy
 import io
 import unittest
+import urllib.error
 from datetime import UTC, datetime, timedelta
+from email.message import Message
 from unittest.mock import patch
 
 from clerk_of_works import checks, cli, deps, git, guards, locks
@@ -430,15 +432,39 @@ class LookUpTests(unittest.TestCase):
 
     def test_a_lockfile_that_did_not_change_is_believed(self):
         lock = (
-            '{"packages": {"node_modules/@acme/a": {"link": true}, "node_modules/@acme/b":'
+            '{"packages": {"node_modules/@acme/a": {"link": true}, "node_modules/x":'
+            ' {"link": true}, "node_modules/@acme/b":'
             ' {"resolved": "https://npm.e.com/b.tgz"}}}'
         )
-        new = '{"dependencies": {"@acme/a": "1", "@acme/b": "1", "c": "1"}}'
+        new = '{"name": "x", "dependencies": {"@acme/a": "1", "@acme/b": "1", "c": "1"}}'
         changes = self._branch({"package-lock.json": lock}, {"packages/x/package.json": new})
         result = deps.look_up(changes, self._config(), self._answer)
         self.assertEqual(self.asked, ["https://registry.npmjs.org/c"])
-        self.assertEqual((result.found, result.left_out), (1, 1))
-        self.assertIn("`@acme/b`: it comes from the registry npm.e.com", result.findings[0].message)
+        self.assertEqual((result.found, result.left_out), (1, 2))
+        own, other = result.findings
+        self.assertEqual(own.severity, "notice")
+        self.assertIn("`@acme/a`: a lockfile lists it as the project's own", own.message)
+        self.assertIn("`@acme/b`: it comes from the registry npm.e.com", other.message)
+
+    def test_a_lockfile_does_not_speak_for_a_file_outside_its_workspace(self):
+        uv = '[[package]]\nname = "utilz"\nsource = {editable = "."}\n'
+        npm = '{"packages": {"node_modules/utilz": {"link": true}}}'
+        files = {
+            "requirements.txt": "utilz==1\n",
+            "apart/package.json": '{"name": "apart", "dependencies": {"utilz": "1"}}',
+            "apart/pyproject.toml": '[project]\nname = "apart"\ndependencies = ["utilz"]\n',
+        }
+        for path, text in files.items():
+            with self.subTest(path), TempRepo() as self.repo:
+                self.asked.clear()
+                changes = self._branch({"uv.lock": uv, "package-lock.json": npm}, {path: text})
+                result = deps.look_up(changes, self._config(), self._answer)
+                self.assertEqual((len(self.asked), result.found, result.left_out), (1, 1, 0))
+        inside = '[project]\nname = "Utilz"\n[dependency-groups]\ndev = ["utilz-b"]\n'
+        with TempRepo() as self.repo:
+            lock = uv + uv.replace("utilz", "utilz-b")
+            changes = self._branch({"uv.lock": lock}, {"sub/pyproject.toml": inside})
+            self.assertEqual(deps.look_up(changes, self._config(), self._answer).left_out, 1)
 
     def test_a_url_and_a_known_name_are_left_out_once(self):
         lock = (
@@ -458,6 +484,15 @@ class LookUpTests(unittest.TestCase):
             self.assertRaises(ValueError),
         ):
             deps.fetch_json("https://e.com/x")
+
+    def test_what_missing_means(self):
+        for code in (404, 410):
+            gone = urllib.error.HTTPError("https://e.com/x", code, "", Message(), io.BytesIO())
+            with patch("urllib.request.OpenerDirector.open", side_effect=gone):
+                self.assertIsNone(deps.fetch_json("https://e.com/x"), code)
+        change = _change("requirements.txt", "a")
+        result = deps.look_up([change], self._config(), lambda url: {"info": None})
+        self.assertEqual((result.found, result.missing, result.left_out), (0, 0, 1))
 
     def test_a_new_version_of_a_go_module_is_not_looked_up(self):
         old = "module x\n\nrequire example.com/a v1.0.0\n"
