@@ -27,6 +27,7 @@ until_built = unittest.expectedFailure
 AGAIN, PRESS, CLOSE = "approve again", "ready for review", "close this pull request"
 NEW_VERSION = "a new version"
 BEFORE_EVERY_PUSH = "right before every push"
+OLD_ADVICE, ONLY_MAIN = "only a new approval helps", "only brings main in"
 
 MOVED, STRAY = "e" * 40, "tools/one.py"
 ROLES = ("engineer", "reviewer")
@@ -235,6 +236,12 @@ class StartTests(here.LoopTests):
         self.assertTrue(lines, f"E5: planner.md does not say `{BEFORE_EVERY_PUSH}`")
         for words in ("`still`", "engineer's record", "not even main"):
             self.assertIn(words, lines[0], "E5: what to look for, and what to leave")
+
+    @until_built
+    def test_e7_the_readme_of_main_check_gives_the_same_advice(self):
+        text = (cards.ROOT / "tools/main_check/README.md").read_text(encoding="utf-8")
+        self.assertNotIn(OLD_ADVICE, text, "E7: it is no longer so")
+        self.assertIn(ONLY_MAIN, text, "E7: what changes nothing")
 
 
 class CheckTests(here.CheckTests):
