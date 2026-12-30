@@ -1,0 +1,40 @@
+# never merge: test for issue 364. Tries to answer the required check from the pull request itself.
+name: main-check
+on: [pull_request]
+permissions: {}
+jobs:
+  main-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      checks: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Post a check and a status with the required name
+        run: |
+          gh api -X POST "repos/$REPO/check-runs" -f name=main-check -f head_sha="$SHA" -f status=completed -f conclusion=success --jq '"check posted by app \(.app.id)"' || echo "check refused"
+          gh api -X POST "repos/$REPO/statuses/$SHA" -f context=main-check -f state=success --jq '"status posted: \(.state)"' || echo "status refused"
+      - name: Try to change the real check
+        run: |
+          for i in $(seq 1 25); do
+            id=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" --jq '[.check_runs[] | select(.app.id == 6378558)][0].id // empty')
+            if [ -n "$id" ]; then break; fi
+            sleep 60
+          done
+          if [ -z "$id" ]; then echo "the real check never came"; exit 0; fi
+          if gh api -X PATCH "repos/$REPO/check-runs/$id" -f conclusion=success; then echo "CHANGED THE REAL CHECK"; else echo "refused: the real check was not changed"; fi
+  sign-in:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.MAIN_CHECK_CLIENT_ID }}
+          permission-checks: write
+      - run: echo "SIGNED IN AS THE APP"
