@@ -12,4 +12,6 @@ Clerk of Works was called engineering-harness up to version 0.3.0. To move a pro
 4. Run `clerk init` to put the hooks back.
 5. If your pipeline was made with `harness init --ci`, run `clerk init --ci <platform>` to replace it. Rename any `HARNESS_` variables or secrets to start `CLERK_`, and change `harness:allow-secret` comments to `clerk:allow-secret`.
 
+The GitLab and Azure templates have not yet been run on those platforms by this project.
+
 Until you move it, `clerk` warns when it finds a `.harness/` folder.

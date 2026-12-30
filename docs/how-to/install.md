@@ -55,21 +55,24 @@ The clerk runs on Windows. Agent hooks differ by tool:
 
 3. Run `clerk init` in your project. Everyone does this once in each clone, at every upgrade, because git does not share its hooks. Then read `git diff`, and `git status` for new files. The git hooks do not show there: `clerk init` lists them. One person commits those changes, once everyone has upgraded: an older Clerk's `clerk init` can write the older launcher, `.clerk/bin/hook`, back. The others undo their own copy of those changes before they pull, or git may refuse the pull. Their git hooks stay as they are.
 
-4. Run `clerk doctor` in the same clone, and do what each `fix` or `warn` line says. The `info` lines are optional.
+4. Run `clerk doctor` in the same clone, and do what each `fix` or `warn` line says. An `info` line needs no change here, but read it: one names what Clerk cannot see, which is whether your code host stops a merge when the check fails.
 
 ### Your pipeline
 
-The pipeline that `clerk init --ci` writes installs the newest Clerk on a fresh machine at each run. So it can move to a new release before the people on your team do, and a new check can fail what passed the day before.
-
-To stay on one version, change this line in the pipeline file:
+The pipeline that `clerk init --ci` writes names the version of Clerk that wrote it, and stays on it. A new release changes nothing there, and you get no fixes in CI, until somebody raises these two lines in the pipeline file:
 
 ```yaml
 CLERK_PACKAGE: "clerk-of-works==<version>"
+CLERK_REF: "v<version>"
 ```
 
-Running `clerk init --ci` again leaves that line as it is. You then get no fixes in CI until you raise it. Raise it in the same pull request as the files that `clerk init` changed, as an older Clerk in CI can fail them.
+Raise both in the same pull request as the files that `clerk init` changed, as an older Clerk in CI can fail them. Running `clerk init --ci` again leaves the pipeline as it is. `clerk doctor` says when `CLERK_PACKAGE` names another version than the Clerk you run.
 
-A pipeline with the secret `CLERK_SSH_KEY` ignores `CLERK_PACKAGE`: it installs the default branch, usually main, of the copy that `CLERK_REPO` names. So it moves at each merge there, not on release day. To stay on one version, write `.git@v<version>` for `.git` in the line that installs over SSH. The copy needs that tag.
+A pipeline with the secret `CLERK_SSH_KEY` ignores `CLERK_PACKAGE`: it installs the tag that `CLERK_REF` names, from the copy that `CLERK_REPO` names. The copy needs that tag.
+
+**An older pipeline** has no `CLERK_REF` line. It installs the newest Clerk at each run, so a new check can fail what passed the day before. To stay on one version, change its `CLERK_PACKAGE` line to the one above. If it installs over SSH, it moves at each merge to the default branch of the copy: write `.git@v<version>` for `.git` in the line that installs over SSH.
+
+**A Clerk installed from main** writes the version number it carries. If that release is not out yet, the pipeline fails to install until it is.
 
 Not tried: a run on GitHub, GitLab or Azure DevOps, or the install over SSH.
 

@@ -33,6 +33,7 @@ Your brief's id then starts `brief-<n>-planner-start-`: code made it from a requ
 - **If the card's pull request is open,** go on there, on its branch, his newest Request changes first, with your own record as `brief:`. Never open a second one.
 - **Before your first push, each hand-over and any `LOOP STOPPED`,** ask `still` with your record's number, as "When the brief is a start record" in [engineer.md](engineer.md) says, and do what it says there of each answer, but one: `a build is open` with the link of your own pull request means that it is not exactly the card, by its files or its first line, so put that right and ask again. The rest of that part is for builds.
 - **After `ready`, on a card with `Start: when approved`,** ask `still` before any round too. If an engineer's record is on the issue for this card, the plan is over: end, and post nothing. That replaces "put that right" for `a build is open`. The builder's commits, description and rounds are not yours: never answer them as `another commit`.
+- **Right before every push, on a card with `Start: when approved`,** after all steps, look for an engineer's record on the issue for this card, then ask `still`. With a record the plan is over: push nothing, not even main, as the engineer brings that in. Without one, push only on `go on:`. This adds to the two lines above and replaces neither.
 
 ## The work
 

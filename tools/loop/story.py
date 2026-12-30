@@ -687,9 +687,7 @@ class Gates:
             repo = pull["head"]["repo"]  # none: it was another repository, since deleted
             if not repo or not self.story.web.lower().endswith(f"/{repo['full_name'].lower()}"):
                 return NOT_SHOWN, ""
-        ref = quote(f"refs/heads/{pull['head']['ref']}", safe="")
-        what = f"the push log of PR #{pull['number']}"
-        log = self.records.page(what, f"activity?ref={ref}&per_page={LOG}")
+        log = self.log(pull)
         left = [(moment(one["timestamp"]), one["after"]) for one in log if one["after"].strip("0")]
         before = [entry for entry in left if entry[0] < approval.at]
         if before:
@@ -700,8 +698,15 @@ class Gates:
         if len(log) < LOG:
             return NOT_SHOWN, ""
         if not approval.dismissed:
+            what = f"the push log of PR #{pull['number']}"
             self.records.fail(what, "it does not go back to the approval")
         return NOT_READ, ""
+
+    def log(self, pull: dict) -> list[dict]:
+        """The pushes to a pull request's branch, newest first."""
+        ref = quote(f"refs/heads/{pull['head']['ref']}", safe="")
+        what = f"the push log of PR #{pull['number']}"
+        return self.records.page(what, f"activity?ref={ref}&per_page={LOG}")
 
     def approved_plan(self, pull: dict) -> Gate:
         """The gate of the plan in a pull request that holds its build too."""
@@ -713,9 +718,9 @@ class Gates:
         gate = Gate(MISSING, said, policy.of(PLAN), author, pull=pull)
         if not found:
             return gate
-        first, newest = found
+        first, newest, commit = found
         verdicts = [one for one in self.verdicts(pull, policy.owner) if one.at <= newest.at]
-        by, commit = account(first.review["user"]), first.review["commit_id"]
+        by = account(first.review["user"])
         said = f", {by} approved the card in PR #{number} at {shown(first.at)}, "
         said += f"commit {commit[:7]}, which is not approval of its build"
         return replace(gate, state=YES, said=said, approver=by, changed=self.changed(verdicts),

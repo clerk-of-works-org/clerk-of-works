@@ -2,11 +2,13 @@
 
 Its owner's approval is the yes, and it is of one version. Which one is asked of GitHub's own
 records here, for start.py, start_watch.py and story.py alike, and never of a label or a text that
-an agent can write. The card says what must never happen: work/527/card.md.
+an agent can write. The cards say what must never happen: work/527/card.md, and work/569/card.md
+for a push that brings main in after the approval.
 """
 
 import re
 import tomllib
+from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import cached_property
 from typing import ClassVar, NamedTuple
@@ -16,7 +18,7 @@ from tools.loop.ask import Desk
 from tools.loop.start import START_LINE, Card, record_in, start_and_merge
 from tools.loop.start_plan import builds_of
 from tools.loop_guard import roles, rules
-from tools.loop_guard.history import History
+from tools.loop_guard.history import History, Unreadable
 
 HERE = "Start: when approved"
 NOT_OPEN, LEAVES_OPEN = "its pull request is not open", "its build leaves the issue open"
@@ -28,11 +30,12 @@ FIRST = re.compile(rf"(?:Refs|{CLOSING}) #([1-9][0-9]{{0,8}})(?![0-9])")
 
 
 class Crossed(wait.ReadError):
-    """The push log and the approval name two commits, so nothing shows what was approved."""
+    """The push log and the approval name two commits, and nothing shows that only main came in
+    between, so nothing shows what was approved."""
 
-    def __init__(self, commit: str, at: datetime):
+    def __init__(self, commit: str, at: datetime, in_log: bool):
         super().__init__(f"the push log and the approval of {commit[:7]} name different commits")
-        self.commit, self.at = commit, at
+        self.commit, self.at, self.in_log = commit, at, in_log
 
 
 def issue_of(pull: dict) -> int:
@@ -86,10 +89,11 @@ def holds_more(files: list[dict], issue: int) -> bool:
 
 
 class Approved(NamedTuple):
-    """The first and the newest yes to the files of the version that counts."""
+    """The first and the newest yes to the files of the version that counts, and its commit."""
 
     first: story.Verdict
     newest: story.Verdict
+    commit: str  # that the branch held at the first, which its review need not name any more
 
 
 class Verdicts:
@@ -110,15 +114,15 @@ class Verdicts:
             return None
         newest = plans[-1]
         if not self._held(newest):
-            raise Crossed(_commit(newest), newest.at)
+            raise Crossed(_commit(newest), newest.at, self._in_log(_commit(newest)))
         files = self.files(_commit(newest))
-        first = next(one for one in plans if self.files(_commit(one)) == files
-                     and self._is_yes(one) and self._held(one))  # fmt: skip
+        first, commit = next((one, held) for one in plans if self.files(_commit(one)) == files
+                             and self._is_yes(one) and (held := self._held(one)))  # fmt: skip
         later = self.all[self.all.index(newest) + 1 :]
         # Until a build began, the last word must be a yes, whatever commit it is about.
-        if not all(map(self._is_yes, later)) and not self.began(_commit(first)):
+        if not all(map(self._is_yes, later)) and not self.began(commit):
             return None
-        return Approved(first, newest)
+        return Approved(first, newest, commit)
 
     def began(self, commit: str) -> bool:
         """Whether either role has started on this version."""
@@ -130,7 +134,8 @@ class Verdicts:
 
     def files(self, commit: str) -> dict[str, tuple[str, str]]:
         """The card's files at a commit, each with its mode and its content's id."""
-        found = self.history._files(commit)  # the same use as in start.py
+        # The same use of the history as in start.py.
+        found = self._ask(f"the files of {commit[:7]}", lambda: self.history._files(commit))
         return {path: found[path] for path in found if is_the_cards(path, self.story.number)}
 
     def _is_yes(self, one: story.Verdict) -> bool:
@@ -144,24 +149,52 @@ class Verdicts:
         was = [event for event in was if event.get("review_id") == one.review["id"]]
         return all(event.get("dismissal_commit_id") for event in was)
 
-    def _is_plan(self, commit: str) -> bool:
+    def _is_plan(self, commit: str, may_be_absent: bool = False) -> bool:
         """Whether a commit adds only the card and its tests to the main it holds."""
-        what = f"what {commit[:7]} changes"
-        files = self.records.one(what, f"compare/main...{commit}?per_page=1")["files"]
+        what, path = f"what {commit[:7]} changes", f"compare/main...{commit}?per_page=1"
+        found = self.records.one(what, path, may_be_absent)
+        if found is None:
+            return False
+        files = found["files"]
         if holds_more(files, self.story.number):
             return False
         if len(files) >= MOST_FILES:
             raise self.records.fail(what, "GitHub gave only part of the list")
         return self.story.card in self.files(commit)
 
-    def _held(self, one: story.Verdict) -> bool:
-        """Whether the branch held that commit when it was reviewed. The platform can move the
-        commit that a review names, so its push log is asked too."""
-        then = self.pull | {"head": self.pull["head"] | {"sha": _commit(one)}}
-        state = self.story.gates.seen(then, one)[0]
+    def _held(self, one: story.Verdict) -> str:
+        """The commit that the branch held when it was reviewed, or nothing when that is another
+        version than the review names. The platform can move the commit that a review names, so
+        its push log is asked too."""
+        named = _commit(one)
+        then = self.pull | {"head": self.pull["head"] | {"sha": named}}
+        state, held = self.story.gates.seen(then, one)
         if state not in (story.YES, story.MISSING):
             raise self.records.fail("the push log", "it does not show what was approved")
-        return state == story.YES
+        return held if held == named or (held and self._only_main_came(held, named)) else ""
+
+    def _only_main_came(self, held: str, named: str) -> bool:
+        """Whether a later push took the branch from one commit to the other, and brought only
+        main in. ``named`` is known to be a plan."""
+        if not self._in_log(named):
+            return False  # the log can be behind, and then he may have approved `named` itself
+        # First, as only this read says plainly that GitHub no longer has the commit.
+        if not self._is_plan(held, may_be_absent=True):
+            return False
+        what = f"whether {named[:7]} holds {held[:7]}"
+        return self.files(held) == self.files(named) and self._ask(
+            what, lambda: self.history.holds(named, held)
+        )
+
+    def _in_log(self, commit: str) -> bool:
+        return any(one["after"] == commit for one in self.story.gates.log(self.pull))
+
+    def _ask(self, what: str, find: Callable):
+        """The history's answer. What it cannot read is a failed read here, as the story needs."""
+        try:
+            return find()
+        except Unreadable as error:
+            raise self.records.fail(what, str(error)) from None
 
 
 def _commit(one: story.Verdict) -> str:
@@ -201,7 +234,7 @@ class InPlace(Card):
         return self.approval.newest.at if self.approval else datetime.now(UTC)
 
     def _version(self) -> str:
-        return _commit(self.approval.first)
+        return self.approval.commit
 
     @cached_property
     def text(self) -> str:

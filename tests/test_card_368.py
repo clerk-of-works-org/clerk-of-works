@@ -1150,7 +1150,7 @@ class DraftTests(unittest.TestCase):
         self.assertEqual({"schedule", "workflow_dispatch"}, set(events), "N8: its events")
         self.assertRegex(top, r"(?m)^permissions: \{\}$", "N8: nothing is allowed by default")
         writes = re.findall(r"(?m)^\s+([\w-]+): write\b", rest)
-        self.assertEqual(["issues"], writes, "N8: what it may write")
+        self.assertEqual(["issues", "pull-requests"], writes, "N8: what it may write")
         self.assertIn("tools.loop.start watch --post", rest, "N8: what it runs")
         self.assertIn("default_branch", rest, "N8: main's own copy")
         self.assertNotIn("secrets.", rest, "N8: no secret")

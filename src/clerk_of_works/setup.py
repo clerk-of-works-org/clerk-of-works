@@ -8,6 +8,7 @@ deletes outside the repository: `_checked` decides that over the whole plan.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -21,7 +22,7 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
-from clerk_of_works import adapters, git, stacks, team, update
+from clerk_of_works import __version__, adapters, git, stacks, team, update
 from clerk_of_works.config import CONFIG_PATH, Config, available_packs, load
 from clerk_of_works.findings import shown
 
@@ -47,7 +48,10 @@ GITIGNORE_BLOCK = f"""
 !.env.example
 *.pem
 *.key
+.venv
 """
+# Where that block is not written: never its marker, which would keep the block out for good.
+VENV_COMMENT = "# added by `clerk init`"
 # Paths each pattern in the block ignores, at the root and in a folder: if git ignores
 # them all already (a default-deny .gitignore does), the block would change only the file.
 GITIGNORE_PROBES = (
@@ -340,6 +344,29 @@ def _secrets_ignored(root: Path) -> bool:
         if committed and not pattern.startswith("!"):
             ignored.add(path)
     return ignored == set(GITIGNORE_PROBES)
+
+
+def _venv_would_be_added(root: Path) -> bool:
+    """Whether `git add -A` would take in a virtual environment that nobody has committed.
+    Python 3.13 and newer make one that ignores itself: git then shows nothing of it."""
+    if not git.is_repo(root) or git.run(root, "ls-files", "--", ".venv", check=False):
+        return False
+    new = ("status", "--porcelain", "--untracked-files=normal", "--", ".venv")
+    return bool(git.run(root, *new, check=False))
+
+
+def _gitignore(root: Path) -> list[Action]:
+    text = _read(root, ".gitignore") or ""
+    covered = GITIGNORE_MARKER not in text and _secrets_ignored(root)
+    if GITIGNORE_MARKER not in text and not covered:
+        kind, note = "append" if text else "create", "keeps secrets and local state out of git"
+        return [Action(".gitignore", kind, note, text.rstrip("\n") + "\n" + GITIGNORE_BLOCK)]
+    if _venv_would_be_added(root):
+        kept = _with_added(_read_hook(root / ".gitignore") or "", f"{VENV_COMMENT}\n.venv\n")
+        note = "keeps your virtual environment out of git"
+        return [Action(".gitignore", "append", note, kept, exact=True)]
+    note = "its own rules already ignore the paths clerk adds"
+    return [Action(".gitignore", "skip", note)] if covered else []
 
 
 # How Markdown is read, to tell which of Clerk's rules an AGENTS.md holds. Code between backticks
@@ -758,19 +785,7 @@ def plan(
                 (attributes.rstrip("\n") + "\n" if attributes else "") + team.UNION_MERGE + "\n",
             )
         )
-    gitignore = _read(root, ".gitignore") or ""
-    if GITIGNORE_MARKER not in gitignore and _secrets_ignored(root):
-        note = "its own rules already ignore the paths clerk adds"
-        actions.append(Action(".gitignore", "skip", note))
-    elif GITIGNORE_MARKER not in gitignore:
-        actions.append(
-            Action(
-                ".gitignore",
-                "append" if gitignore else "create",
-                "keeps secrets and local state out of git",
-                gitignore.rstrip("\n") + "\n" + GITIGNORE_BLOCK,
-            )
-        )
+    actions.extend(_gitignore(root))
     actions.extend(_agent_actions(root, agents))
     actions.extend(_git_hooks(root))
     if ci:
@@ -816,8 +831,8 @@ _CI_FILES = (".github/workflows/*.y*ml", ".gitlab-ci.yml", "azure-pipelines*.yml
              ".circleci/config.yml", "bitbucket-pipelines.yml")  # fmt: skip
 
 
-def _pipelines(root: Path) -> list[Path]:
-    return [p for pattern in _CI_FILES for p in root.glob(pattern) if p.is_file()]
+def _pipelines(root: Path, patterns: tuple[str, ...] = _CI_FILES) -> list[Path]:
+    return [p for pattern in patterns for p in root.glob(pattern) if p.is_file()]
 
 
 def lint_in_ci(root: Path) -> bool | None:
@@ -834,11 +849,64 @@ def lint_in_ci(root: Path) -> bool | None:
     return any(_LINTERS.search(t) for t in uncommented)
 
 
+# Clerk's own pipelines that name the main branch, the line that does as Clerk writes it, and the
+# names that go in it: GitHub and Azure read other characters as patterns.
+AZURE_OWN, GITLAB_OWN = ".azure/clerk-pipeline.yml", ".gitlab/clerk.gitlab-ci.yml"
+_NAMING = (".github/workflows/clerk.yml", "azure-pipelines.yml", AZURE_OWN)
+_NAMED = re.compile(
+    r"^(  push:\n    branches: |  branches:\n    include: )\[([\"']?)([A-Za-z0-9._/-]+)\2\]$", re.M
+)
+_PLAIN = re.compile(r"[A-Za-z0-9._/-]+")
+
+
+def _written_base(root: Path, remotes: list[str]) -> str:
+    """The branch that `[team] base` names in the project's own config; "" if it names none."""
+    try:
+        base = tomllib.loads(_read(root, str(CONFIG_PATH)) or "")["team"]["base"]
+    except (KeyError, TypeError, OSError, tomllib.TOMLDecodeError):
+        return ""
+    if not isinstance(base, str):
+        return ""
+    base = base.removeprefix("refs/heads/").removeprefix("refs/remotes/")
+    before = [f"{r}/" for r in ("origin", *remotes) if base.startswith(f"{r}/")]
+    base = base.removeprefix(max(before, key=len, default=""))
+    return "" if base == "HEAD" or re.fullmatch(r"[0-9a-f]{40,64}", base) else base
+
+
+def _main_branch(root: Path) -> str:
+    """The project's main branch, or "" if nothing here says which it is. Never a guess from the
+    branch that somebody stands on, which may be a feature."""
+    remotes = git.run(root, "remote", check=False).split()
+    if base := _written_base(root, remotes):
+        return base
+    noted = f"refs/remotes/{team.upstream_remote(root)}/"
+    branch = git.run(root, "symbolic-ref", "-q", f"{noted}HEAD", check=False).strip()
+    if branch.startswith(noted) and git.succeeds(root, "show-ref", "--verify", "-q", branch):
+        return branch.removeprefix(noted)
+    if remotes:
+        return ""
+    refs = git.run(root, "for-each-ref", "--format=%(refname)", "refs/heads", check=False)
+    unborn = git.run(root, "symbolic-ref", "-q", "HEAD", check=False)
+    [first, *others] = [r.removeprefix("refs/heads/") for r in (refs or unborn).split()] or [""]
+    usual = git.run(root, "config", "--get", "init.defaultBranch", check=False).strip()
+    return first if not others and first in ("main", "master", usual) else ""
+
+
+def _with_branch(root: Path, action: Action) -> str:
+    """What to write for ``action``: a new pipeline names the project's main branch."""
+    if action.path not in _NAMING or action.kind != "create":
+        return action.content
+    branch = _main_branch(root)
+    if branch == "main" or not _PLAIN.fullmatch(branch):
+        return action.content
+    return _NAMED.sub(lambda line: f'{line[1]}["{branch}"]', action.content)
+
+
 def _ci(root: Path, ci: str) -> list[Action]:
     """Add a pipeline. Never edits an existing pipeline: writes a separate file instead."""
     name, main, separate, wiring = CI_TEMPLATES[ci]
     purpose = "runs the same checks on every pull or merge request"
-    content = _with_lint(root, template(name))
+    content = _with_lint(root, template(name)).replace("__CLERK_VERSION__", __version__)
     if _read(root, main) is None:
         return [Action(main, "create", purpose, content)]
     if separate is None:
@@ -857,6 +925,8 @@ def apply(root: Path, actions: list[Action]) -> None:
         # A git template or a setting for this folder may have brought hooks of its own.
         kept = [a for a in actions if a.kind != "run" and a.path not in planned]
         actions = kept + _git_hooks(root)
+        if not any(a.path == ".gitignore" for a in actions):
+            actions += _gitignore(root)  # only now can git say what of `.venv` is new
     for action in _checked(root, actions):
         if action.kind == "skip":
             continue
@@ -865,7 +935,7 @@ def apply(root: Path, actions: list[Action]) -> None:
         if action.exact:
             _write_exact(path, action.content)
         else:
-            path.write_text(action.content, encoding="utf-8")
+            path.write_text(_with_branch(root, action), encoding="utf-8")
         if action.executable:
             path.chmod(path.stat().st_mode | 0o111)
 
@@ -873,45 +943,242 @@ def apply(root: Path, actions: list[Action]) -> None:
 # --- uninstall ----------------------------------------------------------------
 
 
-def uninstall(root: Path) -> list[str]:
-    report, tops = [], _tops(root)
-    settings = root / ".claude/settings.json"
-    if settings.exists() and not _inside(tops, settings):
-        report.append(_left(".claude/settings.json"))
-    elif settings_text := _read(root, ".claude/settings.json"):
-        try:
-            cleaned = adapters.remove_claude_hooks(json.loads(settings_text))
-            settings.write_text(json.dumps(cleaned, indent=2) + "\n")
-            report.append("removed clerk hooks from .claude/settings.json")
-        except json.JSONDecodeError:
-            report.append("left .claude/settings.json: not valid JSON")
-    files = (
-        ".kiro/hooks/clerk.json",
-        ".kiro/steering/engineering-workflow.md",
-        adapters.COPILOT_HOOKS_PATH,
-        adapters.LAUNCHER_PATH,
-    )
-    skill_dirs = [
-        f"{base}/{name}"
-        for base in (".claude/skills", ".github/skills", ".agents/skills")
-        for name in ["engineering-workflow", *available_packs()]
+GENERATED = (
+    ".kiro/hooks/clerk.json", ".kiro/steering/engineering-workflow.md", adapters.COPILOT_HOOKS_PATH
+)  # fmt: skip
+UNREAD = "could not be read, so look there yourself"
+
+
+def _skills() -> list[str]:
+    names = ["engineering-workflow", *available_packs()]
+    return [
+        f"{at}/{n}" for at in (".claude/skills", ".github/skills", ".agents/skills") for n in names
     ]
-    for rel in (*files, *skill_dirs):
-        path = root / rel
-        if not path.exists():
-            continue
-        if not _inside(tops, path):
-            report.append(_left(rel))
-            continue
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
-        report.append(f"removed {rel}")
+
+
+class _Remains:
+    """What `uninstall` leaves: a line for each place. One that cannot be read never ends it."""
+
+    def __init__(self, root: Path) -> None:
+        self.root, self.places = root, dict[str, str]()
+        self.keep_launcher = False
+
+    def add(self, where: str, what: str) -> None:
+        before = self.places.get(where, "")
+        if what not in before:
+            self.places[where] = f"{before}. It also {what}" if before else what
+
+    def unread(self, where: str) -> None:
+        self.add(where, UNREAD)
+        self.keep_launcher = True  # it may start it
+
+    def read(self, where: str) -> str:
+        try:
+            return _read_hook(self.root / where) or ""
+        except OSError:
+            self.unread(where)
+            return ""
+
+    def there(self, where: str) -> bool:
+        """Whether something is there. A place that cannot be looked at is, and is listed."""
+        try:
+            os.stat(self.root / where)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:  # a loop of links leads nowhere
+                return False
+            self.unread(where)
+        return True
+
+    def names_launcher(self, where: str, text: str) -> None:
+        """Lists ``where`` if a line of ``text`` that is no comment names the launcher."""
+        if any(adapters.LAUNCHER_PATH in line for line in _commands(text)):
+            so = "so that file stays"
+            if not self.there(adapters.LAUNCHER_PATH):
+                so = "which is not there"
+            again = "take that line out, then run `clerk uninstall` again"
+            self.add(where, f"names {adapters.LAUNCHER_PATH}, {so}: {again}")
+            self.keep_launcher = True
+
+
+def uninstall(root: Path) -> list[str]:
+    report = [*_remove_settings(root), *_remove_files(root)]
     if git.is_repo(root):
-        report.extend(_remove_git_hook(root))
-    report.append("kept AGENTS.md, .clerk/config.toml and .clerk/state: delete them if unwanted")
+        report += _remove_git_hook(root)
+    left = _Remains(root)
+    _list_pipelines(left)
+    _list_launcher_users(left)
+    _list_kept(left)
+    report += _remove_launcher(root, left)  # last: without it, what names it may refuse commits
+    if left.places:
+        report.append("\nStill there. Take out by hand what you do not want:")
+        report += [f"  - {where}: {what}" for where, what in left.places.items()]
+    return [
+        *report,
+        "\nClerk looked only in the places it knows.",
+        "The package is still installed. Remove it with the tool you installed it with, such as"
+        f" `pipx uninstall clerk-of-works`: {PAGES}set-up-a-project/#remove-it",
+    ]
+
+
+def _remove_settings(root: Path) -> list[str]:
+    """Takes Clerk's hooks out of Claude Code's settings, and writes only if there were some."""
+    rel = ".claude/settings.json"
+    try:
+        text = _read(root, rel)
+        if text and not _inside(_tops(root), root / rel):
+            return [_left(rel)]
+        settings = json.loads(text) if text else {}
+        cleaned = adapters.remove_claude_hooks(settings)
+        if not adapters.is_clerk_command(json.dumps(settings.get("hooks"))):
+            return []
+        (root / rel).write_text(json.dumps(cleaned, indent=2) + "\n")
+    except json.JSONDecodeError:
+        return [f"left {rel}: not valid JSON"]
+    except (AttributeError, TypeError, RecursionError):
+        return [f"left {rel}: its hooks are not in a form that Clerk knows"]
+    except OSError as exc:
+        return [f"left {rel}: {exc.strerror}"]
+    return [f"removed clerk hooks from {rel}"]
+
+
+def _remove_files(root: Path) -> list[str]:
+    report, tops = [], _tops(root)
+    for rel in (*GENERATED, *_skills()):
+        path = root / rel
+        try:
+            if not path.exists():
+                continue
+            if not _inside(tops, path):
+                report.append(_left(rel))
+            elif path.is_symlink() or not path.is_dir():
+                path.unlink()
+                report.append(f"removed {rel}")
+            else:
+                report += [f"removed {rel}{what}" for what in _remove_skill(path)]
+        except OSError as exc:
+            report.append(f"left {rel}: {exc.strerror}")
     return report
+
+
+def _remove_skill(folder: Path) -> list[str]:
+    """Removes Clerk's skill, and its folder only if nothing of a person's is in it. Returns what
+    went: "" for the whole folder."""
+    skill = folder / "SKILL.md"
+    went = ["/SKILL.md"] if os.path.lexists(skill) else []
+    skill.unlink(missing_ok=True)
+    if any(folder.iterdir()):
+        return went
+    folder.rmdir()
+    return [""]
+
+
+def _remove_launcher(root: Path, left: _Remains) -> list[str]:
+    rel, path = adapters.LAUNCHER_PATH, root / adapters.LAUNCHER_PATH
+    try:
+        if not path.exists():
+            return []
+        if not _inside(_tops(root), path):
+            return [_left(rel)]
+        if left.keep_launcher:
+            return [f"left {rel}: a place below names it, or could not be read"]
+        path.unlink()
+    except OSError as exc:
+        return [f"left {rel}: {exc.strerror}"]
+    older = "git hooks from Clerk 0.9.0 or older refuse commits without it"
+    return [
+        f"removed {rel}",
+        f"run `clerk uninstall` in each clone before it gets this change: {older}",
+    ]
+
+
+def _list_pipelines(left: _Remains) -> None:
+    runs = (
+        "still runs Clerk on your code host. If the check is required there, lift that first, or no"
+        " change can merge. Then take Clerk out, or delete the file if it holds nothing else"
+    )
+    for pattern in (*_CI_FILES, AZURE_OWN):
+        try:
+            found = _pipelines(left.root, (pattern,))
+        except OSError:
+            left.unread(pattern)
+            continue
+        for rel in sorted(path.relative_to(left.root).as_posix() for path in found):
+            if _runs_clerk(left.read(rel)):
+                left.add(rel, runs)
+    if os.path.lexists(left.root / GITLAB_OWN):
+        left.add(GITLAB_OWN, "holds Clerk's jobs, which run only if your pipeline includes it")
+
+
+def _files_in(left: _Remains, folder: Path) -> list[Path]:
+    """The files in a folder of hooks, and in its folders: a hook may run each file of one."""
+    if not left.there(str(folder)) or not folder.is_dir():  # /dev/null switches hooks off
+        return []
+    found = []
+    for at, folders, names in os.walk(folder, onerror=lambda exc: left.unread(str(exc.filename))):
+        if left.root.is_relative_to(folder):  # the project itself, which git has searched
+            folders.clear()
+        found += [Path(at, name) for name in names if os.path.isfile(Path(at, name))]
+    return sorted(found)
+
+
+def _list_launcher_users(left: _Remains) -> None:
+    """Every place that names the launcher, in a line that is no comment. It may be prose."""
+    root = left.root
+    folders = [root / ".husky"]
+    if git.is_repo(root):
+        folders.insert(0, _hook_path(root, "pre-commit").parent)
+        places = (".", ":!.clerk", ":!*.md")
+        found, complete = git.lines_with(root, adapters.LAUNCHER_PATH, *places)
+        for rel, line in found:
+            left.names_launcher(rel, line)
+        if not complete:
+            left.unread("a file that git knows")
+    for folder in folders:
+        for path in _files_in(left, folder):
+            shown = os.path.relpath(path, root)
+            shown = str(path) if shown.startswith("..") else Path(shown).as_posix()
+            left.names_launcher(shown, left.read(shown))
+    for rel in (".claude/settings.json", ".claude/settings.local.json"):
+        left.names_launcher(rel, left.read(rel))
+
+
+def _list_kept(left: _Remains) -> None:
+    by_hand = "take it out, or delete the file if it holds nothing else"
+    agents, claude = left.read("AGENTS.md"), left.read("CLAUDE.md")
+    pointers = [_pack_pointer(name) for name in available_packs()]
+    if START in agents or any(p in agents for p in pointers) or _clerk_wrote(_items(agents)):
+        left.add("AGENTS.md", f"has Clerk's text in it: {by_hand}")
+    if START in claude or adapters.CLAUDE_MD.strip() in claude.split():
+        left.add("CLAUDE.md", "imports AGENTS.md: delete that line, if you want neither")
+    ignore, attributes = left.read(".gitignore"), left.read(".gitattributes")
+    if GITIGNORE_MARKER in ignore or VENV_COMMENT in ignore:
+        left.add(".gitignore", "has Clerk's lines in it, which keep secrets or `.venv` out of git")
+    if team.UNION_MERGE in attributes:
+        left.add(".gitattributes", f"has Clerk's line in it: {by_hand}")
+    if left.read(".claude/settings.json").split() == ["{}"]:
+        left.add(".claude/settings.json", "is empty now, so you can delete it")
+    _list_skills(left)
+    if left.there(".clerk"):
+        what = "holds your settings, decisions and task notes: delete it if unwanted"
+        if left.keep_launcher and left.there(adapters.LAUNCHER_PATH):
+            what = "holds the hook file that must stay for now, your settings and task notes"
+        left.add(".clerk", what)
+
+
+def _list_skills(left: _Remains) -> None:
+    for rel in _skills():
+        folder = left.root / rel
+        try:
+            if not left.there(rel) or not _inside(_tops(left.root), folder):
+                continue
+            mine = set(os.listdir(folder)) - {"SKILL.md"}
+        except OSError:
+            left.unread(rel)
+            continue
+        why = "as it holds files that Clerk did not write" if mine else "as it could not be removed"
+        left.add(rel, f"stays, {why}")
 
 
 def _left(where: str) -> str:
@@ -919,28 +1186,35 @@ def _left(where: str) -> str:
 
 
 def _remove_git_hook(root: Path) -> list[str]:
-    report, tops = [], _tops(root)
+    report = []
     for name in GIT_HOOKS:
         for hook in (_hook_path(root, name), root / ".husky" / name):
-            text = _read_hook(hook)
-            if text is None:
-                continue
-            kept = _without_clerk(name, text)
-            if kept == text and adapters.LAUNCHER_PATH not in text and BLOCK_START not in text:
-                continue
-            if not _inside(tops, hook):
-                report.append(_left(str(hook)))
-                continue
-            shown = os.path.relpath(hook, root)
-            if _wrote_whole(name, text):
-                hook.unlink()
-            elif kept != text:
-                _write_exact(hook, kept)
-            if kept != text:
-                report.append(f"removed clerk from {shown}")
-            called = any(adapters.LAUNCHER_PATH in command for command in _commands(kept))
-            if called or BLOCK_START in kept:  # a block that someone has edited
-                report.append(f"left a line in {shown} that calls the clerk: remove it by hand")
+            try:
+                report += _clean_hook(root, name, hook)
+            except OSError as exc:
+                report.append(f"left {os.path.relpath(hook, root)}: {exc.strerror}")
+    return report
+
+
+def _clean_hook(root: Path, name: str, hook: Path) -> list[str]:
+    text = _read_hook(hook)
+    if text is None:
+        return []
+    kept = _without_clerk(name, text)
+    if kept == text and adapters.LAUNCHER_PATH not in text and BLOCK_START not in text:
+        return []
+    if not _inside(_tops(root), hook):
+        return [_left(str(hook))]
+    report, shown = [], os.path.relpath(hook, root)
+    if _wrote_whole(name, text):
+        hook.unlink()
+    elif kept != text:
+        _write_exact(hook, kept)
+    if kept != text:
+        report.append(f"removed clerk from {shown}")
+    called = any(adapters.LAUNCHER_PATH in command for command in _commands(kept))
+    if called or BLOCK_START in kept:  # a block that someone has edited
+        report.append(f"left a line in {shown} that calls the clerk: remove it by hand")
     return report
 
 
@@ -1017,6 +1291,7 @@ class Gap:
 
 
 COMMITS, MERGES = "Commits may go unchecked", "Merges are not checked"
+PUSHES, ON_PUSH = "Pushes may not be checked", "the pipeline names your main branch"
 HOOKS = "Agent hooks may not find Clerk"
 BEFORE_COMMIT, IN_FRAMEWORK = "checks run before each commit", f"clerk hooks in {FRAMEWORK}"
 PIPELINE, CAN_FIND = "a pipeline runs clerk", "hooks can find clerk"
@@ -1049,12 +1324,15 @@ def find_gap(root: Path) -> Gap | None:
     return _look(root, _find_gap, HOOKS, CAN_FIND)
 
 
+def push_gap(root: Path) -> Gap | None:
+    """Why Clerk's pipeline may not check a direct push to the main branch."""
+    return _look(root, _push_gap, PUSHES, ON_PUSH)
+
+
 def gaps(root: Path, ci: str | None) -> list[Gap]:
-    """What `clerk init` ends with: the first fault in commits, in merges and in hooks."""
-    merges = merge_gap(root, ci)
-    if ci and not merges:
-        merges = _not_required(root)
-    return [gap for gap in (commit_gap(root), merges, find_gap(root)) if gap]
+    """What `clerk init` ends with: the first fault in commits, merges, pushes and hooks."""
+    merges = merge_gap(root, ci) or _not_required(root)
+    return [g for g in (commit_gap(root), merges, push_gap(root), find_gap(root)) if g]
 
 
 # The tool at the start of a command, for all its hooks: `run fmt` runs only one of them.
@@ -1145,7 +1423,6 @@ _RUNS_CLERK = re.compile(
 )
 _RUNS_NOTHING = re.compile(r"\s*(#|//|(-\s+)?[\"']?(name|displayName|description)[\"']?:)")
 _SAYS = re.compile(r"\s#.*|\bstage\s*\([^)]*\)|\b(echo|printf)\s[^;&|]*")
-AZURE_OWN, GITLAB_OWN = ".azure/clerk-pipeline.yml", ".gitlab/clerk.gitlab-ci.yml"
 
 
 def _runs_clerk(text: str) -> bool:
@@ -1176,11 +1453,32 @@ def _pipeline_gap(root: Path, asked: str | None) -> Gap | None:
 
 
 def _not_required(root: Path) -> Gap:
-    """What stays open after `init --ci`, as the clerk cannot see the code host."""
+    """What stays open once a pipeline runs the clerk, as it cannot see the code host."""
     first = f"{CI_TEMPLATES['azure'][3]}, then " if (root / AZURE_OWN).exists() else ""
     then = f"{first}make the check required: {PAGES}make-the-check-required/"
     why = "Clerk cannot see whether your code host requires the check"
     return Gap("Merges may not be stopped", PIPELINE, why, then)
+
+
+def _push_gap(root: Path) -> Gap | None:
+    """Judges only a line as Clerk writes it, in a pipeline that Clerk wrote."""
+    for rel in _NAMING:
+        text = _read(root, rel) or ""
+        line = _NAMED.search(text) if "Generated by `clerk init" in text else None
+        branch = _main_branch(root) if line else ""
+        if line is None or branch == line[3]:
+            continue
+        why = f"{rel} names `{line[3]}`, and Clerk could not tell your main branch"
+        if branch:
+            why = f"{rel} names `{line[3]}`, and your main branch is `{branch}`"
+        if branch and not _PLAIN.fullmatch(branch):
+            why += ", which Clerk does not write there, as your code host may read it as a pattern"
+        then = f'if that is wrong, change the file; if it is right, set `base = "{line[3]}"`'
+        then += f" under `[team]` in {CONFIG_PATH.as_posix()}"
+        if (remote := team.upstream_remote(root)) in git.run(root, "remote", check=False).split():
+            then += f", or run `git remote set-head {remote} --auto` (fails if the remote is empty)"
+        return Gap(PUSHES, ON_PUSH, why, then)
+    return None
 
 
 def _find_gap(root: Path) -> Gap | None:
@@ -1234,10 +1532,71 @@ def _git_hook_status(root: Path) -> list[str]:
 def _pipeline_status(root: Path) -> list[str]:
     if not git.is_repo(root):
         return []
+    pushes = [gap.status("warn")] if (gap := push_gap(root)) else []
     if gap := merge_gap(root):
-        return [gap.status("warn")]
+        return [gap.status("warn"), *pushes]
     hint = f"Clerk cannot see that; look on your code host: {PAGES}make-the-check-required/"
-    return [_status(True, PIPELINE), _status(False, "a failing check stops a merge", hint=hint)]
+    unseen = _status(False, "a failing check stops a merge", hint=hint)
+    return [_status(True, PIPELINE), unseen, *pushes]
+
+
+def something_to_commit(root: Path) -> bool:
+    """Whether git shows something new or changed where `init` writes, in this run or before."""
+    places = (
+        "AGENTS.md", "CLAUDE.md", ".gitignore", ".gitattributes", ".claude/settings.json",
+        str(CONFIG_PATH), adapters.LAUNCHER_PATH, *GENERATED, *(f"{d}/SKILL.md" for d in _skills()),
+        *(f".husky/{name}" for name in GIT_HOOKS), *_NAMING, ".gitlab-ci.yml", GITLAB_OWN,
+    )  # fmt: skip
+    hooks = [os.path.relpath(_hook_path(root, name), root) for name in GIT_HOOKS]
+    places += tuple(hook for hook in hooks if not hook.startswith(".."))
+    look = ("status", "--porcelain", "--untracked-files=all", "--", *places)
+    code, out = git.run_with_code(root, *look)
+    return code != 0 or bool(out)
+
+
+# Only the plain package, with no version or `==` and one. Any other requirement is the
+# project's own, and may hold a login, so it is never shown.
+_INSTALLS = re.compile(
+    r"""^[ \t]*CLERK_PACKAGE:[ \t]*(["']?)clerk-of-works(?:[ \t]*==[ \t]*v?(\d[\w.!+-]{0,40}))?\1"""
+    r"""[ \t]*(?:[ \t]\#.*)?$""",
+    re.MULTILINE,
+)
+_HAS_REF = re.compile(r"^[ \t]*CLERK_REF:", re.MULTILINE)
+
+
+def _same_version(one: str, other: str) -> bool:
+    """Whether pip takes both for one version, as it does 0.10 and 0.10.0."""
+    return re.sub(r"(\.0)+$", "", one) == re.sub(r"(\.0)+$", "", other)
+
+
+def _installs_other(path: Path) -> str:
+    """What a pipeline file installs, if that is not this version, and the lines that would."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    named = [match[2] for match in _INSTALLS.finditer(text)]
+    others = [v for v in named if not v or not _same_version(v, __version__)]
+    if not others:
+        return ""
+    lines = f'`CLERK_PACKAGE: "clerk-of-works=={__version__}"`'
+    if _HAS_REF.search(text):
+        lines += f' and `CLERK_REF: "v{__version__}"`'
+    installs = f"clerk {shown(others[0])}" if others[0] else "the newest clerk"
+    return f"installs {installs}, and this one is {__version__}: to install the same, write {lines}"
+
+
+def _version_status(root: Path) -> list[str]:
+    lines = []
+    try:
+        files = _pipelines(root)
+    except OSError:  # `_pipeline_status` says so
+        files = []
+    for path in [*files, root / AZURE_OWN, root / GITLAB_OWN]:
+        try:
+            other = _installs_other(path)
+        except OSError:  # not there, or cannot be read: the other files still count
+            continue
+        if other:
+            lines.append(f"info {shown(path.relative_to(root).as_posix())} {other}")
+    return lines
 
 
 def _lint_status(root: Path) -> list[str]:
@@ -1312,6 +1671,7 @@ def _setup_status(root: Path, config: Config, setup_hint: str) -> list[str]:
     )
     lines.extend(_git_hook_status(root))
     lines.extend(_pipeline_status(root))
+    lines.extend(_version_status(root))
     return lines
 
 
