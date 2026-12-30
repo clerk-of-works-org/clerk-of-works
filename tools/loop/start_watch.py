@@ -22,13 +22,15 @@ NEVER, LOST = "nothing started", "no pull request"
 STOPPED, TURN = "the loop stopped", "your turn"
 AGAIN, CLOSE = "approve again", "close this pull request"
 UNPRESSED = "`Ready for review` is not pressed on it"
-CROSSED = "A push crossed your approval, so nothing shows which version of the card you read. "
-ADVICE = {
-    AGAIN: "Read the card as it is now, and approve it. Then make this pull request a draft and "
-    "press `Ready for review` anew, as the sessions that it started have ended.",
-    CLOSE: "No approval here can start a build any more. Approve a new version of the card in "
-    "another pull request: the same card would start nothing.",
-}
+CROSSED = (
+    "A push crossed your approval, so nothing shows which version of the card you read. Read the "
+    "card as it is now, and approve it. Then make this pull request a draft and press "
+    "`Ready for review` anew, as the sessions that it started have ended."
+)
+USELESS = (
+    "A push crossed your approval, and no approval here can start a build any more. Approve a new "
+    "version of the card in another pull request: the same card would start nothing."
+)
 Kind = tuple[str, str, str]  # which, what tells this one from the next of its kind, and the words
 Found = dict[int, dict[type[Card], int]]  # each issue's pull requests to look at, by their kind
 
@@ -95,7 +97,8 @@ def _tell_crossed(desk: Desk, pull: dict, crossed: Crossed, post: bool) -> list[
         return []
     if post:
         desk.assign(number)
-        desk.comment(number, f"{mark}\n**{advice.capitalize()}.** {CROSSED}{ADVICE[advice]}\n")
+        words = CROSSED if advice == AGAIN else USELESS
+        desk.comment(number, f"{mark}\n**{advice.capitalize()}.** {words}\n")
     return [f"{advice} (PR #{number})"]
 
 
