@@ -21,7 +21,6 @@ from tests import test_card_368 as cards
 from tests import test_card_452 as settings
 
 ROOT = Path(__file__).resolve().parents[1]
-until_built = unittest.expectedFailure
 posix_only = unittest.skipIf(os.name == "nt", "the texts are for a POSIX shell")
 
 # The fixed words on the card. A test reads no others.
@@ -76,7 +75,6 @@ class Card567(settings.Tools):
     def ask(self, tools: Path, checkout: Path, *more: str) -> settings.Said:
         return self.run_it(tools, "project", "--checkout", str(checkout), *more)
 
-    @until_built
     def test_n1_every_case_of_452_ends_the_same_way_in_both_forms(self):
         asked = []
 
@@ -109,7 +107,6 @@ class Card567(settings.Tools):
                 said = full.text if full.exit else YES
                 self.assertEqual(said, short.text, "N1: a reason in full, or the one line")
 
-    @until_built
     def test_n2_the_yes_is_the_same_line_whatever_the_settings_hold(self):
         ours, theirs = self.tools(), self.tools(settings.theirs)
         older = f"https://github.com/{settings.OURS['other-repository']}"
@@ -170,7 +167,6 @@ class Card567(settings.Tools):
                 self.assertEqual(value, now, "N3, N4: only the option may be added")
 
     @posix_only
-    @until_built
     def test_done_the_texts_print_no_command_before_the_start(self):
         tools = self.tools()
         good, other = self.checkout(HERE), self.checkout("https://github.com/acme/widgets")
