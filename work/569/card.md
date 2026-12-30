@@ -4,16 +4,16 @@
 Start: when merged
 Merge: Ryan
 
-It says `when merged` because the other way is what is broken here.
+`when merged`, as the other way is what is broken.
 ## Now, and after
 | | Now | After |
 | --- | --- | --- |
 | Main is brought in after your approval | the build is stuck for good | it goes on |
 | You approve the same card again | the build is ended | it goes on |
 | `main-check` on that finished build | `could not judge:` | judges it by the card you read |
-| The card itself changed in that push | stuck, and `Approve again` leaves out a step | stopped, and you are told what helps |
+| GitHub moved your approval to another card | stuck, with advice that can fail | stopped, with advice that works |
 
-PR #564 is stuck this way today. A trial of this change answers `go on:` for both its records.
+PR #564 is stuck this way. A trial answers `go on:` for both its records.
 ## Must never happen
 - **N1.** Your approval counts for a card that differs from the one you read. `test_n1_*`
 - **N2.** A commit counts as approved that the push log does not show at that time. `test_n2_*`
@@ -21,38 +21,41 @@ PR #564 is stuck this way today. A trial of this change answers `go on:` for bot
 - **N4.** `main-check` lets such a build in. `test_n4_*`
 ## Decisions for Ryan
 **Merging takes the advice.**
-1. **May main come in after your yes?** (a) Yes, if the card's files are the same and nothing else came along. Main may hold code that you had not seen, as in every build today. **Advice: a.** (b) No: each such push needs your approval again.
+1. **May main come in after your yes?** (a) Yes, if the card's files are the same and nothing else came along. Main may hold code you had not seen, as today. **Advice: a.** (b) No: each such push needs your approval again.
 2. **Mend `main-check` too?** The issue does not name it. (a) Yes, or the finished build cannot be merged. **Advice: a.** (b) On its own card.
-3. **Let `loop-watch` reach you?** Its last three runs could not assign you on #564, so you were told nothing. (a) You change one word, below. **Advice: a.** (b) Leave it: you hear nothing when a push changes an approved card.
+3. **Let `loop-watch` reach you?** Its last three runs could not assign you on #564, so you were told nothing. (a) It may write to pull requests, which allows more than assigning. **Advice: a.** (b) No, and you hear nothing when this goes wrong.
 ## What this cannot do
-- **Stop a planner from pushing.** It is told to ask first, but a push takes minutes. One that lands in that gap is now harmless if it only brings main in.
+- **Stop a planner from pushing.** It looks first, but a push takes minutes. One in that gap is harmless if it only brings main in.
 - **Bring back #564's finished build.** It was never pushed.
+- **Show it in the story at once.** Until the build is pushed, the story calls your approval missing.
 ## Your steps, after the build
-1. **Decision 3:** in `.github/workflows/loop-watch.yml`, and its copy in `tools/loop/`, change `pull-requests: read` to `write`. *Undo:* change it back.
-2. **#564:** start an engineer and a reviewer with the links of their records on #477.
+1. **Decision 3:** in `.github/workflows/loop-watch.yml` change `pull-requests: read` to `write`. *Undo:* change it back.
+2. **#564:** start an engineer with its record's link on #477, and a reviewer once the description names that record. Until then you may be told `no pull request`.
 
 ## For the engineer
 ```loop-build
 engineer: settings
 reviewer: settings
-size: warn 200, block 300
+size: warn 220, block 320
 first-line: Closes #569
-files: tools/loop/in_place.py, tools/loop/start_watch.py, tools/loop/story.py, tools/loop/planner.md, tools/main_check/cards.py, tools/main_check/change.py, tests/test_card_569.py, .clerk/state/569/
+files: tools/loop/in_place.py, tools/loop/start_watch.py, tools/loop/story.py, tools/loop/planner.md, tools/loop/loop-watch.yml, tools/main_check/cards.py, tools/main_check/change.py, tests/test_card_569.py, tests/test_card_368.py, .clerk/state/569/
 ```
-Size counts code, documents and task notes, never tests. My throwaway version changed 75 lines. In `tests/test_card_569.py` only the marks come off, with the name `until_built`. No earlier card's test changes: all of #364, #368, #398, #418 and #527 passed on it. Names and structure are yours, but for words in code marks. Any other file: stop and ask.
+Size counts code, documents and task notes, never tests. My throwaway version changed 91 lines. In `tests/test_card_569.py` only the marks come off, with the name `until_built`. One earlier test changes, as decision 3 widens what #368 promised: in `tests/test_card_368.py`, `test_n8_the_draft_that_tells_him_can_only_comment_and_assign` now expects `["issues", "pull-requests"]` as what the draft may write. With that, #368, #398, #418 and #527 pass. Names and structure are yours, but for words in code marks. Any other file: stop and ask.
 ### Which version was approved
 - **Today** a review counts only if its `commit_id` is the commit that the push log shows at that time. The platform moves that id when a push brings main in, with no dismissal, so the two differ for good.
-- **Now it counts too if they differ and all of this holds,** with H the log's commit and C the review's: C holds H; H and C each change only the card's own files (`work/<n>/`, `tests/test_card_<n>.py`) against the main that each holds; and those files are the same in both, by mode and content. That is what "only main came in" means here, so no walk over the commits is needed.
+- **Now it counts too if they differ and all of this holds,** with H the log's commit at that time and C the review's: the log shows C pushed no earlier than the review; C holds H; H and C each change only the card's own files (`work/<n>/`, `tests/test_card_<n>.py`) against the main that each holds; and those files are the same in both, by mode and content (no test covers the mode). That is what "only main came in" means, so no walk over the commits is needed.
 - **The approved version is then H, never C.** The records name H, so `still`, `started` and the fingerprint agree again. A second approval of the same card is the same version, whose first commit is still H.
-- **In every other case the answer stays as it is.** Another card, or a review that names an older commit than the log: `could not read:`. A C with other files is no plan, so nothing stands approved. A log that does not go back is never a yes. An H that GitHub no longer has counts as another card, not as a failed read, or `watch` could not tell him.
-- **The story** (`approved_plan`) names H as well.
-- **`main-check` finds the version itself,** by the same rule, from git. It imports nothing from the loop. It holds the build to the card at H, and its summary names H. Else `could not judge:`, as today.
+- **Why the log must show C:** it can be behind for a moment. If he approved C itself, H would be recorded, and the build would stop once the log caught up.
+- **In every other case the answer stays as it is.** Another card, or a review of an older commit than the log's: `could not read:`. A C with other files is no plan, so nothing stands approved. A log that does not go back is never a yes, nor is an approval he took back.
+- **An H that GitHub no longer has** counts as another card, not as a failed read, or `watch` could not tell him. Ask `compare/main...H` first, where a 404 says so (a tree that is gone answers 422), and `compare/H...C` only after that.
+- **The story** (`approved_plan`) names H as well. Before the build is pushed it takes another path, which stays as it is.
+- **`main-check` finds the version itself,** from git, by the same rule but for the log showing C, as it records nothing. It imports nothing from the loop. It holds the build to the card at H and names H, or, after a second approval of the same card, that one's commit. Else `could not judge:`, as today.
 ### What he is told
-- **`watch` says nothing when only main came in.**
-- **When the card differs,** it still assigns him on the pull request, once for each commit. If the pull request holds only the card: `Approve again`, then `Ready for review`, pressed anew (as a draft first), because the sessions end on `could not read:`. I ran it: a new start then works, with older records there too.
-- **If a build was pushed there,** no approval helps, as a start is then refused with `not only a card`. It says `Close this pull request`, and to approve the card in a new one, and never `Approve again`.
-- This changes the words that #527's card gave `watch`. That card is a record: do not edit it.
+- **`watch` says nothing of the approval when only main came in.** Otherwise, where log and review differ, it assigns him on the pull request, once for each commit and each advice.
+- **`Approve again`, only if a start would then work:** the pull request is still exactly the card, by its files and first line (`is_card`), and no start record holds the fingerprint of the card at C. Then he presses `Ready for review` anew (a draft first), as the session that this button started has ended.
+- **Else `Close this pull request`,** and approve `a new version` of the card in another one, never `Approve again`. That is so once the engineer took over the description, once a build is pushed, and after a rebase of the same card, whose start would be `already started`.
+- This changes the words that #527's card gave `watch`. That card is a record: do not edit it. A changed card whose approval GitHub dismissed is not this case: `still` says `changed since the approval`, as today.
 ### `planner.md`
-- For a card with `Start: when approved` it says `Right before every push`, and to ask `still` then, after all steps, and to push only on `go on:`. With an engineer's record on the issue the plan is over: push nothing, not even main, as the engineer brings that in. Today it asks before the first push and each hand-over only. The planner of #477 pushed 16 minutes after its engineer started.
+- For a card with `Start: when approved`, in one line: `Right before every push`, after all steps, look for an `engineer's record` on the issue for this card, then ask `still`. With a record the plan is over: push nothing, `not even main`, as the engineer brings that in. Else push only on `go on:`. Today it asks before the first push and each hand-over only. The planner of #477 pushed 16 minutes after its engineer started.
 ### Known, and how
-Ran: `still` on PR #564's real records, on main (`could not read:`, twice) and on my version (`go on:`, twice); `watch` without `--post` (`would tell: approve again (PR #564)`); 17 planted faults, 16 caught, and one that changes no answer. Read: the review of 19:22:45 names `c46f1f6`, the log then shows `79caf4c`, and the timeline has no dismissal; `loop-watch`'s log says `gh failed: …/issues/564/assignees`, and its workflow has only `pull-requests: read`. That the word `write` mends it is my reading, not tried. `main-check` was not run on #564. No test shows that a session does what a file says. The loop's tests skip Windows; `main-check`'s run there.
+Ran: `still` on PR #564's real records, on main (`could not read:`, twice) and on my version (`go on:`, twice); `watch` without `--post`, on main `would tell: approve again (PR #564)` and on mine `would tell: no pull request (#477)`; 23 planted faults, 22 caught, and one that changes no answer. Read: the review of 19:22:45 names `c46f1f6`, the log then shows `79caf4c`, and the timeline has no dismissal; `loop-watch`'s log says `gh failed: …/issues/564/assignees`, and its workflow has only `pull-requests: read`. That `write` mends it is my reading, not tried. `main-check` was not run on #564. No test shows that a session does what a file says. The loop's tests skip Windows; `main-check`'s run there.

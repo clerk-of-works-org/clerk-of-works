@@ -25,6 +25,7 @@ until_built = unittest.expectedFailure
 
 # The fixed words on the card. A test reads no others.
 AGAIN, PRESS, CLOSE = "approve again", "ready for review", "close this pull request"
+NEW_VERSION = "a new version"
 BEFORE_EVERY_PUSH = "right before every push"
 
 MOVED, STRAY = "e" * 40, "tools/one.py"
@@ -160,6 +161,8 @@ class StartTests(here.LoopTests):
             world.reviews[-1]["commit_id"] = FINAL
 
         refused("the review names an older commit than the log", named_older, (6,))
+        refused("the log does not show the later push yet", lambda world: world.pushes.pop(0), (6,))
+        refused("he took it back since", lambda world: world.event(world.reviews[-1]))
         refused("the branch held code too", held_more)
         refused("the branch held another card", held_another)
         refused("the branch held no card", held_none)
@@ -201,20 +204,37 @@ class StartTests(here.LoopTests):
         world.says("APPROVED", MOVED, 1200)
         self.assert_starts("E4, doing that helps", self.start(world))
 
-        world.reviews.pop()
-        world.builds(records[0]["html_url"], card=OTHER_CARD)
-        said = self.run_it(world, "watch", "--post")
-        self.assert_says("E4, built on already", cards.TOLD, said)
-        words = said.comments[0]["body"].lower().partition("-->")[2]
-        self.assertIn(CLOSE, words, "E4: no approval helps here")
-        self.assertNotIn(AGAIN, words, "E4: so none is asked for")
+        # No approval helps where a start would be refused after it.
+        for line in ("the engineer took the description over", "it is built", "it was rebased"):
+            with self.subTest(line):
+                world, records = self.started("E4")
+                world.brings_main_in(card=OTHER_CARD)
+                if line == "it is built":
+                    told = self.run_it(world, "watch", "--post").comments[0]
+                    told["user"] = cards.user(cards.BOT)
+                    world.data["comments"][str(CARD_PULL)] = [
+                        told | {"user": cards.user(cards.BOT)}
+                    ]
+                    world.builds(records[0]["html_url"], card=OTHER_CARD)
+                elif line == "it was rebased":  # the same card, on commits that are all new
+                    world.data["trees"][MOVED][CARD] = here.CARD_HERE
+                    world.data["parts"][MOVED] = []
+                else:
+                    world.pull["body"] = cards.report(records[0]["html_url"])
+                said = self.run_it(world, "watch", "--post")
+                self.assert_says(f"E4, {line}", cards.TOLD, said)
+                words = said.comments[0]["body"].lower().partition("-->")[2]
+                self.assertIn(CLOSE, words, f"E4, {line}")
+                self.assertIn(NEW_VERSION, words, f"E4, {line}: the same card starts nothing")
+                self.assertNotIn(AGAIN, words, f"E4, {line}")
 
     @until_built
     def test_e5_the_planner_asks_before_every_push(self):
         text = (cards.ROOT / "tools/loop/planner.md").read_text(encoding="utf-8")
         lines = [line for line in text.splitlines() if BEFORE_EVERY_PUSH in line.lower()]
         self.assertTrue(lines, f"E5: planner.md does not say `{BEFORE_EVERY_PUSH}`")
-        self.assertIn("`still`", lines[0], "E5: what to ask")
+        for words in ("`still`", "engineer's record", "not even main"):
+            self.assertIn(words, lines[0], "E5: what to look for, and what to leave")
 
 
 class CheckTests(here.CheckTests):
@@ -255,6 +275,10 @@ class CheckTests(here.CheckTests):
             with self.subTest(line):
                 self.setUp()
                 self.judge(f"N4, {line}", answer, self.crossed(**how))
+        self.setUp()
+        host = self.crossed()
+        host.timeline[0]["dismissed_review"]["dismissal_commit_id"] = None
+        self.judge("N4, he took it back since", base.WAITING, host)
         self.setUp()
         host = self.crossed()
         host.pushes[-1]["timestamp"] = "2026-01-01T09:20:00Z"
