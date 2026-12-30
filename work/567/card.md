@@ -9,7 +9,6 @@ Merge: Ryan
 | --- | --- | --- |
 | What the check prints before a start | nine settings, four of them commands | `yes: the settings agree` |
 | When something is wrong | the reasons, and the session ends | the same |
-| Who needs the full list | gets it | gets it |
 
 The cause is not proven. The last three reviewers (#274, #477, #569) say they were stopped. In the 20 builds before that, none started late.
 ## Must never happen
@@ -25,6 +24,7 @@ The cause is not proven. The last three reviewers (#274, #477, #569) say they we
 ## What this cannot do
 - **Promise that it helps.** Sessions still read the full list after the start, and offers before it. A stop could move there.
 - **Tell you of a stop.** `loop-watch` may, hours later.
+- **Keep Windows CI as quick.** The new test file moves others between machines, and one now nears its 20-minute limit (#354).
 ## Your steps, after the build is merged
 Not earlier: until then the new text ends every session silently.
 1. Put the build's new text into four saved tasks: engineer and reviewer, for merged and for approved cards. *Undo:* the old text.
@@ -57,4 +57,5 @@ Size counts code, documents and task notes, never tests. My throwaway version ch
 - Ran: on my version this card's tests pass, and so do those of #367, #369, #374, #418, #452, #476 and #527. 24 planted faults, at least one for each `must never` line, all caught. The first version of these tests missed three, which a fresh reader found. N1 is shown for #452's cases and seven more, not for every mix of settings, and no test changes the environment: no variable may switch the short answer on. On main an unknown option exits 2.
 - Ran, on the start records since 26 December: 20 builds began on a merge before 29 December 18:15, and each reviewer's record came 0.5 to 0.8 minutes after it. For #274 and #569 it took 7.9 and 4.8, and #477's came 14.7 after its engineer's. Challengers run on the same model, and those of #569 and #567 came after the usual 2 minutes.
 - Read: this planner's saved text has no project check, and this challenger says the same of its own. Neither was stopped. Not known: whether Clerk's note reached them before their start command, or whether auto mode itself changed that day.
+- Ran: CI deals the test files out in turn, so this new file moves 15 others onto Windows machine 2 (`windows (2)`). It took 927 to 1155 seconds on this branch's first three runs, and was cut off at 1200 on the fourth. On main it took 601 to 936. If it is cut off in the build, no test has failed: say so, and leave `ci.yml` alone. Sharing the files out better is #354.
 - Relayed: that the three were stopped, and what they quoted. No test shows what auto mode does, or that a session does what a text says. On Windows the test that runs the texts' command is skipped, and so are most of #452's cases of a missing setting.
