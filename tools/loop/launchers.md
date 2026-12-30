@@ -2,7 +2,7 @@
 
 A launcher starts an agent and gives it a text from below. [start.py](start.py) decides whether a build or a plan may start. [The card for #368](../../work/368/card.md) lists the set-up for builds and how to undo it, [the card for #418](../../work/418/card.md) that for plans, and [the card for #369](../../work/369/card.md) that for offers.
 
-`--short` makes the project check answer a yes in one line, so that a session reads no commands before it starts; the text for an offer keeps the full list. Save a text that holds it only while `project.py` on main has the option: without it the check exits 2, and every session ends without a word.
+`--short` makes the project check answer a yes in one line, so that a session reads none of the commands in the settings before it starts; the text for an offer keeps the full list. Save a text that holds it only while `project.py` on main has the option: without it the check exits 2, and every session ends without a word.
 
 ## The text to copy for a build
 
