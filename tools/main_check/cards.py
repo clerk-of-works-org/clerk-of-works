@@ -2,8 +2,9 @@
 that card's list. A card is an approved plan, and its list names the files its build may change.
 
 The settings say where a card is, never this file. Without their table `cards`, nothing here runs.
-The rule is work/398/card.md's, work/438/card.md's for a card with a second list, and
-work/527/card.md's for a card that is approved, and then built, in one pull request.
+The rule is work/398/card.md's, work/438/card.md's for a card with a second list,
+work/527/card.md's for a card that is approved, and then built, in one pull request, and
+work/569/card.md's for a push that brings main in after that approval.
 """
 
 import re
@@ -108,19 +109,31 @@ def _approved(
     path, own = card
     verdicts = [one for one in github.verdicts(pull.number) if one[0] in people]
     for who, state, commit, at, number in sorted(verdicts, key=lambda one: one[3:], reverse=True):
-        files = change.files(change.base(commit), commit)
-        alone = all(matches(file.path, own) for file in files)
-        if not alone or change.text(commit, path) is None:
+        if not _alone(change, commit, own) or change.text(commit, path) is None:
             continue
         stands = True
         if state == "DISMISSED":
             state, stands = github.dismissed(pull.number, number)
         if state != "APPROVED" or not stands:
             return None
-        if github.held(pull, at) != commit:
+        held = github.held(pull, at)
+        if held != commit and not _only_main_came(change, held, commit, own):
             raise Trouble("the push log and the approval of the card name different commits")
-        return who, commit
+        return who, held
     return None
+
+
+def _alone(change: Change, commit: str, own: list[str]) -> bool:
+    """Whether a commit changes only the card's own files against the main it holds."""
+    return all(matches(file.path, own) for file in change.files(change.base(commit), commit))
+
+
+def _only_main_came(change: Change, held: str, commit: str, own: list[str]) -> bool:
+    """Whether a push from the approved commit to this one, which holds a plan alone, only brought
+    main in. GitHub then moves the approval along, and the card is still the one that was read."""
+    if not change.holds(commit, held) or not _alone(change, held, own):
+        return False
+    return not any(matches(file.path, own) for file in change.files(held, commit))
 
 
 def _planning(cards: Cards, change: Change, files: list[File]) -> Compared | None:

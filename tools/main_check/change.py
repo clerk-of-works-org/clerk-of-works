@@ -48,7 +48,11 @@ class Change:
         return done.returncode, done.stdout.decode("utf-8", "backslashreplace")
 
     def holds_main(self) -> bool:
-        code, _ = self._git("merge-base", "--is-ancestor", self.main, self.commit, fine=(0, 1))
+        return self.holds(self.commit, self.main)
+
+    def holds(self, commit: str, part: str) -> bool:
+        """Whether one commit has the other in its history."""
+        code, _ = self._git("merge-base", "--is-ancestor", part, commit, fine=(0, 1))
         return code == 0
 
     def to_decide(self, settings: Settings) -> dict[str, list[str]]:
