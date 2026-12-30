@@ -62,6 +62,8 @@ class Project(unittest.TestCase):
         self.env = kept | {"PATH": f"{self.tool.parent}{os.pathsep}{kept['PATH']}"}
         self.env |= {"HOME": str(self.home), "CLERK_NO_UPDATE_CHECK": "1", "PYTHONUTF8": "1"}
         self.env |= {"GIT_CONFIG_NOSYSTEM": "1", "NO_PROXY": "127.0.0.1"}
+        nowhere, here = "http://127.0.0.1:9", "127.0.0.1"  # no test asks a real registry
+        self.env |= {"HTTPS_PROXY": nowhere, "https_proxy": nowhere, "no_proxy": here}
         for who in ("AUTHOR", "COMMITTER"):
             self.env |= {f"GIT_{who}_NAME": "Pat", f"GIT_{who}_EMAIL": "pat@example.org"}
 
@@ -222,6 +224,15 @@ class DoctorTests(Project):
         ):
             with self.subTest(what):
                 self.says_skipped(at, advice, "card, doctor (N2)")
+        with self.subTest("a branch with no commit yet"):
+            self.git(gone, "switch", "-q", "--orphan", "fresh")
+            self.before(gone)
+            self.says_skipped(gone, 'set `base = "master"`', "card, doctor (N2)")
+        with self.subTest("a name that a shell would run"):
+            odd = self.clone(self.remote("a$(x)"))
+            self.before(odd)
+            self.says_skipped(odd, "set `base` to your main branch", "card, message")
+            self.assertNotIn("$(", self.clerk(odd, "deps"), "card, message: only plain names")
         with self.subTest("small point 5"):
             first = self.clerk(noted, "doctor").splitlines()[0]
             self.assertEqual(first, "info set-up: no CI found", "card, small point 5")
@@ -308,6 +319,19 @@ class MessageTests(Project):
         said = self.clerk(at, "deps")
         self.assertNotIn("cannot find", said, "card, message: a slash in the name")
         self.assertIn("all found", said)
+        for named, setting in ((["--base", "origin/main"], None), ([], "origin/main")):
+            with self.subTest("a branch that is called origin/main", setting=setting):
+                other = self.clone(self.remote("main", "feat"), "-b", "feat")
+                self.before(other)
+                self.commit(other, "requirements.txt", "acme==1.0\n")
+                self.git(
+                    other, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/origin/main"
+                )
+                if setting:
+                    path = other / CONFIG
+                    path.write_text(path.read_text().replace(UNSET, f'base = "{setting}"'))
+                said = self.clerk(other, "deps", *named)  # no registry answers here
+                self.assertIn("1 not looked up", said, "card, message (N3): it is not the base")
         with self.subTest("the remote comes first"):  # its own copy is behind, or not its own
             self.commit(at, "a.py", SMELL)
             self.git(at, "push", "-q", "--no-verify", "origin", "feat:release/1.0")
