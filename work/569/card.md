@@ -23,11 +23,11 @@ PR #564 is stuck this way. A trial answers `go on:` for both its records.
 **Merging takes the advice.**
 1. **May main come in after your yes?** (a) Yes, if the card's files are the same and nothing else came along. Main may hold code you had not seen, as today. **Advice: a.** (b) No: each such push needs your approval again.
 2. **Mend `main-check` too?** The issue does not name it. (a) Yes, or the finished build cannot be merged. **Advice: a.** (b) On its own card.
-3. **Let `loop-watch` reach you?** Its last three runs could not assign you on #564, so you were told nothing. (a) It may write to pull requests, which allows more than assigning. **Advice: a.** (b) No, and you hear nothing when this goes wrong.
+3. **Let `loop-watch` reach you?** Its last three runs could not assign you on #564, so you were told nothing. (a) It may write to pull requests: more than assigning. **Advice: a.** (b) No: you hear nothing.
 ## What this cannot do
 - **Stop a planner from pushing.** It looks first, but a push takes minutes. One in that gap is harmless if it only brings main in.
 - **Bring back #564's finished build.** It was never pushed.
-- **Show it in the story at once.** Until the build is pushed, the story calls your approval missing.
+- **Show it in the story** before the build is pushed.
 ## Your steps, after the build
 1. **Decision 3:** in `.github/workflows/loop-watch.yml` change `pull-requests: read` to `write`. *Undo:* change it back.
 2. **#564:** start an engineer with its record's link on #477, and a reviewer once the description names that record. Until then you may be told `no pull request`.
