@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       issues: write # the comment, and who is assigned
-      pull-requests: read # the cards, their reviews and the builds
+      pull-requests: write # the cards, their reviews and the builds
       contents: read # main's files, and the push log
     steps:
       # The default branch's copy, whatever branch the run was started on by hand.
