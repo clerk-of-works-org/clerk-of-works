@@ -24,7 +24,7 @@ The cause is not proven. The last three reviewers (#274, #477, #569) say they we
 ## What this cannot do
 - **Promise that it helps.** Sessions still read the full list after the start, and offers before it. A stop could move there.
 - **Tell you of a stop.** `loop-watch` may, hours later.
-- **Keep Windows CI as quick.** One more test file, and one machine nears its 20-minute limit (#354).
+- **Keep Windows CI as quick.** One machine now nears its 20-minute limit (#354).
 ## Your steps, after the build is merged
 Not earlier: until then the new text ends every session silently.
 1. Put the build's new text into four saved tasks: engineer and reviewer, for merged and for approved cards. *Undo:* the old text.
