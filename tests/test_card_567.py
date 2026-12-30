@@ -96,6 +96,10 @@ class Card567(settings.Tools):
             self.edit(tools, settings.FILE, *change)
             full = Both().settings(tools, self.checkout(HERE))
             self.assertEqual(6, full.exit, f"a case of its own, {name}: {full.text[-300:]}")
+        tools = self.tools()
+        (tools / settings.CHECK).unlink()
+        full = Both().settings(tools, self.checkout("https://github.com/acme/widgets"))
+        self.assertEqual(4, full.exit, "a wrong origin, in a project without main-check")
         self.assertEqual({0, 4, 6}, {full.exit for full, _ in asked}, "every kind of answer")
         # On Windows #452 skips most of its cases of a missing setting.
         self.assertGreater(len(asked), 25 if os.name == "nt" else 60, "the cases that ran")
@@ -124,6 +128,16 @@ class Card567(settings.Tools):
         lines = [f"<{one}>: {(settings.OURS | held)[one]}\n" for one in settings.PLACES]
         said = self.ask(self.tools(), self.checkout(HERE))
         self.assertEqual((0, "".join(lines)), (said.exit, said.text), "N3: the listing")
+        tools, other = self.tools(), self.checkout("https://github.com/acme/widgets")
+        self.edit(tools, settings.CHECK, r'people = \["RyxnThompson"\]', 'people = ["ada"]')
+        said = self.ask(tools, other)
+        no = "no: main-check lets ada decide, not RyxnThompson alone; this checkout is of "
+        no += f"acme/widgets, and the settings are for {cards.REPO}\n"
+        self.assertEqual((4, no), (said.exit, said.text), "N3: a no, with two reasons")
+        self.edit(tools, settings.FILE, r"(?m)^clerk = .*$", "")
+        said = self.ask(tools, other)
+        lost = "could not read: `clerk` in tools/loop/project.toml is missing, or is not one line "
+        self.assertEqual((6, f"{lost}of text\n"), (said.exit, said.text), "N3: a missing key")
 
     def test_n3_whoever_needs_the_listing_still_asks_for_it(self):
         """A control: it passes today, and has to go on passing."""
@@ -170,7 +184,8 @@ class Card567(settings.Tools):
                     line = line.replace("python3", f"'{sys.executable}'")
                     done = subprocess.run(["sh", "-c", line], capture_output=True,
                                           encoding="utf-8", timeout=120)  # fmt: skip
-                    said = done.stdout + done.stderr
+                    said = done.stdout
+                    self.assertEqual("", done.stderr, "Done: the answer goes to stdout")
                     self.assertEqual(code, done.returncode, f"Done: the exit code. {said[-300:]}")
                     if code:
                         self.assertIn("acme/widgets", said, "Done: the reason is still given")
