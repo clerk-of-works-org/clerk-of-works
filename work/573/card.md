@@ -63,4 +63,4 @@ Size counts all but tests. My throwaway version changed 158 lines, and the whole
 
 `configuration.md` says that `init` writes `base`.
 ### Known, and how
-Ran on main `0e204de`: every row of the first table, the clone of one branch, and small point 2. Read: the others. 22 faults planted, all caught. No test shows hooks from outside the repository, a missing hook beside a missing base, a name that starts with `-`, `base = "origin/main"` in the fetch advice, or that a page is clear. Only the page test runs on Windows.
+Ran on main `0e204de`: every row of the first table, the clone of one branch, and small point 2. Read: the others. 27 faults planted, all caught. No test shows hooks from outside the repository, a missing hook beside a missing base, a name that starts with `-`, `base = "origin/main"` in the fetch advice, or that a page is clear. Only the page test runs on Windows.

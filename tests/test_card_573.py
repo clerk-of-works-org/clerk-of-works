@@ -319,18 +319,28 @@ class MessageTests(Project):
         said = self.clerk(at, "deps")
         self.assertNotIn("cannot find", said, "card, message: a slash in the name")
         self.assertIn("all found", said)
-        for named, setting in ((["--base", "origin/main"], None), ([], "origin/main")):
-            with self.subTest("a branch that is called origin/main", setting=setting):
-                other = self.clone(self.remote("main", "feat"), "-b", "feat")
+        for by, name in (  # each is also the name of a branch that somebody pushed to origin
+            ("--base", "origin/main"),
+            ("--base", "topic/x"),
+            ("--base", "upstream/main"),
+            ("config", "origin/main"),
+            ("config", "upstream/main"),
+            ("config", "refs/remotes/origin/main"),
+        ):
+            with self.subTest("a name that keeps today's lookup", by=by, name=name):
+                remote = self.remote("main", "feat")
+                other = self.clone(remote, "-b", "feat")
+                self.git(other, "remote", "add", "upstream", remote.as_uri())
+                self.git(other, "fetch", "-q", "upstream")
+                self.git(other, "branch", "-q", "--no-track", "topic/x", "origin/main")
                 self.before(other)
                 self.commit(other, "requirements.txt", "acme==1.0\n")
-                self.git(
-                    other, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/origin/main"
-                )
-                if setting:
+                self.git(other, "push", "-q", "--no-verify", "origin", f"HEAD:refs/heads/{name}")
+                if by == "config":
                     path = other / CONFIG
-                    path.write_text(path.read_text().replace(UNSET, f'base = "{setting}"'))
-                said = self.clerk(other, "deps", *named)  # no registry answers here
+                    path.write_text(path.read_text().replace(UNSET, f'base = "{name}"'))
+                said = self.clerk(other, "deps", *(["--base", name] if by == "--base" else []))
+                # No registry answers here. Judged by the pushed branch, nothing would be new.
                 self.assertIn("1 not looked up", said, "card, message (N3): it is not the base")
         with self.subTest("the remote comes first"):  # its own copy is behind, or not its own
             self.commit(at, "a.py", SMELL)
