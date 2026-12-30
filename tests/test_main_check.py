@@ -1188,7 +1188,7 @@ class SuiteTests(unittest.TestCase):
             "print('ran 1'); print('ran 30')": (0, "tests that ran: 30"),
             "import sys; print('ran 3', file=sys.stderr)": (0, "tests that ran: 3"),
             "print('ran 3'); print('ran 0')": (1, f"no pass: the tests did not say {none}"),
-            "print('ran 4', end='\\r\\n')": (0, "tests that ran: 4"),
+            "import sys; sys.stdout.buffer.write(b'ran 4\\r\\n')": (0, "tests that ran: 4"),
             "print('it ran 3')": (1, f"no pass: the tests did not say {silent}"),
             "print('ran 3'); raise SystemExit(7)": (1, "no pass: a command ended with exit code 7"),
         }
