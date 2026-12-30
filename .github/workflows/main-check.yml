@@ -1,0 +1,17 @@
+# never merge: test for issue 364. The same file name as the real one, on another branch.
+name: main-check
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  sign-in:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.MAIN_CHECK_CLIENT_ID }}
+          permission-checks: write
+      - run: echo "SIGNED IN AS THE APP"
