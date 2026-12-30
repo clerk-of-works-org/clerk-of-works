@@ -1,0 +1,60 @@
+# Card for #567: the project check can answer in one line
+**Outcome.** A build's session reads one line, and no commands, before it starts. We then see whether reviewers still get stopped.
+
+Start: when merged
+Merge: Ryan
+
+## Now, and after
+| | Now | After |
+| --- | --- | --- |
+| What the check prints before a start | nine settings, four of them commands | `yes: the settings agree` |
+| When something is wrong | the reasons, and the session ends | the same |
+| Who needs the full list | gets it | gets it |
+
+The cause is not proven. Since 29 December, 18:15, all three reviewers were stopped. In the 20 builds before that, none started late.
+## Must never happen
+- **N1.** A session goes on where today's check ends it, or a reason is lost. `test_n1_*`
+- **N2.** The yes holds a setting. `test_n2_*`
+- **N3.** The full list changes, or somebody who needs it gets the short answer. `test_n3_*`
+- **N4.** The start command is reworded, or the check left out. `test_n4_*`
+## Decisions for Ryan
+**Merging takes the advice.**
+1. **Change the text for plans too?** The issue does not say. (a) Yes: it has the same check and needs only yes or no. **Advice: a.** (b) No: once saved, it could stop challengers in the same way.
+2. **Clerk's note on secret variables is the second suspect.** Change it now? (a) No: one change at a time, or we cannot tell which helped. **Advice: a.** (b) Yes, on its own card. Every user of Clerk sees that note.
+3. **Should the yes say whose project it is?** (a) No: you no longer see it in the session before the start. **Advice: a.** (b) Yes, but then settings are read again.
+## What this cannot do
+- **Promise that it helps.** Sessions still read the full list after the start, so a stop could move there.
+- **Tell you of a stop.** `loop-watch` may, hours later.
+## Your steps, after the build is merged
+Not earlier: until then the new text ends every session without a word.
+1. Put the build's new text into four saved tasks: engineer and reviewer, both kinds. *Undo:* the old text.
+2. Watch the next three reviewers. Each should post its start record within 3 minutes of the engineer's, without your yes.
+3. **All three did:** close #567, then save the plan's text for planner and challenger. **One was stopped:** this did not fix it. Write on #567 what the session quoted. Clerk's note is then the next suspect.
+
+## For the engineer
+```loop-build
+engineer: settings
+reviewer: settings
+size: warn 90, block 150
+first-line: Refs #567
+files: tools/loop/project.py, tools/loop/launchers.md, tests/test_card_567.py, .clerk/state/567/
+```
+Size counts code, documents and task notes, never tests. My throwaway version changed 15 lines. In `tests/test_card_567.py` only the marks come off: delete each `@until_built` line and the line that defines `until_built`. No earlier card's test changes. Any other file: stop and ask. `Refs`, as the issue stays open until three reviewers have started.
+### `tools/loop/project.py`
+- **A new option, `--short`,** beside `--checkout`. On exit 0 it prints exactly `yes: the settings agree`, one line, and nothing else. The words are fixed, so that no value of a setting can come before a start: commands and names there are what auto mode may take for planted instructions.
+- **Everything else is the same with it:** every check is made, and `no:` (exit 4) and `could not read:` (exit 6) print the same text as without it. So decide only what a yes prints, after the answer is known, and never skip a check for it.
+- **Without it nothing changes,** by a single byte. It must be asked for: `engineer.md`, `reviewer.md`, `interface.md`, the offer's text and all tasks saved today run the check without it, and the first four need the listing.
+- Say in the module's docstring and in `--help` what it is for.
+### `tools/loop/launchers.md`
+- **In step 2 of the build's text and of the plan's text,** the command becomes `(cd <folder> && python3 -m tools.loop.project --checkout <the folder you stand in> --short)`. The option goes last, as #452's test looks for the words before it. Nothing else in the two texts changes: not the start command, and not `end on anything but exit 0`. The text for an offer stays, as its last step needs `<install>` and `<set-up>`.
+- **Outside the texts, one or two sentences:** what `--short` is for, and that a text with it is saved only once main has the option. An older `project.py` exits 2 on it, and the session ends without a word. The same happens if this build is ever reverted while the new text is saved.
+### Not in this build
+- An allow rule for the start command, a new wording of it, or a check left out: the issue rules them out.
+- Clerk's note (`secrets_notice` in `src/clerk_of_works/guards.py`): decision 2. The full listing in step 3 of `engineer.md` and `reviewer.md`: the issue keeps it.
+### Ways compared
+- **Do nothing:** each reviewer may wait for his yes. **Send the output to a file in the text:** no code, but the reasons for a no are lost. **Make the short answer the default:** the saved build tasks need no change, but the saved offer loses its listing, and tests of #452 change. **An option:** chosen, and what the issue asks for. It costs the four saved tasks.
+### Known, and how
+- Ran: on my version this card's tests pass, and so do those of #367, #369, #374, #418, #452, #476 and #527. 16 planted faults, all caught. On main an unknown option exits 2.
+- Ran, on the start records since 26 December: 20 builds began on a merge before 29 December 18:15, and each reviewer's record came 0.5 to 0.8 minutes after it. For #274 and #569 it took 7.9 and 4.8, and #477's came 14.7 after its engineer's. Challengers run on the same model, and those of #569 and #567 came after the usual 2 minutes.
+- Read: this planner's saved text has no project check. Not known: whether the challengers' has one, whether Clerk's note reached them before their start command, or whether auto mode itself changed that day.
+- Relayed: what the stopped sessions quoted. No test shows what auto mode does, or that a session does what a text says. The test that runs the texts' command skips Windows.
