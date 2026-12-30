@@ -9,11 +9,13 @@ are there, or that a session does what engineer.md says.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 from datetime import datetime, timedelta
@@ -69,7 +71,7 @@ def answer(*machines: tuple[int, str], waited: int = 0) -> str:
 
 class Case(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
 
@@ -125,13 +127,16 @@ class Shares(Case):
     @until_built
     def test_n2_a_new_file_runs_and_a_line_for_a_lost_one_does_no_harm(self):
         self.built("N2")
-        files = dict.fromkeys(("test_a", "test_b", "test_new", "deep/__init__", "deep/test_c"), "")
+        files = dict.fromkeys(
+            ("test_a", "test_b", "test_new", "test-odd", "deep/__init__", "deep/test_c"), ""
+        )
         times = 'other = 5\n\n[seconds]\n"tests/test_a.py" = 50\n"tests/test_gone.py" = 90\n'
         found = self.shares(self.project(files, times), 2)
         self.assertEqual(
             [["tests/test_a.py"],
              ["tests/deep/test_c.py", "tests/test_b.py", "tests/test_new.py"]],
-            [sorted(share) for share in found],
+            found,
+            "test-odd.py is none of `test_files()`, and equal times go by name",
         )  # fmt: skip
 
     @until_built
@@ -150,10 +155,15 @@ class Runs(Case):
         self.built("N3")
         slow = PASSES.replace("import unittest\n", "import time\nimport unittest\n", 1)
         good = {"test_slow": slow + "time.sleep(6)\n", "test_good": PASSES + "pass\n"}
-        bad = {"test_bad": PASSES + "self.fail('no')\n", "test_torn": "import nothing_here\n"}
+        bad = {
+            "test_bad": PASSES + "self.fail('the reason')\n",
+            "test_dies": "import os\n" + PASSES + "os._exit(3)\n",
+            "test_torn": "import nothing_here\n",
+        }
         folder = self.project(good | bad, "other = 5\n\n[seconds]\n")
         done = call(folder, "run", 1, 1)
         self.assertEqual(1, done.returncode, done.stdout)
+        self.assertIn("the reason", done.stdout + done.stderr, "a test's own output is kept")
         for name in good | bad:
             path = f"tests/{name}.py"
             started = done.stdout.find(f"running {path}")
@@ -163,11 +173,40 @@ class Runs(Case):
             self.assertEqual(name == "test_slow", int(took[1]) >= 6, took[0])
             failed = done.stdout.find(f"{FAILED} {path}\n")
             self.assertEqual(name in bad, started < failed < took.start(), f"{path}: at once")
+        times = [int(x) for x in re.findall(r'(?m)^"tests/.*" = (\d+)$', done.stdout)]
+        self.assertEqual(sorted(times, reverse=True), times, "slowest first")
         last = done.stdout.strip().splitlines()[-1]
-        self.assertTrue(last.startswith("not OK") and "test_bad" in last and "test_torn" in last)
+        self.assertTrue(last.startswith("not OK") and all(name in last for name in bad), last)
         for name in bad:
             (folder / "tests" / f"{name}.py").unlink()
         self.assertEqual(0, call(folder, "run", 1, 1).returncode)
+
+    @until_built
+    def test_n5_the_log_of_a_machine_that_is_cut_off_holds_all_until_then(self):
+        self.built("N5")
+        waits = (
+            "import time\nfrom pathlib import Path\n" + PASSES + "Path('begun').touch()\n"
+            "        end = time.monotonic() + 30\n"
+            "        while time.monotonic() < end and not Path('stop').exists():\n"
+            "            time.sleep(0.05)\n"
+        )
+        files = {"test_bad": PASSES + "self.fail('no')\n", "test_waits": waits}
+        folder = self.project(files, 'other = 5\n\n[seconds]\n"tests/test_bad.py" = 9\n')
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}  # it would hide it
+        with (folder / "log").open("wb") as log:
+            words = [sys.executable, f"tools/{SCRIPT}", "run", "1", "1"]
+            running = subprocess.Popen(words, cwd=folder, env=env, stdout=log, stderr=log)
+            try:
+                end = time.monotonic() + WAIT
+                while not (folder / "begun").exists() and time.monotonic() < end:
+                    time.sleep(0.05)
+            finally:
+                running.kill()
+                running.wait()
+                (folder / "stop").touch()
+        said = (folder / "log").read_text(encoding="utf-8", errors="replace").splitlines()
+        self.assertIn(f"{FAILED} tests/test_bad.py", said)
+        self.assertIn("running tests/test_waits.py", said)
 
     @until_built
     def test_n2_n3_each_machine_runs_its_own_files_and_no_other(self):
@@ -177,35 +216,36 @@ class Runs(Case):
         ran = [re.findall(r"(?m)^running (\S+)$", call(folder, "run", k, 2).stdout) for k in (1, 2)]
         self.assertEqual(self.shares(folder, 2), ran)
         self.assertEqual([2, 1], [len(share) for share in ran])
-        for machine, of in ((0, 5), (6, 5)):
-            with self.subTest(machine=machine):
-                self.assertNotEqual(0, call(ROOT, "run", machine, of).returncode)
+        for command in ("list", "run"):
+            for machine, of in ((0, 5), (6, 5)):
+                with self.subTest(command=command, machine=machine):
+                    self.assertNotEqual(0, call(ROOT, command, machine, of).returncode)
 
 
 class Says(Case):
     @until_built
     def test_n5_a_cut_off_is_told_from_a_failure_and_a_cancel(self):
         self.built("N5")
-        ended = (156, "success"), (913, "cancelled"), (893, "failure"), (300, "cancelled")
+        ended = ((156, "success"), (913, "cancelled"), (893, "failure"), (300, "cancelled"),
+                 (900, "cancelled"), (905, "failure"))  # fmt: skip
         said = self.say(answer(*ended), 15)
-        self.assertEqual(["windows (2)"], self.told(said, OUT), said)
+        out = ["windows (2)", "windows (5)", "windows (6)"]
+        self.assertEqual(out, self.told(said, OUT), said)
         self.assertIn(f"`{FAILED}`", said, "a failure before the cut-off is not hidden")
-        for name in ("windows (3)", "windows (4)"):
-            self.assertIn(name, said)
+        self.assertIn("bring main in", said)
+        wrong = [f"windows ({k})" for k in (2, 3, 4, 5, 6)]
+        self.assertEqual(wrong, self.told(said, "::error::"))
         self.assertEqual([], self.told(self.say(answer(*ended), 20), OUT))
         queued = self.say(answer((156, "success"), waited=1500))
         self.assertEqual([], self.told(queued, OUT), "it never started")
         self.assertIn("windows (9)", queued)
 
     @until_built
-    def test_more_than_half_the_limit_is_said_of_each_machine(self):
+    def test_a_slow_machine_is_said(self):
         self.built("Half")
         said = self.say(answer((1155, "success"), (601, "success"), (600, "success")))
         self.assertEqual(["windows (1)", "windows (2)"], self.told(said, HALF), said)
-
-    @until_built
-    def test_one_much_slower_machine_is_said_once(self):
-        self.built("Uneven")
+        self.assertEqual(["windows (1)"], self.told(self.say(answer((1200, "success"))), HALF))
         slow = [(s, "success") for s in (594, 1155, 765, 577, 466)]
         even = [(s, "success") for s in (771, 703, 670, 513, 411)]
         self.assertEqual(["windows (2)"], self.told(self.say(answer(*slow)), UNEVEN))
@@ -216,12 +256,15 @@ class Says(Case):
     @until_built
     def test_n4_an_answer_that_cannot_be_read_is_said_and_harms_nothing(self):
         self.built("N4")
-        running = answer((9, "success")).replace(
-            '"completed_at": "', '"completed_at": null, "x": "'
-        )
-        for text in (None, "", "not json", "[]", '{"message": "Not Found"}', answer(), running):
+        lost = answer((9, "success")).replace('"completed_at": "', '"completed_at": null, "x": "')
+        for text in (None, "", "not json", "[]", '{"message": "Not Found"}', answer(), lost):
             with self.subTest(text=text and text[:30]):
                 self.assertIn(UNREAD, self.say(text).lower())
+        jobs = json.loads(answer((913, "cancelled"), (300, "success")))
+        jobs["jobs"][-1]["completed_at"] = None
+        said = self.say(json.dumps(jobs), 15)
+        self.assertEqual(["windows (1)"], self.told(said, OUT), "one lost time hides no other")
+        self.assertEqual(["windows (2)"], self.told(said, UNREAD))
 
 
 class Texts(Case):
@@ -240,20 +283,26 @@ class Texts(Case):
         )
         for step in steps[1:-1]:
             self.assertIn("\n        continue-on-error: true\n", step, "N4: it only says")
-            self.assertRegex(step, r"\n        timeout-minutes: [12]\n", "N4: nor may it hang")
-        self.assertEqual(4, len(steps), "a checkout, a step that says, and the one that decides")
+            self.assertRegex(step, r"\n        timeout-minutes: 1\n", "N4: nor may it hang")
+        self.assertEqual(5, len(steps), "a checkout, one that reads, one that says, the last")
         self.assertIn("GH_TOKEN: ${{ github.token }}", steps[2])
-        self.assertRegex(
-            steps[2], r"\n          gh api .*\|\| true\n", "`say` runs after a failed read"
-        )
+        self.assertNotIn("token", steps[3], "the pull request's own code runs without it")
+        self.assertIn("/actions/runs/${{ github.run_id }}/jobs?per_page=100", steps[2])
+        saved = re.search(r"\n        run: gh api .* > (\S+)\n", steps[2])[1]
         self.assertIn("\n      actions: read", steps[0])
         self.assertIn("\n    if: always()\n", f"\n{steps[0]}")
         self.assertNotIn("continue-on-error", machines, "N3")
-        self.assertRegex(machines, rf"mise exec -- python tools/{re.escape(SCRIPT)} run ")
+        self.assertIn("shard: [1, 2, 3, 4, 5, 6, 7, 8]\n", machines, "decision 1")
+        self.assertNotIn("SHARD_", machines, "the times replace the lists")
+        run = rf'run: mise exec -- python tools/{re.escape(SCRIPT)} run "\$(\w+)" "\$(\w+)"\n'
+        one, of = re.search(run, machines).groups()
+        self.assertIn(f"          {one}: ${{{{ matrix.shard }}}}\n", machines)
+        self.assertIn(f"          {of}: ${{{{ strategy.job-total }}}}\n", machines, "one place")
+        self.assertIn("\n        shell: bash\n", machines, "$NAME is empty in PowerShell")
         self.assertNotIn("write", re.sub(r"#.*", "", text), "no new right to write")
         minutes = re.search(r"(?m)^    timeout-minutes: (\d+)$", machines)[1]
-        said = rf"\n          python3 tools/{re.escape(SCRIPT)} say .*--limit {minutes}\n"
-        self.assertRegex(steps[2], said, "both name one limit")
+        said = f"\n        run: python3 tools/{SCRIPT} say {saved} --limit {minutes}\n"
+        self.assertIn(said, steps[3], "both name one limit, and one file")
         guide = (TOOLS / "loop" / "engineer.md").read_text(encoding="utf-8")
         step = re.search(r"(?ms)^9\. .*?(?=^10\. )", guide)[0]
         rule = [x for x in re.split(r"(?<=\.) ", step) if OUT in x or "runs out again" in x]
