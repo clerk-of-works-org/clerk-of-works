@@ -71,21 +71,25 @@ def _approved(desk: Desk, pull: dict, since: datetime, found: Found, post: bool)
         # The push log can be behind for a moment, so this waits as long as a start does.
         wait_for = timedelta(minutes=desk.settings()[1])
         if since <= crossed.at <= datetime.now(UTC) - wait_for:
-            return _tell_crossed(Card(desk, number, issue), crossed.commit, post)
+            return _tell_crossed(desk, pull, crossed, post)
         return []
     if card.approval and card.decided >= since:
         found.setdefault(issue, {})[InPlace] = number
     return []
 
 
-def _tell_crossed(card: Card, commit: str, post: bool) -> list[str]:
+def _tell_crossed(desk: Desk, pull: dict, crossed: Crossed, post: bool) -> list[str]:
     """Once for each commit and each advice. A new approval is asked for only if a start would then
-    work: nothing but the card is there, and none has started from the card at that commit."""
-    desk, number = card.desk, card.pull["number"]
-    card.head = card.merge = commit
-    comments = desk.comments(card.issue)
-    begun = any(card.started(role, comments) for role in card.pair)
+    work: nothing but the card is there, and none has started from it as it was or is now."""
+    number, commit, begun = pull["number"], crossed.commit, False
+    for version in (commit, pull["head"]["sha"]):
+        card = Card(desk, number, issue_of(pull))
+        card.head = card.merge = version
+        comments = desk.comments(card.issue)
+        begun = begun or any(card.started(role, comments) for role in card.pair)
     advice = AGAIN if card.is_card(card.pull) and not begun else CLOSE
+    if advice == CLOSE and not crossed.in_log:  # the log is behind, and the build may be healthy
+        raise desk.records.fail("the push log", f"it does not show {commit[:7]} yet")
     mark = f"{ask.NOTE}{advice} {commit} -->"
     if mark in ask.notes(desk, desk.comments(number)):
         return []
