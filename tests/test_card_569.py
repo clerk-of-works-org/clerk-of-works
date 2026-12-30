@@ -21,8 +21,6 @@ from tests import test_card_527 as here
 from tests import warm_gh
 from tests.test_card_368 import CARD, CARD_PULL, FINAL, ISSUE, OWNER
 
-until_built = unittest.expectedFailure
-
 # The fixed words on the card. A test reads no others.
 AGAIN, PRESS, CLOSE = "approve again", "ready for review", "close this pull request"
 NEW_VERSION = "a new version"
@@ -102,7 +100,6 @@ class StartTests(here.LoopTests):
             said = self.run_it(world, "still", str(record["id"]))
             self.assert_says(f"{line}, the {role}", cards.GO_ON, said)
 
-    @until_built
     def test_e1_a_build_goes_on_when_a_push_only_brought_main_in(self):
         world, records = self.started("E1")
         world.brings_main_in()
@@ -115,7 +112,6 @@ class StartTests(here.LoopTests):
         record = self.assert_starts("E1, it came before the start", self.start(world))
         self.assertIn(f"git show {FINAL}:{CARD}", record["body"], "E1: what the branch held then")
 
-    @until_built
     def test_e2_a_second_approval_of_the_same_card_ends_no_build(self):
         world, records = self.started("E2")
         world.brings_main_in()
@@ -171,7 +167,6 @@ class StartTests(here.LoopTests):
         refused("the log cannot be read", lambda world: world.data["fail"].append(
             f"activity?[('ref', 'refs/heads/{world.pull['head']['ref']}')]#1"), (6,))  # fmt: skip
 
-    @until_built
     def test_e3_the_story_names_the_version_that_he_read(self):
         world, records = self.started("E3")
         world.brings_main_in()
@@ -187,7 +182,6 @@ class StartTests(here.LoopTests):
         self.assertRegex(said, rf"(?m)^Approval to build: yes, .*{FINAL[:7]}", "E3, the plan")
         self.assertRegex(said, r"(?m)^Approval to merge: missing", "E3, not yet the build")
 
-    @until_built
     def test_e4_he_is_told_what_helps_and_nothing_when_nothing_is_wrong(self):
         world, records = self.started("E4")
         world.brings_main_in()
@@ -229,7 +223,6 @@ class StartTests(here.LoopTests):
                 self.assertIn(NEW_VERSION, words, f"E4, {line}: the same card starts nothing")
                 self.assertNotIn(AGAIN, words, f"E4, {line}")
 
-    @until_built
     def test_e5_the_planner_asks_before_every_push(self):
         text = (cards.ROOT / "tools/loop/planner.md").read_text(encoding="utf-8")
         lines = [line for line in text.splitlines() if BEFORE_EVERY_PUSH in line.lower()]
@@ -237,7 +230,6 @@ class StartTests(here.LoopTests):
         for words in ("`still`", "engineer's record", "not even main"):
             self.assertIn(words, lines[0], "E5: what to look for, and what to leave")
 
-    @until_built
     def test_e7_the_readme_of_main_check_gives_the_same_advice(self):
         text = (cards.ROOT / "tools/main_check/README.md").read_text(encoding="utf-8")
         self.assertNotIn(OLD_ADVICE, text, "E7: it is no longer so")
@@ -262,7 +254,6 @@ class CheckTests(here.CheckTests):
         host.reviews[0]["commit_id"] = moved
         return host
 
-    @until_built
     def test_e6_main_check_holds_the_build_to_the_card_he_read(self):
         check = self.judge("E6, only main came in", base.PASSES, self.crossed())
         self.assert_first("E6, it kept to its card", lists.names_all(lists.RIGHT), check)
