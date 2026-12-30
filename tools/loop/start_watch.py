@@ -2,7 +2,7 @@
 
 loop-watch.yml runs it every half hour, as the workflow's own account, so it does not depend on
 the sessions it watches. Each thing is told once. The cards say what: work/368/card.md,
-work/418/card.md and work/527/card.md.
+work/418/card.md, work/527/card.md and work/569/card.md.
 """
 
 import argparse
@@ -20,11 +20,16 @@ TRIES = timedelta(hours=HOURS)
 UNREAD = "GitHub's records of it could not all be read"
 NEVER, LOST = "nothing started", "no pull request"
 STOPPED, TURN = "the loop stopped", "your turn"
-AGAIN = "approve again"
+AGAIN, CLOSE = "approve again", "close this pull request"
 UNPRESSED = "`Ready for review` is not pressed on it"
 CROSSED = (
-    "A push crossed your approval, so nothing shows which version of the card you read, and "
-    "nothing starts. Read the card as it is now, then approve it."
+    "A push crossed your approval, so nothing shows which version of the card you read. Read the "
+    "card as it is now, and approve it. Then make this pull request a draft and press "
+    "`Ready for review` anew, as the sessions that it started have ended."
+)
+USELESS = (
+    "A push crossed your approval, and no approval here can start a build any more. Approve a new "
+    "version of the card in another pull request: the same card would start nothing."
 )
 Kind = tuple[str, str, str]  # which, what tells this one from the next of its kind, and the words
 Found = dict[int, dict[type[Card], int]]  # each issue's pull requests to look at, by their kind
@@ -58,7 +63,7 @@ def watch(desk: Desk, options: argparse.Namespace) -> tuple[str, str]:
 
 def _approved(desk: Desk, pull: dict, since: datetime, found: Found, post: bool) -> list[str]:
     """Add an open pull request whose card the owner approved there to what is looked at. Where
-    nothing shows which version that was, they are told on the pull request."""
+    nothing shows which version that was, they are told on the pull request what helps."""
     if not is_open_one(desk, pull):
         return []
     number, issue = pull["number"], issue_of(pull)
@@ -68,21 +73,33 @@ def _approved(desk: Desk, pull: dict, since: datetime, found: Found, post: bool)
         # The push log can be behind for a moment, so this waits as long as a start does.
         wait_for = timedelta(minutes=desk.settings()[1])
         if since <= crossed.at <= datetime.now(UTC) - wait_for:
-            return _ask_again(desk, number, crossed, post)
+            return _tell_crossed(desk, pull, crossed, post)
         return []
     if card.approval and card.decided >= since:
         found.setdefault(issue, {})[InPlace] = number
     return []
 
 
-def _ask_again(desk: Desk, number: int, crossed: Crossed, post: bool) -> list[str]:
-    mark = f"{ask.NOTE}{AGAIN} {crossed.commit} -->"
+def _tell_crossed(desk: Desk, pull: dict, crossed: Crossed, post: bool) -> list[str]:
+    """Once for each commit and each advice. A new approval is asked for only if a start would then
+    work: nothing but the card is there, and none has started from it as it was or is now."""
+    number, commit, begun = pull["number"], crossed.commit, False
+    for version in (commit, pull["head"]["sha"]):
+        card = Card(desk, number, issue_of(pull))
+        card.head = card.merge = version
+        comments = desk.comments(card.issue)
+        begun = begun or any(card.started(role, comments) for role in card.pair)
+    advice = AGAIN if card.is_card(card.pull) and not begun else CLOSE
+    if advice == CLOSE and not crossed.in_log:  # the log is behind, and the build may be healthy
+        raise desk.records.fail("the push log", f"it does not show {commit[:7]} yet")
+    mark = f"{ask.NOTE}{advice} {commit} -->"
     if mark in ask.notes(desk, desk.comments(number)):
         return []
     if post:
         desk.assign(number)
-        desk.comment(number, f"{mark}\n**Approve again.** {CROSSED}\n")
-    return [f"{AGAIN} (PR #{number})"]
+        words = CROSSED if advice == AGAIN else USELESS
+        desk.comment(number, f"{mark}\n**{advice.capitalize()}.** {words}\n")
+    return [f"{advice} (PR #{number})"]
 
 
 def _look(
