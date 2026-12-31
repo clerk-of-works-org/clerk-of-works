@@ -140,7 +140,9 @@ class CardTests(unittest.TestCase):
                 self.repo.main = self.repo.change({path: text})
                 changed = self.repo.change({first + "x" * first.endswith("/"): "b"})
                 github = self.pull(changed, f"Refs #{issue} (the build)")
-                check = self.look("N3", PASSES, github, cards=SHOWN)
+                # The check's own code always waits (issue #477), whatever a card says.
+                own = first.startswith("tools/main_check/")
+                check = self.look("N3", WAITING if own else PASSES, github, cards=SHOWN)
                 self.assert_first("N3", cards.names_all(issue), check)
 
     def test_n3_other_blocks_and_words_about_files_do_not_spoil_a_card(self):
