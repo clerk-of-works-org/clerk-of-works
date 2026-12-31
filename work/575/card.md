@@ -36,7 +36,7 @@ engineer: settings
 reviewer: settings
 size: warn 170, block 230
 first-line: Closes #575
-files: src/clerk_of_works/checks/provenance.py, src/clerk_of_works/config.py, src/clerk_of_works/rules.py, src/clerk_of_works/setup.py, src/clerk_of_works/templates/config.toml, README.md, docs/explanation/runtime-guards.md, docs/how-to/handle-a-wrong-finding.md, docs/how-to/set-up-a-project.md, docs/reference/checks.md, docs/reference/configuration.md, changelog.d/575.added.md, evals/cases/branch-commit-named-with-the-settings-of-init.toml, evals/cases/index.txt, tests/test_card_575.py, tests/test_card_510.py, .clerk/state/575/
+files: src/clerk_of_works/checks/provenance.py, src/clerk_of_works/config.py, src/clerk_of_works/rules.py, src/clerk_of_works/setup.py, src/clerk_of_works/templates/config.toml, README.md, docs/explanation/evidence.md, docs/explanation/runtime-guards.md, docs/how-to/handle-a-wrong-finding.md, docs/how-to/set-up-a-project.md, docs/reference/checks.md, docs/reference/configuration.md, changelog.d/575.added.md, evals/cases/branch-commit-named-with-the-settings-of-init.toml, evals/cases/index.txt, tests/test_card_575.py, tests/test_card_510.py, .clerk/state/575/
 ```
 Size counts all but tests and evals, this card's own lines too (60). My throwaway version changed 65 lines beside them. In `tests/test_card_575.py` only the marks come off. If Ryan chose anything but (a), or another file is needed: stop and ask.
 ### The one earlier test that changes
@@ -55,6 +55,6 @@ Size counts all but tests and evals, this card's own lines too (60). My throwawa
 ### Doctor
 If the config exists and the level is `"off"`, written or not, one line that starts `info commits made without Clerk's hooks` and says that a person sets `require_checked = "notice"` under `[provenance]` in `.clerk/config.toml` `after everyone and the pipeline upgrade`. `info`, not `fix`: it may be off on purpose.
 ### The pages
-`checks.md` (the rule's row, default still `off`, and the sentence that no other rule can be a notice), `configuration.md`, `set-up-a-project.md` under "Add the pipeline", `runtime-guards.md`, `handle-a-wrong-finding.md`, `README.md` and `clerk explain` say the new value, that the line is not proof, and that a revert can lack it. Today's row says that such a commit "was made without the clerk's git hooks", which is untrue of a revert.
+`checks.md` (the rule's row, default still `off`, and the sentence that no other rule can be a notice), `configuration.md`, `set-up-a-project.md` under "Add the pipeline", `runtime-guards.md`, `handle-a-wrong-finding.md`, `README.md` and `clerk explain` say the new value, that the line is not proof, and that a revert can lack it. `evidence.md` gets a line for the new setting: the trial of 0.11.0 on 30 December missed this commit (#575). Today's row says that such a commit "was made without the clerk's git hooks", which is untrue of a revert.
 ### Known, and how
 Ran on main `14f8b0d`: the first table's "Now"; which hooks git starts for a commit, `--no-verify`, revert, cherry-pick (keeps the line it had) and rebase; 0.11.0 on the new value. Not run: that GitLab and Azure DevOps give website commits the person's own address. 26 faults planted, all caught. No test shows that a page is clear, or the advice on the pipeline. The test that starts with `clerk init` does not run on Windows.
