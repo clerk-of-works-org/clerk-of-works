@@ -50,7 +50,7 @@ For a Python project with a `src` folder, write `code = ["src/<package>", "tests
 | `order.toml` | `order`, the project's own issues in the order to offer them, and `[after]`, which of them wait for others. Without the file no order is kept: nothing is offered, and any merged request starts |
 | `carry.toml` | `ci`: the project's own steps, each with the CI checks that show it. Name only `test` and names from `[steps]`, and none that the project lacks, or nothing is carried. `defining`: see below |
 | `loop_guard/config.toml` | `trusted_authors`, `agent_authors`, `former_repositories`, where a name left there still leads here, and `required_checks` |
-| `main_check/config.toml` | `app`, `people`, `defining`, `judge` and `tests`. A project without main-check deletes the file |
+| `main_check/config.toml` | `app`, `people`, `defining`, `judge`, `tests` and `ordinary`, and how the tests run, under `[suite]`. How the tools are installed is in `main_check/setup/action.yml`. A project without main-check deletes the file |
 
 **`in_place` in `main_check/config.toml`,** under `[cards]`, turns on cards that are approved, and then built, in one pull request. Its value is the exact line `Start: when approved`. Without it such a card starts nothing, because nothing would say that a build changed its card.
 

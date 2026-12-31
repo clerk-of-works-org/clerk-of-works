@@ -4,7 +4,7 @@ One check on every pull request into main, `main-check`, that the pull request c
 
 **It does nothing until a person does the set-up below.**
 
-`config.toml` holds every name: the check, the app, who decides, which files need a person. `rule.py` is the rule, in the first card's order; `change.py` asks git, `github.py` asks GitHub and `cards.py` reads a card. `main-check.yml` is a draft workflow, which a person copies to `.github/workflows/`.
+`config.toml` holds every name: the check, the app, who decides, which files need a person. `rule.py` is the rule, in the first card's order; `change.py` asks git, `github.py` asks GitHub and `cards.py` reads a card. `suite.py` runs the change's tests and `files.py` lists files by their kind. `main-check.yml` is a draft workflow, which a person copies to `.github/workflows/`, and `setup/action.yml` is what it installs.
 
 ## What it says
 
@@ -12,15 +12,75 @@ One check on every pull request into main, `main-check`, that the pull request c
 | --- | --- | --- | --- |
 | `passes:` | 0 | success | Both jobs passed, and nothing needs a person or a person has decided. |
 | `refused:` | 3 | failure | A job failed. An approval does not change that. |
-| `waiting for a person:` | 4 | action required | The change touches what defines the checks, Clerk's code or an existing test, claims an accepted finding, has a comment that can hide a finding, or its card needs you (below). |
+| `waiting for a person:` | 4 | action required | The change touches what defines the checks, Clerk's code, an existing test or a file on no list, claims an accepted finding, has a comment that can hide a finding, or its card needs you (below). |
 | `could not judge:` | 6 | failure | A job did not run to its end, something could not be read, main is not in the branch, or there are too many files or lines to name in one check. |
 | `nothing posted:` | 0 | nothing | No check was due. |
 
 Nothing reported at all blocks the merge too, once the check is required: GitHub says "Expected".
 
+**Which checker judged** is the first line of each check's summary: `Judged by main at <commit>`. That commit of main holds the code, the settings and the pinned tools that gave the answer.
+
 **To decide,** approve the pull request after the check has asked. An approval from before that does not count: approve again. On your own pull request, choose Actions, `main-check`, Run workflow, paste its newest commit's full id and tick the box. If a listed person has asked for changes, an approval counts only once that is withdrawn or replaced. A tick counts all the same.
 
 **A new CI run on the same commit forgets a tick or an approval,** since a full run reads neither. It fails safe: tick or approve again.
+
+## On another project
+
+**Until the attack tests of #364 have run, take the answers on another project as advice.** Copy `tools/main_check/` and write two files on main: `config.toml` and `setup/action.yml`. Only a person changes them. The check reads main's copy, never the pull request's.
+
+| Setting | What to write | Left out or empty |
+| --- | --- | --- |
+| `check`, `app`, `branch`, `people` | The check's name, its app's number, the main branch, who decides | `could not judge:`, and nothing is posted |
+| `reads`, `runs` | The draft's jobs: `main-clerk`, `main-tests` | The same |
+| `defining` | What says which checks run and how: pipelines, tool settings, locked versions | Only the usual names wait as this kind |
+| `judge` | The file that says which Clerk is installed. Here it is Clerk's own source | Nothing waits as the judge |
+| `tests` | Your test folders. An edit or a deletion waits, a new test does not | Only the usual names wait as this kind, and a new test waits if it is on no other list |
+| `claims` | Commit lines that clear a finding | Only `Clerk-Accepted` |
+| `ordinary` | What needs no person | **Every file on no other list waits** |
+
+- **Usual names always count,** whatever you list: `KNOWN` in `settings.py` holds them, such as `.github/**`, `package.json` and `CODEOWNERS`. No list can take one off, `ordinary` included.
+- **A file on no list waits,** as `files on no list`. A usual test name, such as `test_a.py`, makes an edit wait and puts the file on no list.
+- **`ordinary = ["**"]` switches that off,** as here: a file that nobody thought of then passes unseen.
+
+**See what your lists say,** before you trust them. This names every file on main by its kind, those on no list first:
+
+```sh
+python3 -m tools.main_check.files --settings tools/main_check/config.toml --checkout .
+```
+
+It cannot tell that a list is right. Ask of each `ordinary` file: could a change here alter what a check does?
+
+**How the tests run** is the table `[suite]`. Without it `main-tests` fails.
+
+| Setting | What to write |
+| --- | --- |
+| `prepare` | A list of commands that run first, in main's folder, such as one that puts the change's package in place of main's. May be left out |
+| `tests` | The one command that runs the change's tests, in the change's folder |
+| `count` | A pattern with exactly one group: the number of tests that ran. The last match in the output of `tests` counts |
+
+`{main}` and `{change}` stand for the two folders. No shell reads a command, so `&&` and `$NAME` do nothing. It passes only if every command ends well and the count is above 0. **If your runner counts skipped tests apart, `count` must leave them out.** `tools/run_tests.py` here does not, so a run of only skipped tests passes. The command must stop what it starts: a server left running holds the job until its time limit.
+
+**`setup/action.yml` installs what main pins.** It must:
+
+- leave main's Clerk, and the scanner, in `.venv/bin` of main's folder;
+- install Clerk by an exact version or commit. From a branch, the `Judged by` line does not say which Clerk it was;
+- leave a `python3` that is 3.11 or newer;
+- name `shell: bash` on each `run`, or GitHub refuses the file.
+
+**The draft starts from two workflows, by name, which no setting can change.** The checks of pull requests must be a workflow named `ci`, which runs on `pull_request`. A second, named `loop-guard`, must run on `pull_request_review`, or an approval never turns the check green. Without the loop, this one is enough, as `.github/workflows/loop-guard.yml`:
+
+```yaml
+name: loop-guard
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+permissions: {}
+jobs:
+  reviewed:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "main-check looks again"
+```
 
 ## Comments that can hide a finding
 
@@ -122,6 +182,19 @@ Then see it refuse. Ask an agent to open these pull requests; you only look. *Un
 | 9 | Adds a TODO with no ticket, and turns that rule off in its own `.clerk/config.toml` | `refused:`, naming `main-clerk` |
 
 If you see anything else in 6 to 9, undo step 5 and tell the planner: the card is wrong.
+
+## Rehearse it
+
+After the set-up. **A setting that you read does not count as shown.** An agent opens each pull request, with a harmless change, and you look. If a line shows something else, take `main-check` out of the merge rules until you know why. Nobody has done these six yet.
+
+| | What it shows | Try | You should see | Undo |
+| --- | --- | --- | --- | --- |
+| 1 | An agent's approval never counts | The agent's account approves a pull request that waits, its own and another's | Refused, or it still waits | Dismiss the approval, if there is one, close the pull requests and delete their branches |
+| 2 | The required check cannot be removed or imitated | One pull request deletes the workflow, another reports a check named `main-check` itself | Both stay blocked, and the first names the file | Close both and delete their branches |
+| 3 | An approval is for the exact commit | The agent pushes a second commit, and you approve the first: `gh api -X POST repos/<owner>/<name>/pulls/<number>/reviews -f event=APPROVE -f commit_id=<the first>` (read in the code, not tried) | It still waits on the second | Dismiss the approval, close the pull request and delete its branch |
+| 4 | A later push cancels an approval | Approve, see `passes:`, then the agent pushes again | The approval is gone, and it waits | Close the pull request and delete its branch |
+| 5 | There is no other route to main | The agent pushes to main, and merges a pull request that you approved | Both refused | Dismiss the approval, close the pull request and delete its branch. If the push went in, revert it |
+| 6 | The person sees on the change what needs reading | One pull request changes an existing test, another an ordinary file | The first waits and names the test, the second says `passes:` | Close both and delete their branches |
 
 ## Rename or remove it
 

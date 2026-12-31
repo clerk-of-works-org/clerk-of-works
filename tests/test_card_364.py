@@ -51,6 +51,7 @@ defining = ["ci/**", "lock.toml"]
 judge = ["judge/**"]
 tests = ["checks/**"]
 claims = ["Finding-Accepted"]
+ordinary = ["**"]
 """
 READ_KEY, CHECK_KEY = "stand-in-for-reading", "stand-in-for-the-app"
 FILES = {"ci/build.yml": "a", "lock.toml": "a", "checks/test_a.py": "a", "src/a.py": "a"}
@@ -920,12 +921,13 @@ class CardTests(unittest.TestCase):
         draft = (FOLDER / "main-check.yml").read_text(encoding="utf-8")
         own = tomllib.loads((FOLDER / "config.toml").read_text(encoding="utf-8"))
         each = dict(re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", draft))
-        main = r'"\$GITHUB_WORKSPACE/'
-        runner = rf'{main}\.venv/bin/python" {main}tools/run_tests\.py"'
+        runner = "{main}/.venv/bin/python {main}/tools/run_tests.py"
+        self.assertEqual(runner, own["suite"]["tests"], "E6: it is main's copy")
         for name in own["runs"]:
-            self.assertRegex(each[name], runner, f"E6: {name} runs main's copy")
-            in_change = r'(?s)cd "\$RUNNER_TEMP/change"\n.*' + runner
-            self.assertRegex(each[name], in_change, f"E6: {name} runs it on the change")
+            suite = "python3 -m tools.main_check.suite"
+            self.assertIn(suite, each[name], f"E6: {name} runs what main's settings say")
+            in_change = '--change "$RUNNER_TEMP/change"'
+            self.assertIn(in_change, each[name], f"E6: {name} runs it on the change")
             self.assertNotIn("discover", each[name], f"E6: {name} has no other way")
 
 
