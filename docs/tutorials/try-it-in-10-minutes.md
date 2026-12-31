@@ -105,6 +105,8 @@ The commit records it, so reviewers and CI can see it. An agent seen running `cl
 
 Start Claude Code, Copilot or Kiro and ask it to build something. You will mostly not notice the clerk. When the agent tries something it should not, such as writing a secret, editing a protected file with its edit tool or installing a package that does not exist, the action is blocked and the agent is told why and how to fix it. A shell command that changes a protected file runs, and in most cases is reported straight after. It also warns the agent as its context fills up, and sends it back, up to three times by default in a session, when it says it is finished while blocking checks fail.
 
+A commit is not checked for packages that do not exist. To look up the ones that your branch adds, run `clerk deps`; the pipeline below runs it too.
+
 You do not need to learn the commands. The `AGENTS.md` file that `clerk init` created already teaches your agent what to run and when. You can also tell the agent directly: "run `clerk check`, `clerk coverage` and `clerk mutate` before you say you are done."
 
 If your agent is started from a desktop app (VS Code, Kiro IDE or WSL remote), ask it to run `clerk doctor`. Desktop apps may not pass on your shell's PATH, and then the hooks cannot find `clerk`.

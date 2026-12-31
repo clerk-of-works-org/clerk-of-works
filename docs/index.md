@@ -4,7 +4,7 @@ description: "What Clerk of Works does and how its documentation is organised."
 icon: lucide/house
 ---
 
-AI coding tools are fast but unreliable: they invent package names, leave secrets in code, delete tests to make things pass, and declare the job done when it is not. Clerk of Works catches those mistakes with deterministic checks that run inside the agent as it works, before each commit, and in CI once you add it.
+AI coding tools are fast but unreliable: they invent package names, leave secrets in code, delete tests to make things pass, and declare the job done when it is not. Clerk of Works catches those mistakes with deterministic checks that run inside the agent as it works, before each commit, and in CI once you add it. A commit does not look for invented packages, as that needs the network: the agent's installs, CI and `clerk deps` do.
 
 It works with any coding agent (Claude Code, GitHub Copilot, Kiro, or anything that uses git). The command is `clerk`.
 

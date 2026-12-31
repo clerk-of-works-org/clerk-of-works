@@ -143,7 +143,6 @@ class Project(unittest.TestCase):
 
 @needs_sh
 class NewProjectTests(Project):
-    @unittest.expectedFailure
     def test_a_new_config_names_the_main_branch_as_the_pipeline_does(self):
         card = "card, set-up: a new config names the main branch"
         self.git(self.home, "config", "--global", "init.defaultBranch", "master")
@@ -163,7 +162,6 @@ class NewProjectTests(Project):
             self.init(at)
             self.assertEqual(self.base(at), "trunk", card)
 
-    @unittest.expectedFailure
     def test_a_push_from_a_new_project_is_judged(self):
         for branch in ("master", "release/1.0"):
             with self.subTest(branch):
@@ -202,7 +200,6 @@ class NewProjectTests(Project):
 
 @needs_sh
 class DoctorTests(Project):
-    @unittest.expectedFailure
     def test_doctor_never_says_ok_for_checks_that_are_skipped(self):
         noted = self.clone(self.remote("master"))
         unnoted = self.clone(self.remote("master"))
@@ -240,7 +237,6 @@ class DoctorTests(Project):
             end = self.init(unnoted).partition("\nNot protected yet:\n")[2]
             self.assertIn(f"  - {SKIPPED}: ", end, "card, doctor: init ends with the same point")
 
-    @unittest.expectedFailure
     def test_a_clone_without_main_is_told_how_to_fetch_it(self):
         remote = self.remote("main", "feat")
         at = self.clone(remote, "--single-branch", "-b", "feat")
@@ -286,7 +282,6 @@ class DoctorTests(Project):
 
 @needs_sh
 class MessageTests(Project):
-    @unittest.expectedFailure
     def test_the_message_says_how_to_put_it_right(self):
         card, start = "card, message", "cannot find base branch"
         at = self.clone(self.remote("master"))
@@ -309,7 +304,6 @@ class MessageTests(Project):
             path.write_text(path.read_text().replace(UNSET, 'base = "master"'))
             self.assertNotIn(start, self.clerk(at, "deps"), card)
 
-    @unittest.expectedFailure
     def test_a_name_with_a_slash_is_found_on_the_remote(self):
         remote = self.remote("release/1.0", "feat")
         at = self.clone(remote, "-b", "feat")  # so no local branch is called release/1.0
@@ -351,7 +345,6 @@ class MessageTests(Project):
             self.assertNotIn("a.py", said, "card, message: judged by an old local copy")
             self.assertEqual(code, 0, said)
 
-    @unittest.expectedFailure
     def test_a_missing_package_is_not_counted_as_found(self):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -367,7 +360,6 @@ class MessageTests(Project):
 
 
 class PageTests(unittest.TestCase):
-    @unittest.expectedFailure
     def test_the_pages_say_what_is_true(self):
         def read(rel: str) -> str:
             return " ".join((HERE / rel).read_text(encoding="utf-8").split())
