@@ -13,6 +13,8 @@ from clerk_of_works import git
 
 # The names that Clerk writes into a file: GitHub and Azure read other characters as patterns.
 PLAIN = re.compile(r"[A-Za-z0-9._/-]+")
+# How a name starts that says itself where git finds it, whatever the remotes are called.
+_PLACES = ("refs/", "heads/", "tags/", "remotes/", "origin/")
 _SETTING = "under `[team]` in .clerk/config.toml"
 
 
@@ -50,8 +52,7 @@ def find(root: Path, name: str, remote: str, named: bool = False) -> str:
     """
     on_remote = "/" not in name
     if not on_remote and not named:
-        says_where = ("refs/", "origin/", *(f"{r}/" for r in remotes(root)))
-        on_remote = not name.startswith(says_where)
+        on_remote = not name.startswith((*_PLACES, *(f"{r}/" for r in remotes(root))))
     for candidate in (f"{remote}/{name}", name) if on_remote else (name,):
         if git.run(root, "rev-parse", "--verify", "-q", candidate, check=False).strip():
             return candidate
@@ -59,10 +60,11 @@ def find(root: Path, name: str, remote: str, named: bool = False) -> str:
 
 
 def fix(root: Path, name: str, remote: str, named: bool = False) -> str:
-    """How to put it right that ``find`` finds nothing; "" while no branch has a commit."""
+    """How to put it right that ``find`` finds nothing; "" while nothing has a commit."""
     if named:
         return "run `git fetch`, or name a branch or commit that is here"
-    if not git.run(root, "for-each-ref", "--count=1", "refs/heads", "refs/remotes", check=False):
+    places = ("refs/heads", "refs/remotes", "refs/tags")  # a clone of a tag has no branch
+    if not git.run(root, "for-each-ref", "--count=1", *places, check=False):
         return ""
     there = remotes(root)
     told = from_git(root, remote, there)
@@ -75,11 +77,11 @@ def fix(root: Path, name: str, remote: str, named: bool = False) -> str:
 
 def _fetch(root: Path, name: str, remote: str, there: list[str]) -> str:
     """The command that brings the base here, also in a clone of one branch; "" if none does."""
-    name = name.removeprefix("refs/remotes/")
+    name = name.removeprefix("refs/").removeprefix("remotes/")
     # A base such as `upstream/main` is looked for there, whatever remote this branch has.
     owner = max((r for r in there if name.startswith(f"{r}/")), key=len, default=remote)
     branch = name.removeprefix(f"{owner}/")
-    if owner not in there or branch.startswith(("refs/", "origin/")):
+    if owner not in there or branch.startswith(_PLACES):
         return ""
     if not (_advisable(owner) and _advisable(branch)):
         return ""
