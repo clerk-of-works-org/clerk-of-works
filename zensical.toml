@@ -77,6 +77,7 @@ nav = [
       "explanation/product-principles.md",
       "explanation/how-this-repository-builds-itself.md",
       "explanation/who-decides.md",
+      "explanation/loop-threat-model.md",
     ] },
   ] },
   { "Changelog" = "https://github.com/clerk-of-works-org/clerk-of-works/blob/main/CHANGELOG.md" },

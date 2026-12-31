@@ -86,4 +86,10 @@ Background reading on how the clerk works and why it was built that way.
 
     Who is accountable for a plan, a merge and a release here, and what the record of it shows.
 
+-   :lucide-link:{ .lg .middle } **[What the binding and the loop protect](loop-threat-model.md)**
+
+    ---
+
+    What holds the required check and the agents' loop, and where only an instruction does.
+
 </div>
