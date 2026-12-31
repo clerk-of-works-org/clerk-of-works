@@ -148,7 +148,7 @@ tokens: in the tokens comment
    (cd <folder> && python3 -m tools.loop.wait ci --issue <n> --since <since> --until <until> --commit <full commit>)
    ```
 
-   If a check fails because of your change, fix it, do step 6 again, push, and replace the Evidence section and block with what `text` now prints. That is not a round. If one fails for another reason, or never starts, read the list of checks yourself, and stop if you cannot explain it.
+   If a check fails because of your change, fix it, do step 6 again, push, and replace the Evidence section and block with what `text` now prints. That is not a round. If `windows` says that a machine `ran out of time`, look in its log for a line that starts `failed:`, which is a failed test. With none, bring main in as in step 6, which runs it once more. If main has not moved, or it runs out again, stop and say so. If one fails for another reason, or never starts, read the list of checks yourself, and stop if you cannot explain it.
 10. When CI is green, run `git fetch origin main && git merge-base --is-ancestor origin/main HEAD`. If it fails, main has moved: go back to step 6, in the same round, with `carry` from step 14 before its steps. Then check the block against what you measured. It must exit 0; if the repository name is refused, add `--repo <other-repository>`. **In a plan:** [planner.md](planner.md).
 
     ```sh
