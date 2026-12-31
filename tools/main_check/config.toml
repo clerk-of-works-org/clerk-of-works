@@ -26,9 +26,19 @@ judge = ["src/clerk_of_works/**"]
 tests = ["tests/**", "evals/**"]
 # Commit trailers that clear a finding, though the branch wrote them.
 claims = ["Clerk-Accepted"]
+# Everything else. This switches off the rule that a file on no list waits for a person: a file
+# that nobody thought of passes unseen here, unless settings.py knows its name.
+ordinary = ["**"]
 
 [cards]
 card = "work/{issue}/card.md"
 own = ["work/{issue}/card.md", "tests/test_card_{issue}.py"]
 block = "loop-build"
 in_place = "Start: when approved"
+
+# How the tests run. `{main}` is main's folder and `{change}` the change's. No shell reads these.
+[suite]
+# The change's package takes the place of main's, or the tests would test main.
+prepare = ["mise exec -- uv pip install --no-config --no-deps --python .venv --editable {change}"]
+tests = "{main}/.venv/bin/python {main}/tools/run_tests.py"
+count = '^Ran (\d+) tests'

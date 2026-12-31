@@ -6,13 +6,15 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-from tools.main_check.settings import Settings, Trouble, matches
+from tools.main_check.settings import KNOWN, Settings, Trouble, matches
 
 SECONDS = 120
 # The kinds of change that a person decides on, in the order they are shown.
 CHECKS, JUDGE = "what defines the checks", "the judge's own code"
 TESTS, CLAIMS = "existing tests", "accepted findings"
 HIDES = "comments that can hide a finding"
+NO_LIST = "files on no list"
+ORDINARY = "ordinary"  # no kind that a person decides on
 # What such a comment holds: the scanner's in any letter case, Clerk's own exactly. In parts, so
 # that this file holds neither.
 SCANNERS, CLERKS = "no" + "sem", "clerk:" + "allow-secret"
@@ -57,15 +59,13 @@ class Change:
 
     def to_decide(self, settings: Settings) -> dict[str, list[str]]:
         """Each kind of change that needs a person, with its files or lines, quoted."""
-        found: dict[str, list[str]] = {CHECKS: [], JUDGE: [], TESTS: [], CLAIMS: [], HIDES: []}
+        order = (CHECKS, JUDGE, TESTS, CLAIMS, HIDES, NO_LIST)
+        found: dict[str, list[str]] = {kind: [] for kind in order}
         for file in self.files():
             how, path, *_ = file
-            if matches(path, settings.defining):
-                found[CHECKS].append(f"{quoted(path)} ({how})")
-            if matches(path, settings.judge):
-                found[JUDGE].append(f"{quoted(path)} ({how})")
-            if matches(path, settings.tests) and how != "added":
-                found[TESTS].append(f"{quoted(path)} ({how})")
+            for kind in kinds(path, settings):
+                if kind != ORDINARY and (kind, how) != (TESTS, "added"):
+                    found[kind].append(f"{quoted(path)} ({how})")
             found[HIDES] += [f"{quoted(path)} {where}" for where in self._hiding(file)]
         for name in settings.claims:
             found[CLAIMS] += [f"{quoted(name)}: {quoted(line)}" for line in self._trailers(name)]
@@ -92,6 +92,11 @@ class Change:
             same = was[:3] == now[:3]
             files.append(File(how, path, old if same else "", new if text else ""))
         return files
+
+    def paths(self) -> list[str]:
+        """Every file of the commit."""
+        _, out = self._git("ls-tree", "-r", "-z", "--name-only", "--full-tree", self.commit)
+        return out.split("\0")[:-1]
 
     def text(self, commit: str, path: str) -> str | None:
         """The text of a card in a commit, or None when no such file is there."""
@@ -137,6 +142,22 @@ class Change:
         form = f"--format=%(trailers:key={name},valueonly,separator=%x0a)"
         _, out = self._git("log", "-z", form, f"{self.main}..{self.commit}")
         return [line for line in re.split(r"[\0\n]", out) if line.strip()]
+
+
+def kinds(path: str, settings: Settings) -> list[str]:
+    """Each kind that a file of this name is of, whatever a change does to it."""
+    # A link or a submodule in the place of a protected folder has the folder's name alone.
+    folder = f"{path}/"
+    guarded = {CHECKS: settings.defining, JUDGE: settings.judge}
+    found = [k for k, names in guarded.items() if matches(path, names) or matches(folder, names)]
+    lists = {TESTS: settings.tests, ORDINARY: settings.ordinary}
+    found += [kind for kind, names in lists.items() if matches(path, names)]
+    if not found:
+        found = [NO_LIST]
+    usual = KNOWN["tests"]
+    if TESTS not in found and (matches(path, usual) or matches(folder, usual)):
+        found.append(TESTS)  # by its name alone, so it may be on no list as well
+    return found
 
 
 def _counts_below(line: str) -> bool:
