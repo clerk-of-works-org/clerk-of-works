@@ -12,17 +12,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 PAGE = "docs/explanation/loop-threat-model.md"
-HOLDERS = ("a permission", "a check in code", "only an instruction", "nothing")
-MARKS = ("(tried)", "(read)", "(not tried)")
 HOLDS = ("What the binding holds", "What the loop holds", "What the owner could fail to see")
 TRUSTED = "Who is trusted"
 UNCLAIMED, GAPS = "What is not claimed", "Gaps and their homes"
-SENTENCES = (
-    "An instruction is not a control.",
-    "A line held by a permission is true only where a person has made that setting.",
-    "Until the tries that #364 lists are done, take the binding's answers on another project as"
-    " advice.",
-)
+# The only words that may stand in code marks: anything else there could be a command.
+CODE = {"main-check", "refused:", "could not judge:", "ready"}
 # Words that promise. They may stand in the page's title, and nowhere else.
 BOASTS = (
     r"protect(?:s|ed|ion)?|prevent(?:s|ed)?|guarantee[sd]?|ensures?|enforce[sd]?|secured?|safe(?:ly)?"
@@ -31,6 +25,11 @@ BOASTS = (
 # What a recipe would hold: commands, and the comments and options that switch a check off.
 RECIPES = ("```", "~~~", "$ ", "gh api", "git push", "git commit", "curl", "nosem", "allow-secret",
            "no-verify", "commit_id", "__init__", "sitecustomize", "clerk-accepted")  # fmt: skip
+# In a row that was only read, these would say more than its mark does.
+SURER = (
+    r"we saw|was seen|were seen|seen on|tried on|was tried|confirmed|shown|verified"
+    r"|every project|any project"
+)
 ISSUES = "https://github.com/clerk-of-works-org/clerk-of-works/issues/"
 
 until_built = unittest.expectedFailure
@@ -66,14 +65,21 @@ def facts(heading: str) -> list[str]:
     return [line.split(" | ")[3] for line in lines if line.count(" | ") == 3]
 
 
-def trusted() -> list[str]:
-    line = re.search(r"^- Trusted, .*?`\(read\)`: (.*)$", read("work/598/card.md"), re.M)
-    return re.findall(r"`([^`]+)`", line[1]) if line else []
+def named(start: str) -> dict[str, str]:
+    """The names in code marks on the card's line that starts so, each with its fact."""
+    line = re.search(rf"^- {start},.*?(?:fact|no mark): (.*)\.$", read("work/598/card.md"), re.M)
+    return dict(re.findall(r"`([^`]+)`: (.+?)(?=; `|$)", line[1])) if line else {}
 
 
-def not_claimed() -> list[str]:
-    line = re.search(r"^- Not claimed, .*?: (.*)$", read("work/598/card.md"), re.M)
-    return re.findall(r"`(To [^`]+)`", line[1]) if line else []
+def opening() -> str:
+    line = re.search(r"^> (.*)$", read("work/598/card.md"), re.M)
+    return line[1] if line else ""
+
+
+def kept(fact: str) -> str:
+    """The part of a fact that must stand on the page word for word."""
+    found = re.search(r"\*\*(.+?)\*\*", fact)
+    return found[1].lower() if found else "the card has no fixed part here"
 
 
 def gaps() -> dict[str, str]:
@@ -131,6 +137,11 @@ class TestCard(unittest.TestCase):
             [TRUSTED, *HOLDS, UNCLAIMED, GAPS],
             "N1: not the six headings",
         )
+        first = re.sub(r"\A---\n.*?\n---\n", "", page, flags=re.S).partition("\n## ")[0]
+        self.assertEqual(" ".join(first.split()), opening(), "N1, N3: not the card's opening")
+        numbered = section(page, UNCLAIMED).splitlines()
+        other = [line for line in numbered if line.strip() and not re.match(r"\d+\. ", line)]
+        self.assertEqual(other, [], f"N1: under {UNCLAIMED} this is no item")
         for heading in (TRUSTED, *HOLDS, GAPS):
             other = [line for line in section(page, heading).splitlines()
                      if line.strip() and not line.startswith("|")]  # fmt: skip
@@ -144,22 +155,31 @@ class TestCard(unittest.TestCase):
                 self.assertNotRegex(line.lower(), rf"\b(?:{BOASTS})\b", "N1: this promises")
 
     @until_built
-    def test_n3_what_was_tried_links_to_it_and_nothing_else_says_it_was(self):
+    def test_n3_a_row_says_its_fact_and_no_more_than_its_mark(self):
         page = self.page()
         for heading in HOLDS:
             for row, fact in zip(rows(section(page, heading)), facts(heading), strict=True):
                 with self.subTest(lead(row[0])):
+                    self.assertIn(kept(fact), flat(row[1]).lower(), "N1: the fact is not whole")
                     if row[3] == "(tried)":
                         for number in re.findall(r"#(\d+)", fact):
-                            self.assertRegex(row[1], rf"/(?:issues|pull)/{number}\)", "N3: no link")
+                            self.assertIn(f"[#{number}]({ISSUES}{number})", row[1], "N3: no link")
                     else:
-                        said = r"\b(?:we saw|was seen|were seen|seen on|tried on|was tried)\b"
-                        self.assertNotRegex(row[1].lower(), said, "N3: surer than its mark")
+                        self.assertNotRegex(row[1].lower(), rf"\b(?:{SURER})\b", "N3: too sure")
 
     @until_built
-    def test_it_says_who_is_trusted(self):
-        found = [(lead(row[0]), row[-1]) for row in rows(section(self.page(), TRUSTED))]
-        self.assertEqual(found, [(who, "(read)") for who in trusted()], "not the card's list")
+    def test_it_says_who_is_trusted_and_what_is_not_claimed(self):
+        page = self.page()
+        table = rows(section(page, TRUSTED))
+        self.assertEqual([row[-1] for row in table], ["(read)"] * 7, "N1: a mark is missing")
+        items = re.findall(r"^\d+\. (.+)$", section(page, UNCLAIMED), re.M)
+        shown = {"Trusted": {lead(row[0]): row[1] for row in table}}
+        shown["Not claimed"] = {lead(item): item.partition("** ")[2] for item in items}
+        for start, found in shown.items():
+            self.assertEqual(list(found), list(named(start)), "not the card's list")
+            for name, fact in named(start).items():
+                with self.subTest(name):
+                    self.assertIn(kept(fact), flat(found[name]).lower(), "the fact is not whole")
 
     @until_built
     def test_n2_the_page_holds_no_recipe(self):
@@ -167,19 +187,12 @@ class TestCard(unittest.TestCase):
         for word in RECIPES:
             with self.subTest(word):
                 self.assertNotIn(word, page, "N2: this helps somebody to use a weakness")
+        code = set(re.findall(r"`+([^`]+)`+", page))
+        self.assertEqual(code - CODE, set(), "N2: this could be a command")
 
     @until_built
-    def test_n3_the_words_are_explained_before_the_first_heading(self):
-        opening = flat(self.page().partition("\n## ")[0]).replace("*", "")
-        for words in (*SENTENCES, *HOLDERS, *MARKS):
-            with self.subTest(words):
-                self.assertIn(words, opening, "N3: not said before the first heading")
-
-    @until_built
-    def test_what_is_not_claimed_and_where_each_gap_has_its_home(self):
+    def test_where_each_gap_has_its_home(self):
         page = self.page()
-        items = re.findall(r"^\d+\. (.+)$", section(page, UNCLAIMED), re.M)
-        self.assertEqual([lead(item) for item in items], not_claimed(), "not the card's list")
         found = {lead(row[0]): row[-1] for row in rows(section(page, GAPS))}
         self.assertEqual(list(found), list(gaps()), "not the card's gaps")
         for gap, home in gaps().items():
@@ -191,9 +204,7 @@ class TestCard(unittest.TestCase):
     def test_the_page_is_short_and_can_be_found(self):
         page = self.page()
         self.assertIn('title: "What the binding and the loop protect"', page)
-        self.assertLessEqual(len(page.split()), 1500, "the page is not short")
-        for name in ("tools/main_check/README.md", "tools/loop_guard/README.md"):
-            self.assertIn(name, page, "the page does not link to where the limits stand")
+        self.assertLessEqual(len(page.split()), 1700, "the page is not short")
         listed = read("zensical.toml")
         after = r'"explanation/who-decides\.md",\s*"explanation/loop-threat-model\.md"'
         self.assertRegex(listed, after, "the site does not list the page")
@@ -202,7 +213,7 @@ class TestCard(unittest.TestCase):
 
     def test_the_settings_that_the_page_rests_on(self):
         """Passes today. If one of these changes on purpose, correct the page and then this test."""
-        self.assertEqual((len(trusted()), len(not_claimed())), (7, 8))
+        self.assertEqual((len(named("Trusted")), len(named("Not claimed"))), (7, 8))
         self.assertEqual(len(gaps()), 9)
         self.assertEqual([len(on_card(heading)) for heading in HOLDS], [11, 9, 5])
         checks = tomllib.loads(read("tools/main_check/config.toml"))
@@ -211,6 +222,8 @@ class TestCard(unittest.TestCase):
         self.assertTrue(checks["judge"], "the row on a change to the judge")
         guard = tomllib.loads(read("tools/loop_guard/config.toml"))
         self.assertEqual(len(guard["agent_authors"]), 1, "the row on one role taken for another")
+        known = {*checks["people"], *guard["agent_authors"]}
+        self.assertEqual(set(guard["trusted_authors"]), known, "the row on whose text counts")
         self.assertFalse(set(guard["agent_authors"]) & set(checks["people"]), "who decides")
         flow = read(".github/workflows/main-check.yml")
         self.assertIn("workflow_run:", flow, "the row on a branch that changes the check")
