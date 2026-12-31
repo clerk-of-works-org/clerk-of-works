@@ -44,12 +44,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: 2026.12.10
-          cache: false
       - name: Install main's Clerk and its scanner
-        run: mise run setup
+        uses: ./tools/main_check/setup
       - name: Put the change in a second folder
         run: |
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "not a full commit id"; exit 1; }
@@ -82,24 +78,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: 2026.12.10
-          cache: false
       - name: Install the tools main pins
-        run: mise run setup
-      # The change's package takes the place of main's, or the tests would test main.
-      - name: Put the change in a second folder, and its package in place of main's
+        uses: ./tools/main_check/setup
+      - name: Put the change in a second folder
         run: |
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "not a full commit id"; exit 1; }
           git fetch --no-tags origin "$COMMIT"
           git worktree add --detach "$RUNNER_TEMP/change" "$COMMIT"
-          mise exec -- uv pip install --no-config --no-deps --python .venv --editable "$RUNNER_TEMP/change"
+      # By the commands under [suite] in main's settings, never in the change's.
       - name: Run the change's tests
-        run: |
-          cd "$RUNNER_TEMP/change"
-          PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
-          "$GITHUB_WORKSPACE/.venv/bin/python" "$GITHUB_WORKSPACE/tools/run_tests.py"
+        run: python3 -m tools.main_check.suite --settings tools/main_check/config.toml --change "$RUNNER_TEMP/change"
 
   # The one job that can act as the app. It runs, loads and installs nothing of the change, and
   # reads only whether the other two succeeded.

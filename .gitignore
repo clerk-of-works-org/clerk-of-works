@@ -156,6 +156,8 @@
 !/tools/main_check/README.md
 !/tools/main_check/config.toml
 !/tools/main_check/main-check.yml
+!/tools/main_check/setup/
+!/tools/main_check/setup/action.yml
 !/tools/statement/
 !/tools/statement/*.py
 !/tools/statement/README.md
