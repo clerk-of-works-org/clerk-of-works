@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
-from clerk_of_works import __version__, adapters, git, stacks, team, update
+from clerk_of_works import __version__, adapters, git, main_branch, stacks, team, update
 from clerk_of_works.config import CONFIG_PATH, Config, available_packs, load
 from clerk_of_works.findings import shown
 
@@ -849,14 +849,13 @@ def lint_in_ci(root: Path) -> bool | None:
     return any(_LINTERS.search(t) for t in uncommented)
 
 
-# Clerk's own pipelines that name the main branch, the line that does as Clerk writes it, and the
-# names that go in it: GitHub and Azure read other characters as patterns.
+# Clerk's own pipelines that name the main branch, and the line that does as Clerk writes it.
 AZURE_OWN, GITLAB_OWN = ".azure/clerk-pipeline.yml", ".gitlab/clerk.gitlab-ci.yml"
 _NAMING = (".github/workflows/clerk.yml", "azure-pipelines.yml", AZURE_OWN)
 _NAMED = re.compile(
     r"^(  push:\n    branches: |  branches:\n    include: )\[([\"']?)([A-Za-z0-9._/-]+)\2\]$", re.M
 )
-_PLAIN = re.compile(r"[A-Za-z0-9._/-]+")
+_UNSET_BASE = '# base = "main"'  # how the config template shows the default
 
 
 def _written_base(root: Path, remotes: list[str]) -> str:
@@ -874,31 +873,26 @@ def _written_base(root: Path, remotes: list[str]) -> str:
 
 
 def _main_branch(root: Path) -> str:
-    """The project's main branch, or "" if nothing here says which it is. Never a guess from the
-    branch that somebody stands on, which may be a feature."""
-    remotes = git.run(root, "remote", check=False).split()
+    """The project's main branch, or "" if nothing here says which it is."""
+    remotes = main_branch.remotes(root)
     if base := _written_base(root, remotes):
         return base
-    noted = f"refs/remotes/{team.upstream_remote(root)}/"
-    branch = git.run(root, "symbolic-ref", "-q", f"{noted}HEAD", check=False).strip()
-    if branch.startswith(noted) and git.succeeds(root, "show-ref", "--verify", "-q", branch):
-        return branch.removeprefix(noted)
-    if remotes:
-        return ""
-    refs = git.run(root, "for-each-ref", "--format=%(refname)", "refs/heads", check=False)
-    unborn = git.run(root, "symbolic-ref", "-q", "HEAD", check=False)
-    [first, *others] = [r.removeprefix("refs/heads/") for r in (refs or unborn).split()] or [""]
-    usual = git.run(root, "config", "--get", "init.defaultBranch", check=False).strip()
-    return first if not others and first in ("main", "master", usual) else ""
+    return main_branch.from_git(root, team.upstream_remote(root), remotes)
 
 
 def _with_branch(root: Path, action: Action) -> str:
-    """What to write for ``action``: a new pipeline names the project's main branch."""
-    if action.path not in _NAMING or action.kind != "create":
+    """What to write for ``action``: a new pipeline names the project's main branch,
+    and so does a new config, unless the default works: git's note may be out of date."""
+    config = action.path == str(CONFIG_PATH)
+    if not (config or action.path in _NAMING) or action.kind != "create":
         return action.content
     branch = _main_branch(root)
-    if branch == "main" or not _PLAIN.fullmatch(branch):
+    if branch == "main" or not main_branch.PLAIN.fullmatch(branch):
         return action.content
+    if config:
+        if main_branch.find(root, "main", team.upstream_remote(root)):
+            return action.content
+        return action.content.replace(_UNSET_BASE, f'base = "{branch}"')
     return _NAMED.sub(lambda line: f'{line[1]}["{branch}"]', action.content)
 
 
@@ -1292,6 +1286,7 @@ class Gap:
 
 COMMITS, MERGES = "Commits may go unchecked", "Merges are not checked"
 PUSHES, ON_PUSH = "Pushes may not be checked", "the pipeline names your main branch"
+SKIPPED, BEFORE_PUSH = "Checks before a push are skipped", "checks before a push"
 HOOKS = "Agent hooks may not find Clerk"
 BEFORE_COMMIT, IN_FRAMEWORK = "checks run before each commit", f"clerk hooks in {FRAMEWORK}"
 PIPELINE, CAN_FIND = "a pipeline runs clerk", "hooks can find clerk"
@@ -1329,10 +1324,16 @@ def push_gap(root: Path) -> Gap | None:
     return _look(root, _push_gap, PUSHES, ON_PUSH)
 
 
+def base_gap(root: Path) -> Gap | None:
+    """Why the checks before a push are skipped; None when the base branch is here."""
+    return _look(root, _base_gap, SKIPPED, BEFORE_PUSH)
+
+
 def gaps(root: Path, ci: str | None) -> list[Gap]:
     """What `clerk init` ends with: the first fault in commits, merges, pushes and hooks."""
     merges = merge_gap(root, ci) or _not_required(root)
-    return [g for g in (commit_gap(root), merges, push_gap(root), find_gap(root)) if g]
+    found = (commit_gap(root), merges, push_gap(root), base_gap(root), find_gap(root))
+    return [g for g in found if g]
 
 
 # The tool at the start of a command, for all its hooks: `run fmt` runs only one of them.
@@ -1471,7 +1472,7 @@ def _push_gap(root: Path) -> Gap | None:
         why = f"{rel} names `{line[3]}`, and Clerk could not tell your main branch"
         if branch:
             why = f"{rel} names `{line[3]}`, and your main branch is `{branch}`"
-        if branch and not _PLAIN.fullmatch(branch):
+        if branch and not main_branch.PLAIN.fullmatch(branch):
             why += ", which Clerk does not write there, as your code host may read it as a pattern"
         then = f'if that is wrong, change the file; if it is right, set `base = "{line[3]}"`'
         then += f" under `[team]` in {CONFIG_PATH.as_posix()}"
@@ -1479,6 +1480,17 @@ def _push_gap(root: Path) -> Gap | None:
             then += f", or run `git remote set-head {remote} --auto` (fails if the remote is empty)"
         return Gap(PUSHES, ON_PUSH, why, then)
     return None
+
+
+def _base_gap(root: Path) -> Gap | None:
+    settings = load(root).section("team")
+    name, remote = settings["base"], team.upstream_remote(root)
+    if not settings["pre_push"] or main_branch.find(root, name, remote):
+        return None
+    if not (then := main_branch.fix(root, name, remote)):  # no branch has a commit yet
+        return None
+    why = f"Clerk cannot find the base branch {shown(name)}"
+    return Gap(SKIPPED, BEFORE_PUSH, why, then, f"skipped, as {why}; {then}")
 
 
 def _find_gap(root: Path) -> Gap | None:
@@ -1512,8 +1524,16 @@ def _framework_status(root: Path) -> list[str]:
 def _git_hook_status(root: Path) -> list[str]:
     if not git.is_repo(root):
         return []
+    skipped = base_gap(root)
     if (root / FRAMEWORK).exists():
-        return _framework_status(root)
+        lines = _framework_status(root)
+    else:
+        lines = _own_hook_status(root, pushes=skipped is None)
+    return [*lines, skipped.status()] if skipped else lines
+
+
+def _own_hook_status(root: Path, pushes: bool) -> list[str]:
+    """The lines on the hooks that Clerk wrote; ``pushes``: whether a push is checked."""
     gap = commit_gap(root)
     lines = [gap.status() if gap else _status(True, BEFORE_COMMIT)]
     try:
@@ -1522,11 +1542,11 @@ def _git_hook_status(root: Path) -> list[str]:
         extra = [n for n in ("pre-push", "prepare-commit-msg") if _reaches_clerk(root, n)]
     except OSError:  # `commit_gap` says so
         return lines
-    hint = "run `clerk init` again to add them"
-    return [
-        *lines,
-        _status(len(extra) == 2, "overlap warning before push and AI commit labels", hint=hint),
-    ]
+    there = len(extra) == 2
+    label = "overlap warning before push and AI commit labels"
+    if there and not pushes:
+        label = "AI commit labels"
+    return [*lines, _status(there, label, hint="run `clerk init` again to add them")]
 
 
 def _pipeline_status(root: Path) -> list[str]:
@@ -1757,10 +1777,10 @@ def _launcher_status(root: Path, setup_hint: str) -> str:
 
 def doctor(root: Path) -> list[str]:
     config = load(root)
-    profile, reason = detect_profile(root)
+    _, reason = detect_profile(root)
     setup_hint = "run `clerk init`"
     lines = [
-        f"profile {profile}: {reason}",
+        f"info set-up: {reason}",
         update.status(),
         _status(
             shutil.which("clerk") is not None,

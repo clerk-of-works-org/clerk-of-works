@@ -619,7 +619,7 @@ class Lookup:
             some = f"{self.found} added packages looked up, all found"
             return some if self.found else "0 new dependencies checked, all found"
         counts = [
-            (self.found, f"{self.found} added packages found"),
+            (self.found, f"{self.found} added packages found on the registry"),
             (self.missing, f"{self.missing} missing"),
             (self.left_out, f"{self.left_out} not looked up"),
         ]

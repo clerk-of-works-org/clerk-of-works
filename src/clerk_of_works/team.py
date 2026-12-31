@@ -17,7 +17,7 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from clerk_of_works import git, trailers
+from clerk_of_works import git, main_branch, trailers
 from clerk_of_works.config import Config
 from clerk_of_works.findings import Finding
 from clerk_of_works.paths import matches_any
@@ -458,10 +458,10 @@ def resolve_base(root: Path, base: str | None, config: Config, remote: str | Non
     name = base or config.section("team")["base"]
     if remote is None:
         remote = upstream_remote(root)
-    for candidate in (f"{remote}/{name}", name) if "/" not in name else (name,):
-        if git.run(root, "rev-parse", "--verify", "-q", candidate, check=False).strip():
-            return candidate
-    raise git.GitError(f"cannot find base branch {name}")
+    if found := main_branch.find(root, name, remote, named=bool(base)):
+        return found
+    fix = main_branch.fix(root, name, remote, named=bool(base))
+    raise git.GitError(": ".join(filter(None, (f"cannot find base branch {name}", fix))))
 
 
 def _changed(root: Path, ref: str, base: str) -> set[str]:
