@@ -1,5 +1,0 @@
-{
-  "task": "573",
-  "title": "With a main branch not called main, the checks before a push are skipped and clerk doctor says ok",
-  "features": []
-}
