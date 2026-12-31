@@ -53,6 +53,7 @@ def run(files: list[str]) -> int:
         module = name.removesuffix(".py").replace("/", ".")
         code = subprocess.run([sys.executable, "-m", "unittest", module], check=False).returncode
         took[name] = int(time.monotonic() - started)
+        _tell("")  # a test's output may lack its last newline, and `failed:` must start a line
         if code:
             failed.append(name)
             _tell(f"failed: {name}")
@@ -146,9 +147,11 @@ def main() -> int:
     files = share(options.machine, options.machines)
     if options.command == "run":
         return run(files)
-    _tell("\n".join(files))
+    for name in files:
+        _tell(name)
     return 0
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")  # an odd name must not stop the report
     sys.exit(main())
