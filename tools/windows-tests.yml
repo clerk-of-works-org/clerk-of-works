@@ -1,0 +1,63 @@
+# A draft: it does nothing here. A person puts these two jobs in .github/workflows/ci.yml, in
+# place of the two there with the same names.
+jobs:
+  windows-tests:
+    # Windows laptops are common in government, so the suite must pass there too.
+    # Starting a process is slow there, so several machines share the tests:
+    # tools/windows_tests.py gives each file to one of them, by tools/windows_times.toml.
+    name: windows (${{ matrix.shard }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.10
+      # The tests need only the package, so the dev tools are left out.
+      - name: Install
+        run: mise exec -- uv sync --locked --no-dev
+      - name: Test
+        shell: bash
+        env:
+          ONE: ${{ matrix.shard }}
+          OF: ${{ strategy.job-total }}
+        run: mise exec -- python tools/windows_tests.py run "$ONE" "$OF"
+
+  windows:
+    # The one Windows check a pull request must pass: green only if every shard is.
+    # It always runs, because GitHub counts a skipped required check as passed.
+    if: always()
+    needs: windows-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the times of this run's machines
+    steps:
+      # The first three only say why a machine failed, or that one is slow. None of them can
+      # fail the check or hold it up: the last step alone decides.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+        continue-on-error: true
+        timeout-minutes: 1
+      - name: Read the times of the Windows machines
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/${{ github.run_id }}/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+      - name: Say which machine ran out of time, or is slow
+        continue-on-error: true
+        timeout-minutes: 1
+        run: python3 tools/windows_tests.py say "$RUNNER_TEMP/jobs.json" --limit 20
+      - name: Check every Windows shard passed
+        env:
+          RESULT: ${{ needs.windows-tests.result }}
+        run: test "$RESULT" = success
