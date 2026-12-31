@@ -1,0 +1,15 @@
+# What main-check installs before it looks at a change. Each project writes its own. It must leave
+# main's Clerk, and the scanner Clerk calls, in `.venv/bin` of main's folder.
+name: Set up main's tools
+description: Install main's Clerk, its scanner and the tools that main pins
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      with:
+        version: 2026.12.10
+        cache: false
+    - name: Install main's Clerk and its scanner
+      shell: bash
+      run: mise run setup
