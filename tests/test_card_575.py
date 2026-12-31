@@ -137,7 +137,7 @@ class Named(Branch):
     @unittest.expectedFailure
     def test_one_notice_names_every_commit_and_no_level_fails_it(self):
         repo = self.project()
-        commits = [self.commit(repo, f"page{n}") for n in range(12)]
+        commits = [self.commit(repo, f"page{n}") for n in range(40)]
         self.commit(repo, "typed", f"Say more\n\n{MARK}")
         self.one_notice(repo, *commits)
         for more in (["--strict"], *(["--format", f] for f in ("sarif", "codequality", "junit"))):
@@ -161,7 +161,9 @@ class Named(Branch):
     @unittest.expectedFailure
     def test_doctor_tells_a_project_whose_config_lacks_it(self):
         off = STRICT + '[provenance]\nrequire_checked = "off"\n'
-        for config, told in ((STRICT, True), (off, True), (NOTICE, False), ("", False)):
+        cases = [(STRICT, True), (off, True), (NOTICE, False), ("", False), ("[checks\n", False)]
+        cases += [(NOTICE.replace("notice", level), False) for level in ("warn", "block")]  # N3
+        for config, told in cases:
             with self.subTest(config):
                 repo = self.project(config)
                 if not config:
@@ -188,6 +190,14 @@ class NeverSaid(Branch):
         self.assertIn(f"{web} (platform committer", note, "N2: it is in the note, with the reason")
         # Another host gives such a commit the person's own address, so the words allow for it.
         self.one_notice(repo, self.commit(repo, "elsewhere"))
+        env = clean_env()
+        run(repo.root, env, "git", "commit", "-q", "--allow-empty", "-m", "Accept")
+        empty = repo.git("rev-parse", "HEAD").strip()[:10]
+        _, found, note = self.found(repo)
+        self.assertNotIn(
+            empty, found[0]["message"], "N2: a commit with no files had no check to skip"
+        )
+        self.assertIn(f"{empty} (changes no files)", note, "N2: it is in the note")
 
     def test_n1_a_typed_line_is_believed_and_never_praised(self):
         repo = self.project(STRICT + '[provenance]\nrequire_checked = "warn"\n')
