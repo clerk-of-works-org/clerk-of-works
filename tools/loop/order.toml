@@ -2,8 +2,7 @@
 # a plan starts when the owner merges its request, and only while its issue is in this list.
 # Taking a number out withdraws it. Anybody may propose a change, and only the owner's merge makes
 # it. tools/loop/start_plan.py reads this file from main.
-order = [594, 593, 567, 573, 354, 477, 268, 272, 274, 370, 363, 575, 275, 499, 492, 579, 576, 577, 77, 590, 506, 390, 511, 170, 523, 528, 571]
-
+order = [598, 575, 576, 579, 577, 275, 567, 573, 354, 268, 272, 274, 477, 170, 571, 511, 523, 390, 77]
 # An issue that is offered only once others are closed as completed: `268 = [477]`. It holds back
 # offers only, never an open or a merged request.
 [after]
