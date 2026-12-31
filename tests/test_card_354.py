@@ -21,8 +21,6 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-until_built = unittest.expectedFailure
-
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 SCRIPT, TIMES, DRAFT = "windows_tests.py", "windows_times.toml", "windows-tests.yml"
@@ -115,7 +113,6 @@ class Case(unittest.TestCase):
 
 
 class Shares(Case):
-    @until_built
     def test_n2_every_file_runs_on_exactly_one_machine(self):
         self.built("N2")
         want = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").rglob("test*.py"))
@@ -124,7 +121,6 @@ class Shares(Case):
                 found = self.shares(ROOT, machines)
                 self.assertEqual(want, sorted(name for share in found for name in share))
 
-    @until_built
     def test_n2_a_new_file_runs_and_a_line_for_a_lost_one_does_no_harm(self):
         self.built("N2")
         files = dict.fromkeys(
@@ -139,7 +135,6 @@ class Shares(Case):
             "test-odd.py is none of `test_files()`, and equal times go by name",
         )  # fmt: skip
 
-    @until_built
     def test_the_recorded_times_come_out_even(self):
         self.built("Evenly")
         times = tomllib.loads((TOOLS / TIMES).read_text(encoding="utf-8"))
@@ -150,7 +145,6 @@ class Shares(Case):
 
 
 class Runs(Case):
-    @until_built
     def test_n3_each_file_is_timed_and_a_failure_is_never_a_pass(self):
         self.built("N3")
         slow = PASSES.replace("import unittest\n", "import time\nimport unittest\n", 1)
@@ -181,7 +175,6 @@ class Runs(Case):
             (folder / "tests" / f"{name}.py").unlink()
         self.assertEqual(0, call(folder, "run", 1, 1).returncode)
 
-    @until_built
     def test_n5_the_log_of_a_machine_that_is_cut_off_holds_all_until_then(self):
         self.built("N5")
         waits = (
@@ -208,7 +201,6 @@ class Runs(Case):
         self.assertIn(f"{FAILED} tests/test_bad.py", said)
         self.assertIn("running tests/test_waits.py", said)
 
-    @until_built
     def test_n2_n3_each_machine_runs_its_own_files_and_no_other(self):
         self.built("N2")
         files = {f"test_{k}": PASSES + "pass\n" for k in "abc"}
@@ -223,7 +215,6 @@ class Runs(Case):
 
 
 class Says(Case):
-    @until_built
     def test_n5_a_cut_off_is_told_from_a_failure_and_a_cancel(self):
         self.built("N5")
         ended = ((156, "success"), (913, "cancelled"), (893, "failure"), (300, "cancelled"),
@@ -240,7 +231,6 @@ class Says(Case):
         self.assertEqual([], self.told(queued, OUT), "it never started")
         self.assertIn("windows (9)", queued)
 
-    @until_built
     def test_a_slow_machine_is_said(self):
         self.built("Half")
         said = self.say(answer((1155, "success"), (601, "success"), (600, "success")))
@@ -253,7 +243,6 @@ class Says(Case):
         broken = [(20, "failure"), *slow[1:]]  # it ended early, so an average says nothing
         self.assertEqual([], self.told(self.say(answer(*broken)), UNEVEN))
 
-    @until_built
     def test_n4_an_answer_that_cannot_be_read_is_said_and_harms_nothing(self):
         self.built("N4")
         lost = answer((9, "success")).replace('"completed_at": "', '"completed_at": null, "x": "')
@@ -268,7 +257,6 @@ class Says(Case):
 
 
 class Texts(Case):
-    @until_built
     def test_n1_the_draft_and_the_words_for_engineers(self):
         self.built("N1")
         text = (TOOLS / DRAFT).read_text(encoding="utf-8")

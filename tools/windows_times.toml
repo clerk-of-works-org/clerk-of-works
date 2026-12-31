@@ -1,0 +1,38 @@
+# Seconds each test file takes on a Windows machine of CI. tools/windows_tests.py shares the files
+# out by these. The first are estimates from logs. For new ones, paste the lines at the end of each
+# machine's log. A file that is not named counts as `other`.
+other = 13
+
+[seconds]
+"tests/test_loop_start.py" = 95
+"tests/test_card_335.py" = 93
+"tests/test_batched_reader.py" = 93
+"tests/test_checks.py" = 84
+"tests/test_judge.py" = 83
+"tests/test_card_241.py" = 72
+"tests/test_main_check.py" = 71
+"tests/test_loop_guard_rules.py" = 69
+"tests/test_loop_evidence.py" = 65
+"tests/test_card_341.py" = 63
+"tests/test_card_364.py" = 62
+"tests/test_loop_story.py" = 62
+"tests/test_setup_and_tasks.py" = 59
+"tests/test_team.py" = 58
+"tests/test_allow_markers.py" = 54
+"tests/test_card_362.py" = 49
+"tests/test_card_360.py" = 46
+"tests/test_card_133.py" = 45
+"tests/test_clerk_checked.py" = 45
+"tests/test_git_helpers.py" = 45
+"tests/test_card_134.py" = 45
+"tests/test_caught.py" = 44
+"tests/test_hooks.py" = 42
+"tests/test_coverage.py" = 39
+"tests/test_worktree_reader.py" = 38
+"tests/test_loop_guard_models.py" = 37
+"tests/test_card_372.py" = 36
+"tests/test_init_stays_inside.py" = 36
+"tests/test_loop_guard_main.py" = 35
+"tests/test_card_332.py" = 35
+"tests/test_loop_turn.py" = 34
+"tests/test_red_lines_stay.py" = 32

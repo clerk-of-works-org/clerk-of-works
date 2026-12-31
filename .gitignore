@@ -120,6 +120,9 @@
 
 !/tools/
 !/tools/run_tests.py
+!/tools/windows_tests.py
+!/tools/windows_times.toml
+!/tools/windows-tests.yml
 !/tools/agent_review/
 !/tools/agent_review/*.py
 !/tools/agent_review/*.md
