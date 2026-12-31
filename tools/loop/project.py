@@ -4,6 +4,9 @@ A session asks this before anything else, and stops unless the settings agree wi
 with the repository it stands in. They are read from the copy beside this file, never from the
 checkout. The card says what each answer means: work/452/card.md. Run it with:
 python3 -m tools.loop.project --checkout <path>
+
+With `--short` a yes is one fixed line that holds no setting, for a session that has not started
+yet and needs only yes or no. Every check is still made, and any other answer stays the same.
 """
 
 import argparse
@@ -23,6 +26,7 @@ FILE = "loop/project.toml"
 GATES, GUARD, CHECK = "loop/gates.toml", "loop_guard/config.toml", "main_check/config.toml"
 COMMANDS = ("install", "clerk", "set-up", "review-set-up")  # those a session is told
 NO = 4
+YES = "yes: the settings agree"  # fixed words: with `--short`, no setting is ever in them
 NONE = "none"  # what the settings say of a step that the project does not have
 UNITTEST, OWN = "unittest", "own"
 # A project's own step may have neither the name of a step of the loop's nor of a call.
@@ -216,11 +220,19 @@ def main(arguments: list[str] | None = None) -> int:
         epilog="Exit codes: 0 yes, 4 no, 6 could not read.",
     )
     parser.add_argument("--checkout", type=Path, required=True, help="the repository's folder")
+    parser.add_argument(
+        "--short",
+        action="store_true",
+        help="print a yes as one fixed line with no setting: for who needs only yes or no",
+    )
+    given = parser.parse_args(arguments)
     try:
-        places, reasons = look(parser.parse_args(arguments).checkout)
+        places, reasons = look(given.checkout)
         code, lines = 0, [f"<{place}>: {value}" for place, value in places.items()]
         if reasons:
             code, lines = NO, [f"no: {'; '.join(reasons)}"]
+        elif given.short:
+            lines = [YES]
     except Missing as error:
         code, lines = wait.COULD_NOT_READ, [f"could not read: {error}"]
     sys.stdout.write("\n".join(lines) + "\n")
