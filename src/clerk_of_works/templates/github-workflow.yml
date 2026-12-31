@@ -85,8 +85,8 @@ jobs:
       # - name: Project lint
       #   run: __PROJECT_LINT__
       # Security analysis of the changed lines with Semgrep's OWASP rules.
-      # High-severity issues fail the build. Locked-down networks: see the getting
-      # started guide for using local rule files.
+      # High-severity issues fail the build. For local rule files on a locked-down network, see
+      # https://clerk-of-works-org.github.io/clerk-of-works/how-to/work-on-a-restricted-network/
       - name: Security scan
         run: |
           pip install --quiet semgrep==1.189.0

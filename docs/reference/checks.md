@@ -111,7 +111,7 @@ Only running the tests against changed code can catch these: see `clerk mutate`.
 
 ### Tests that are switched off
 
-`test-weakening` also reports a test that no longer runs, though no assertion was touched. **This is a short list, not every way to switch a test off.** It is a warning by default, so CI still passes. To stop such a change, set `test-weakening = "block"` under `[checks]` in `.clerk/config.toml`.
+`test-weakening` also reports a test that no longer runs, though no assertion was touched. **This is a short list, not every way to switch a test off.** It is a warning by default, so a commit goes through. In CI it fails where `ci_fail_on = "warn"`, as in the config that `clerk init` writes. To stop such a change at the commit too, set `test-weakening = "block"` under `[checks]` in `.clerk/config.toml`.
 
 **A test file renamed out of its runner's sight.** The runners it knows are pytest, unittest, Jest, Vitest and Go. It says nothing about any other runner.
 
