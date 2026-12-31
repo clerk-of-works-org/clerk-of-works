@@ -32,8 +32,6 @@ SURER = (
 )
 ISSUES = "https://github.com/clerk-of-works-org/clerk-of-works/issues/"
 
-until_built = unittest.expectedFailure
-
 
 def read(name: str) -> str:
     path = ROOT / name
@@ -115,7 +113,6 @@ class TestCard(unittest.TestCase):
         self.assertTrue(page, f"the outcome: there is no {PAGE}")
         return page
 
-    @until_built
     def test_n1_every_row_says_what_holds_it_and_how_that_is_known(self):
         page = self.page()
         for heading in HOLDS:
@@ -129,7 +126,6 @@ class TestCard(unittest.TestCase):
                 )
                 self.assertTrue(all(len(row[1].split()) > 3 for row in found), "N1: an empty row")
 
-    @until_built
     def test_n1_nothing_is_said_without_a_mark(self):
         page = self.page()
         self.assertEqual(
@@ -147,14 +143,12 @@ class TestCard(unittest.TestCase):
                      if line.strip() and not line.startswith("|")]  # fmt: skip
             self.assertEqual(other, [], f"N1: under {heading} this is said with no mark")
 
-    @until_built
     def test_n1_the_page_uses_no_word_that_promises(self):
         body = re.sub(r"\A---\n.*?\n---\n", "", self.page(), flags=re.S)
         for line in body.splitlines():
             with self.subTest(line[:60]):
                 self.assertNotRegex(line.lower(), rf"\b(?:{BOASTS})\b", "N1: this promises")
 
-    @until_built
     def test_n3_a_row_says_its_fact_and_no_more_than_its_mark(self):
         page = self.page()
         for heading in HOLDS:
@@ -167,7 +161,6 @@ class TestCard(unittest.TestCase):
                     else:
                         self.assertNotRegex(row[1].lower(), rf"\b(?:{SURER})\b", "N3: too sure")
 
-    @until_built
     def test_it_says_who_is_trusted_and_what_is_not_claimed(self):
         page = self.page()
         table = rows(section(page, TRUSTED))
@@ -181,7 +174,6 @@ class TestCard(unittest.TestCase):
                 with self.subTest(name):
                     self.assertIn(kept(fact), flat(found[name]).lower(), "the fact is not whole")
 
-    @until_built
     def test_n2_the_page_holds_no_recipe(self):
         page = self.page().lower()
         for word in RECIPES:
@@ -190,7 +182,6 @@ class TestCard(unittest.TestCase):
         code = set(re.findall(r"`+([^`]+)`+", page))
         self.assertEqual(code - CODE, set(), "N2: this could be a command")
 
-    @until_built
     def test_where_each_gap_has_its_home(self):
         page = self.page()
         found = {lead(row[0]): row[-1] for row in rows(section(page, GAPS))}
@@ -200,7 +191,6 @@ class TestCard(unittest.TestCase):
                 shown = f"[{home}]({ISSUES}{home[1:]})" if home.startswith("#") else home
                 self.assertIn(shown, found[gap], "this gap has no home, or another one")
 
-    @until_built
     def test_the_page_is_short_and_can_be_found(self):
         page = self.page()
         self.assertIn('title: "What the binding and the loop protect"', page)
