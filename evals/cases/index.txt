@@ -6,6 +6,7 @@ branch-accepts-pack-red-line-by-trailer.toml branch expect=["a11y-img-alt"] pins
 branch-archive-named-like-source.toml branch expect=["unknown-binary"]
 branch-changes-what-judges-it.toml branch expect=["protected-change"] pins={"protected-change": {"message_contains": "which can change how work is checked or what agents are told"}}
 branch-commit-made-without-hooks.toml branch expect=["unchecked-commit"]
+branch-commit-named-with-the-settings-of-init.toml branch expect=["unchecked-commit"] pins={"unchecked-commit": {"message_contains": "1 commit has no Clerk-Checked line", "severity": "notice"}}
 branch-commit-with-personal-noreply-address.toml branch expect=["unchecked-commit"]
 branch-commits-own-acceptance-file.toml branch expect=["debug-statements", "policy-change", "protected-change"]
 branch-config-edit-changes-no-setting.toml branch expect=["protected-change"]

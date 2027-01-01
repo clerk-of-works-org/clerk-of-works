@@ -30,12 +30,14 @@ The clerk works alongside the agent through a whole piece of work, not just at t
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | The agent commits a secret or a `.env` file               | Blocked. Red line: `clerk accept` refuses it                                                                                  |
 | The agent edits protected files (clerk config, CI, hooks) | Edit tool: blocked. Shell command: reported after it ran, and named at commit and in CI                                       |
-| The agent tries to skip hooks or weaken safety checks     | Commits made with hooks skipped are reported, if `require_checked` is on. A force push is left to your platform's branch rule |
+| The agent tries to skip hooks or weaken safety checks     | Commits lacking `Clerk-Checked` are named, if `require_checked` is on. A force push is left to your platform's branch rule    |
 | The agent edits files outside the task scope              | Blocked, with instructions to ask a person to widen it                                                                        |
 | A finding is wrong                                        | A person can accept it once, on record. An agent seen running the command is refused                                          |
 | The change gets too big to review                         | Warned, then blocked, with a suggestion to split                                                                              |
 | The agent tries to install a package that does not exist  | Blocked. Invented names are a supply-chain risk whether the model meant to or not                                             |
 | The agent deletes assertions to make tests pass           | Flagged: change tests only when the spec changed                                                                              |
+
+`clerk init` sets `require_checked` to `"notice"`, which names those commits and fails nothing. The line is not proof: anyone can type it, and an honest revert can lack it.
 
 What the agent sees is short and says how to fix it:
 

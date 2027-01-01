@@ -37,7 +37,7 @@ A squash merge keeps the trailers only if the squashed message keeps the commit 
 `protected-change`, `policy-change` and `unchecked-commit` say what a branch did to its own checks, so the branch's word cannot settle them. `clerk accept` refuses all three. A trailer or a local list that names one is shown before the finding's message, as `claimed as accepted by commit trailer in <commit>` or `claimed as accepted by the local list`, with the reason given. The level and the result stay as they were.
 
 - The first two are notices, which fail nothing. A person reviews the change, and the merge is the acceptance.
-- `unchecked-commit` still fails where its level does. Install the hooks and make the commit again.
+- `unchecked-commit` fails nothing at `"notice"`, and still fails where `"warn"` or `"block"` does. There, install the hooks and make the commit again, but not a revert: git may start no hook for one, so an honest revert can lack the line. A person reviews it.
 
 Clerk only reports here. The control is your platform's code-owner review, if it is turned on. Two things get past the report: a branch that edits the job that runs Clerk can hide it, accepted findings included, and a typed `Clerk-Checked` line is believed.
 

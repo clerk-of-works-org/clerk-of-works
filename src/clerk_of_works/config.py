@@ -403,7 +403,7 @@ _CHOICES: dict[tuple[str, str], tuple[tuple[str, ...], str]] = {
     ("checks", "fail_on"): (("block", "warn"), "block"),
     ("checks", "ci_fail_on"): (("block", "warn"), "block"),
     ("limits", "change_count"): (("source", "all"), "all"),
-    ("provenance", "require_checked"): (("off", "warn", "block"), "warn"),
+    ("provenance", "require_checked"): (("off", NOTICE, "warn", "block"), "warn"),
     **{("checks", rule): ((NOTICE, *SEVERITIES), NOTICE) for rule in ALWAYS_NOTICE},
 }
 # Shares, percentages and lengths of time. Every other number is a count: a whole number.
@@ -640,6 +640,8 @@ class Config:
         value = self.section("checks").get(rule, "warn")
         if rule == "unchecked-commit":
             value = self.section("provenance")["require_checked"]
+            if value == NOTICE:  # a level that [checks] gives no rule
+                return NOTICE
         return value if value in SEVERITIES else "warn"
 
     def finding(self, rule: str, message: str, fix: str, path: str = "", line: int = 0) -> Finding:

@@ -90,7 +90,6 @@ class Branch(unittest.TestCase):
 
 class Named(Branch):
     @unittest.skipIf(os.name == "nt" or SH is None, "git starts the hooks with a shell")
-    @unittest.expectedFailure
     def test_the_commit_is_named_with_the_settings_that_init_writes(self):
         home = Path(tempfile.mkdtemp(prefix="clerk-575-")).resolve()
         self.addCleanup(shutil.rmtree, home, ignore_errors=True)
@@ -134,7 +133,6 @@ class Named(Branch):
             self.assertIn(unseen, line, f"card, Outcome: named by {where}")
             self.assertNotIn(seen, line, "card, What it says: a commit with the line is not named")
 
-    @unittest.expectedFailure
     def test_one_notice_names_every_commit_and_no_level_fails_it(self):
         repo = self.project()
         commits = [self.commit(repo, f"page{n}") for n in range(40)]
@@ -146,7 +144,6 @@ class Named(Branch):
                 self.assertEqual(code, 0, "card, What it says: a notice fails nothing")
                 self.assertIn(commits[0], out, "card, What it says: in every format")
 
-    @unittest.expectedFailure
     def test_a_branch_cannot_silence_it_and_the_value_is_known(self):
         repo = self.project()
         repo.stage(CONFIG, '[provenance]\nrequire_checked = "off"\n')
@@ -158,7 +155,6 @@ class Named(Branch):
         _, out, err = self.check(plain)
         self.assertNotIn("require_checked", out + err, "card, The value: `notice` is one")
 
-    @unittest.expectedFailure
     def test_doctor_tells_a_project_whose_config_lacks_it(self):
         off = STRICT + '[provenance]\nrequire_checked = "off"\n'
         cases = [(STRICT, True), (off, True), (NOTICE, False), ("", False), ("[checks\n", False)]
@@ -181,7 +177,6 @@ class Named(Branch):
 
 
 class NeverSaid(Branch):
-    @unittest.expectedFailure
     def test_n2_a_website_commit_is_no_skipped_hook(self):
         repo = self.project()
         web = self.commit(repo, "web", mail=WEB)
@@ -239,7 +234,6 @@ class NeverSaid(Branch):
 
 
 class Pages(unittest.TestCase):
-    @unittest.expectedFailure
     def test_the_pages_say_what_it_shows_and_what_not(self):
         def page(name: str) -> str:
             return " ".join((HERE / name).read_text(encoding="utf-8").split())
