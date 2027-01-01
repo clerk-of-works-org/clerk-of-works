@@ -108,7 +108,7 @@ if: ${{ !cancelled() }}
 
 Never use `continue-on-error` for this: the job would then pass although a check failed.
 
-**GitLab and Azure.** All checks are in one script there, so they show one result. The last line of the script's log names what failed, after `clerk: failed, or could not run:`. Put these lines in place of those from the second `clerk check` to `clerk scan`:
+**GitLab and Azure.** All checks are in one script there, so they show one result. The last line of the script's log names what failed, after `clerk: failed, or could not run:`. Put these lines in place of those from the second `clerk check` to `clerk scan`, indented like the lines they replace:
 
 ```sh
 failed=""
@@ -125,6 +125,7 @@ fi
 - Leave what follows `clerk scan` as it is. On GitLab, it fails a push whose start is not known.
 - If you switched on your linter there, keep its line in the block, before the last `if`, and end it with `|| failed="$failed, your linter"`.
 - The lines need `BASE`, which the script from `clerk init` sets further up.
+- A pipeline from Clerk 0.10.0 and older has no `clerk deps` and no `Package lookup` step. The block adds that check, so read [Look up new packages](#look-up-new-packages) first, or leave its line out.
 
 ## Make warnings fail pull requests
 
