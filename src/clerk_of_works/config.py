@@ -279,8 +279,8 @@ DEFAULTS: dict[str, Any] = {
         "semgrep_configs": ["p/owasp-top-ten"],
         "timeout": 600,
     },
-    # "warn" or "block" lists commits in a branch with no Clerk-Checked line: made
-    # where the clerk's commit hook did not run (#214). Off until a person turns it on.
+    # "notice" names the commits in a branch with no Clerk-Checked line, and "warn" or
+    # "block" reports each (#214). Off without the setting; `clerk init` writes "notice" (#575).
     # platform_committers: committer addresses of commits made on a hosting platform's
     # website, named in a note and not reported (#305). [] reports them too.
     "provenance": {"require_checked": "off", "platform_committers": ["noreply@github.com"]},

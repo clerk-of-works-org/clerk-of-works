@@ -1703,9 +1703,10 @@ def _unchecked_status(root: Path, config: Config) -> list[str]:
     if unread or not (root / CONFIG_PATH).exists() or config.severity("unchecked-commit") != "off":
         return []
     return [
-        "info commits made without Clerk's hooks: nothing names them. To have them named at the "
-        'push and in CI, a person sets `require_checked = "notice"` under `[provenance]` in '
-        ".clerk/config.toml, after everyone and the pipeline upgrade: an older Clerk refuses it"
+        "info commits made without Clerk's hooks: nothing names them. To have them named in CI, "
+        'and at a push that runs the `ci` step, a person sets `require_checked = "notice"` under '
+        "`[provenance]` in .clerk/config.toml, after everyone and the pipeline upgrade: an older "
+        "Clerk refuses it"
     ]
 
 
