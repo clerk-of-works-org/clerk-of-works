@@ -122,6 +122,8 @@ The GitHub and Azure files name your main branch, so that a direct push to it is
 
 The GitLab and Azure templates have not yet been run on those platforms by this project. Their tests run each check script under the platform's shell, but check the result of your first run. The pipeline stays on the version of Clerk that wrote it: [Your pipeline](install.md#your-pipeline) says how to move to a newer one. Then [make the check required](make-the-check-required.md), or a failing check does not stop a merge. See [Show findings in CI](show-findings-in-ci.md) for what each platform displays.
 
+A new config has `require_checked = "notice"` under `[provenance]`. The push and the pipeline then name each commit with no `Clerk-Checked` line, such as one made with `git commit --no-verify`, and fail nothing. It is not proof: anyone can type the line, and an honest revert can lack it. The pull request that first adds Clerk is not covered, as main's config judges. `clerk init` never changes a config you already have: `clerk doctor` says if this is off there, and what to write once everyone and the pipeline upgrade.
+
 ## Apply UK public sector standards
 
 ```sh

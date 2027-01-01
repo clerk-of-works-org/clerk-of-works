@@ -6,7 +6,7 @@ icon: lucide/badge-alert
 
 Run `clerk explain <rule>` first: most findings that look wrong are a rule doing its job. If it really is wrong, pick the narrowest fix below. Each one can be seen in the change that adds it.
 
-Never use `git commit --no-verify` to get past one finding. It skips every check, including the secret scan. The commit then has no `Clerk-Checked` line, and with `[provenance] require_checked` on, `clerk check --base` and CI report it (`unchecked-commit`).
+Never use `git commit --no-verify` to get past one finding. It skips every check, including the secret scan. The commit then has no `Clerk-Checked` line, and `clerk check --base` and CI name it (`unchecked-commit`), unless `[provenance] require_checked` is off. At `"notice"`, which `clerk init` writes, that fails nothing.
 
 ## A value that looks like a secret but is not
 
@@ -92,7 +92,7 @@ The next commit records it, and `clerk scan --base` then shows the finding as `[
 
 ## A change to the config, CI or agent rules
 
-`protected-change` and `policy-change` fail nothing, so there is nothing to accept: a person reviews the change and merges it. `unchecked-commit` can fail a check. Install the hooks (`clerk init`) and make the commit again. An acceptance of any of the three is [only shown as a claim](../explanation/exceptions.md#a-claim-changes-nothing).
+`protected-change` and `policy-change` fail nothing, so there is nothing to accept: a person reviews the change and merges it. `unchecked-commit` fails nothing at `"notice"`, and can at `"warn"` or `"block"`: install the hooks (`clerk init`) and make the commit again. Do not make a revert again: git may start no hook for it, so an honest one can lack the line, and a person reviews it. The line is not proof either way, as it can be typed. An acceptance of any of the three is [only shown as a claim](../explanation/exceptions.md#a-claim-changes-nothing).
 
 ## A CLI or script that is meant to print
 

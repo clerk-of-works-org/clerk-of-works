@@ -23,7 +23,7 @@ from importlib import resources
 from pathlib import Path
 
 from clerk_of_works import __version__, adapters, git, main_branch, stacks, team, update
-from clerk_of_works.config import CONFIG_PATH, Config, available_packs, load
+from clerk_of_works.config import CONFIG_PATH, UNREADABLE, Config, available_packs, load
 from clerk_of_works.findings import shown
 
 START, END = "<!-- clerk-of-works:start -->", "<!-- clerk-of-works:end -->"
@@ -1692,7 +1692,22 @@ def _setup_status(root: Path, config: Config, setup_hint: str) -> list[str]:
     lines.extend(_git_hook_status(root))
     lines.extend(_pipeline_status(root))
     lines.extend(_version_status(root))
+    lines.extend(_unchecked_status(root, config))
     return lines
+
+
+def _unchecked_status(root: Path, config: Config) -> list[str]:
+    """That nothing names a commit made without the hooks (#575). Information, as it may be
+    off on purpose. Without a config that can be read, other lines say what to do."""
+    unread = any(p.reason == UNREADABLE and p.completeness == "none" for p in config.problems)
+    if unread or not (root / CONFIG_PATH).exists() or config.severity("unchecked-commit") != "off":
+        return []
+    return [
+        "info commits made without Clerk's hooks: nothing names them. To have them named in CI, "
+        'and at a push that runs the `ci` step, a person sets `require_checked = "notice"` under '
+        "`[provenance]` in .clerk/config.toml, after everyone and the pipeline upgrade: an older "
+        "Clerk refuses it"
+    ]
 
 
 def _environment_status(root: Path) -> list[str]:

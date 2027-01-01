@@ -38,6 +38,13 @@ ci_fail_on = "warn"
 pre_push = ["conflicts", "shared-core", "ci"]
 # base = "main"
 
+[provenance]
+# Commits with no Clerk-Checked line, which the commit hook adds: "notice" names them at
+# the push and in CI and fails nothing, "warn" or "block" reports each, "off" is silent.
+# It is a signal, not proof: anyone can type the line, and a revert can lack it.
+require_checked = "notice"
+# platform_committers = ["noreply@github.com"]   # web commits: named in a note, not reported
+
 # --- Optional settings: uncomment what you need. ---
 # Standards packs must be listed at the very top of this file, before any [section]:
 #   packs = ["uk-public-sector"]
@@ -46,10 +53,6 @@ pre_push = ["conflicts", "shared-core", "ci"]
 # command = "coverage run -m pytest && coverage xml"   # how to produce the report
 # warn_below = 75           # % of changed lines the tests run (Google: 75 commendable)
 # block_below = 60          # (Google: 60 acceptable)
-
-# [provenance]
-# require_checked = "warn"  # report commits made without the clerk's git hooks
-# platform_committers = ["noreply@github.com"]   # web commits: named in a note, not reported
 
 # [deps]
 # pypi_url = "https://artifactory.example.gov.uk/api/pypi/pypi"   # your package mirror

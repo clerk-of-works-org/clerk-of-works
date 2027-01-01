@@ -1,0 +1,19 @@
+description = "A commit made without the hooks is named in CI, with the setting that clerk init writes, and fails nothing"
+kind = "branch"
+expect = [{ rule = "unchecked-commit", message_contains = "1 commit has no Clerk-Checked line", severity = "notice" }]
+
+[before]
+".clerk/config.toml" = """
+[checks]
+ci_fail_on = "warn"
+
+[provenance]
+require_checked = "notice"
+"""
+
+[after]
+"docs/setup.md" = """
+# Setup
+
+Run the installer, then sign in.
+"""

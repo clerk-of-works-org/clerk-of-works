@@ -89,12 +89,14 @@ RULES: dict[str, dict[str, str]] = {
         "address is in [provenance] platform_committers (GitHub's web editor by default), is "
         "named in a note instead.",
         "why": "Agent hosts and fresh clones often run without the clerk's git hooks, and "
-        "nothing else says so. Then the local checks were probably skipped for that commit. "
-        "It is a signal, not a control: anyone can type the line or set a committer address.",
-        "fix": "Install the clerk's git hooks (`clerk init` or `mise run hooks`) and make the "
-        "commit again: an acceptance does not clear this, and is shown as a claim. Keep commit "
-        "messages when squash merging, or the mark is lost. Turn on with [provenance] "
-        "require_checked.",
+        "nothing else says so. Then the local checks probably did not run on that commit. Git "
+        "itself starts no such hook for some reverts, so an honest one can lack the line too. It "
+        "is a signal, not proof: anyone can type the line or set a committer address.",
+        "fix": "If the hook should have run, install it (`clerk init` or `mise run hooks`). At "
+        "`warn` or `block`, then make the commit again, unless it is a revert: a person reviews "
+        "that. An acceptance does not clear this, and is shown as a claim. Keep commit messages "
+        "when squash merging, or the mark is lost. Set with [provenance] require_checked: "
+        "`notice`, which `clerk init` writes, names the commits and fails nothing.",
     },
     "change-size": {
         "what": "More changed lines than the team's limit (default: warn above 400, block above "
