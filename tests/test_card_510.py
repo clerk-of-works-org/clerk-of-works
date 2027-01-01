@@ -307,7 +307,8 @@ class TestCard(unittest.TestCase):
             self.commit(repo, "change")
             code, said = clerk(repo, "check", "--base", "base", "--format", "json", ci=True)
             self.assertEqual(code, 1, said)
-            (found,) = json.loads(said[said.index("{") : said.rindex("}") + 1])["findings"]
+            listed = json.loads(said[said.index("{") : said.rindex("}") + 1])["findings"]
+            (found,) = [f for f in listed if f["rule"] != "unchecked-commit"]
             self.commit(repo, f"x\n\nClerk-Accepted: {found['fingerprint']} {found['rule']} (y)")
             code, said = clerk(repo, "check", "--base", "base", ci=True)
             self.assertEqual(code, 0, said)

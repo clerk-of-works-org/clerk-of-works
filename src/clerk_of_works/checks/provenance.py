@@ -1,10 +1,11 @@
 """Commits a branch adds that the clerk's commit hook never saw (#214).
 
 The commit-msg hook adds `Clerk-Checked: <version>` to every commit it sees. A
-commit without it was made where the hook was not installed or was skipped, so
-the local checks probably did not run on it. A signal, not proof: the line can
-be typed. Merge commits and `[bot]` accounts are skipped; agent identities are
-not, because their commits are the ones most often made without the hooks.
+commit without it was made where the hook was not installed, was skipped, or was
+not started by git, as for some reverts, so the local checks probably did not run
+on it. A signal, not proof: the line can be typed. Merge commits and `[bot]` accounts
+are skipped; agent identities are not, because their commits are the ones most often
+made without the hooks.
 A commit that changes no files, or whose committer is a hosting platform's web
 address, is not a finding but is named in a note (#305): anyone can set a
 committer address, so the note keeps those commits visible.
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 from clerk_of_works import git, trailers
 from clerk_of_works.config import Config
-from clerk_of_works.findings import Finding
+from clerk_of_works.findings import NOTICE, Finding
 from clerk_of_works.git import FileChange
 
 # With `-z` every field ends in NUL, which no commit can hold, so a message cannot
@@ -25,19 +26,37 @@ _LOG = ("log", "-z", "--no-merges", "--no-show-signature")
 _FORMAT = "--format=%H%x00%an%x00%ae%x00%ce%x00%B"
 _FIELDS = 5
 
+# What can be the cause, never what somebody did: git alone leaves the line out too (#575).
+_WHY = (
+    "The clerk's commit hook was not installed there, was skipped, or was not started by git, "
+    "as for some reverts and commits made on a website"
+)
+
 
 def check(changes: list[FileChange], config: Config) -> list[Finding]:
     del changes  # judged by the branch's commits, not its files
+    commits = [sha[:10] for sha, skipped in _unmarked(config) if not skipped]
+    if commits and config.severity("unchecked-commit") == NOTICE:
+        return [_notice(commits, config)]
     return [
         config.finding(
             "unchecked-commit",
-            f"commit {sha[:10]} has no {trailers.CHECKED_TRAILER} line, so the clerk's "
+            f"commit {commit} has no {trailers.CHECKED_TRAILER} line, so the clerk's "
             "commit hook did not check it",
             "install the clerk's git hooks: `clerk init` or `mise run hooks`",
         )
-        for sha, skipped in _unmarked(config)
-        if not skipped
+        for commit in commits
     ]
+
+
+def _notice(commits: list[str], config: Config) -> Finding:
+    """One for all: a notice is always listed in full, and one for each would bury the rest."""
+    have = "1 commit has" if len(commits) == 1 else f"{len(commits)} commits have"
+    return config.finding(
+        "unchecked-commit",
+        f"{have} no {trailers.CHECKED_TRAILER} line: {', '.join(commits)}. {_WHY}",
+        "if the hook should have run, install it with `clerk init`; a person reviews the commits",
+    )
 
 
 def skipped_note(config: Config) -> str:
