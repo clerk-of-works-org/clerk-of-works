@@ -223,7 +223,6 @@ class PipelineTests(unittest.TestCase):
         for check in RUNS[host]:
             self.assertIn(check, run.calls, f"card, Outcome: {check} did not run")
 
-    @unittest.expectedFailure
     def test_one_run_names_both_findings_of_the_trial(self):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -240,7 +239,6 @@ class PipelineTests(unittest.TestCase):
                 self.assertIn("dependency-missing", run.said, "card, Outcome")
                 self.assert_all_ran(host, run)
 
-    @unittest.expectedFailure
     def test_every_check_runs_whichever_of_them_fails(self):
         at = self.project({"app.py": "x = 1\n"})
         for host, checks in RUNS.items():
@@ -289,7 +287,6 @@ class PipelineTests(unittest.TestCase):
                         shown.pop("Workflow security", None)  # it needs no Clerk, so it can run
                     self.assertNotIn("passed", shown.values(), f"N2\n{shown}")
 
-    @unittest.expectedFailure
     def test_the_last_line_of_the_one_script_names_what_failed(self):
         at = self.project({"app.py": "x = 1\n"})
         for host in ("gitlab", "azure"):
@@ -315,7 +312,6 @@ class PipelineTests(unittest.TestCase):
                 self.assertIn("clerk: this push fails because", run.said, "card: both are said")
                 self.assertIn(f"{LAST_LINE}{names}\n", run.said, "card: both are said")
 
-    @unittest.expectedFailure
     def test_a_linter_that_a_person_switches_on_behaves_the_same(self):
         at = self.project({"app.py": "x = 1\n"})
         for host in FILES:
@@ -330,7 +326,6 @@ class PipelineTests(unittest.TestCase):
                     self.assertIn("ourlint", run.calls, "card: the linter did not run")
                     self.assert_all_ran(host, run)
 
-    @unittest.expectedFailure
     def test_the_lines_on_the_page_work(self):
         """The page's own script, run in place of a pipeline's, as a person would paste it."""
         at = self.project({"app.py": "x = 1\n"})
@@ -358,7 +353,6 @@ class PipelineTests(unittest.TestCase):
 
 
 class PageTests(unittest.TestCase):
-    @unittest.expectedFailure
     def test_the_page_says_what_to_change_by_hand(self):
         text = PAGE.read_text(encoding="utf-8")
         part = text.partition(HEADING)[2].partition("\n## ")[0]
