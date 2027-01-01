@@ -43,6 +43,8 @@ ANYWAY = "if: ${{ !cancelled() }}"
 LAST_LINE = "clerk: failed, or could not run: "
 PUSH = "the earlier commits of this push"
 STAYS = "Leave what follows `clerk scan` as it is"
+OLDER = "Clerk 0.11.0 and older"
+LINTER = "If you switched on your linter there, keep its line in the block"
 HEADING = "## Let every check run in a pipeline you already have"
 # Each would let a job pass although something in it failed.
 # How a GitLab pipeline from Clerk 0.11.0 ends, below the lines that the page replaces.
@@ -51,7 +53,7 @@ FORGIVES = ("continue-on-error", "continueOnError", "allow_failure")
 
 CLERK = f"""\
 echo "clerk $1" >> "$CALLS"
-case " $FAIL " in *" clerk-$1 "*) echo "no: clerk $1"; exit 1 ;; *" clerk "*) exit 127 ;; esac
+case " $FAIL " in *" clerk-$1 "*) echo "no: clerk $1"; exit 1 ;; esac
 case "$REAL" in *"$1"*) exec "{Path(sys.executable).as_posix()}" -m clerk_of_works "$@" ;; esac
 """
 PIP = 'case "$*" in *" $FAIL_PIP"*) [ -z "$FAIL_PIP" ] || { echo "no: pip"; exit 1; } ;; esac\n'
@@ -202,6 +204,21 @@ class PipelineTests(unittest.TestCase):
         self.assertGreaterEqual(len(steps), 3, "the test did not find the file's scripts")
         return Run(failed, steps, said, calls.read_text().splitlines())
 
+    def path_without_clerk(self) -> str:
+        """The PATH of a machine on which Clerk was never installed: all else is still there."""
+        folders = [str(self.home / "bin"), *os.environ["PATH"].split(os.pathsep)]
+        for n, folder in enumerate(folders):
+            if (Path(folder) / "clerk").exists():
+                rest = self.home / f"rest{n}"
+                rest.mkdir()
+                for tool in Path(folder).iterdir():
+                    if tool.name != "clerk":
+                        (rest / tool.name).symlink_to(tool)
+                folders[n] = str(rest)
+        path = os.pathsep.join(folders)
+        self.assertIsNone(shutil.which("clerk", path=path))
+        return path
+
     def assert_all_ran(self, host: str, run: Run) -> None:
         for check in RUNS[host]:
             self.assertIn(check, run.calls, f"card, Outcome: {check} did not run")
@@ -231,6 +248,8 @@ class PipelineTests(unittest.TestCase):
             if host == "github":
                 whens = [s.when for s in _steps(host, text) if s.name in CHECK_STEPS]
                 self.assertEqual(whens, [ANYWAY] * 4, "card, The fixed words")
+                whens = {s.name: s.when for s in _steps(host, text) if "always()" in s.when}
+                self.assertEqual(set(whens), {"Task summary", "Start of the push"}, "card, GitHub")
             for bad in checks:
                 with self.subTest(host, bad=bad):
                     run = self.run_it(host, at, text, FAIL=bad.replace(" ", "-"))
@@ -255,10 +274,11 @@ class PipelineTests(unittest.TestCase):
     def test_n2_a_check_that_could_not_run_is_not_shown_as_passed(self):
         at = self.project({"app.py": "x = 1\n"})
         (self.home / "empty").mkdir()
+        absent = {"FAIL_PIP": "clerk-of-works", "PATH": self.path_without_clerk()}
         for host in FILES:
             text = self.written(host)
             for what, where, told in (
-                ("Clerk is not installed", at, {"FAIL_PIP": "clerk-of-works", "FAIL": "clerk"}),
+                ("Clerk is not installed", at, absent),
                 ("nothing was checked out", self.home / "empty", {"REAL": "check deps scan"}),
             ):
                 with self.subTest(host, what=what):
@@ -287,6 +307,7 @@ class PipelineTests(unittest.TestCase):
             with self.subTest(host, scanner="none"):
                 run = self.run_it(host, at, text, FAIL_PIP="semgrep", FAIL="clerk-scan")
                 self.assertIn(f"{LAST_LINE}pip install semgrep, clerk scan\n", run.said)
+                self.assertIn("clerk scan", run.calls, "card: tried after a failed install too")
         for bad, names in (("clerk-deps", f"clerk deps, {PUSH}"), ("", PUSH)):
             with self.subTest("gitlab", push="with no known start", bad=bad):
                 run = self.run_it("gitlab", at, push=True, FAIL=bad)
@@ -344,7 +365,16 @@ class PageTests(unittest.TestCase):
         self.assertIn(ANYWAY, part, "card, The page: GitHub")
         for step in CHECK_STEPS:
             self.assertIn(f"`{step}`", part, "card, The page: each step that gets the line")
-        for word in ("GitLab", "Azure", "one script", "`BASE`", STAYS, LAST_LINE.strip()):
+        for word in (
+            "GitLab",
+            "Azure",
+            "one script",
+            "`BASE`",
+            STAYS,
+            OLDER,
+            LINTER,
+            LAST_LINE.strip(),
+        ):
             self.assertIn(word, part, "card, The page: how the hosts differ")
         lookup = text.partition("## Look up new packages")[2].partition("\n## ")[0]
         self.assertIn(ANYWAY, lookup, "card, The page: the step that it offers there")
