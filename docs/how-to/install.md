@@ -41,7 +41,7 @@ The clerk runs on Windows. Agent hooks differ by tool:
 
 ## Install it for an agent in the cloud
 
-An agent's session in the cloud starts on a new machine with a fresh clone. The agent's hooks are in the clone, but Clerk is not installed there, and neither are the git hooks. Until both are, **nothing guards that session**. Your pipeline still checks what the session pushes, if it runs Clerk.
+An agent's session in the cloud starts on a new machine with a fresh clone. The agent's hooks are in the clone, but Clerk is not installed there, and neither are the git hooks. Until Clerk is installed, **nothing guards that session**, and until the git hooks are there too, nothing checks its commits. Your pipeline still checks what the session pushes, if it runs Clerk.
 
 For Claude Code on the web:
 
