@@ -16,7 +16,7 @@ clerk init --init-git
 `--init-git` creates a git repository first, so every change an agent makes can be undone. Then:
 
 1. Open `AGENTS.md` and fill in how to run tests and lint, if the clerk could not work it out.
-2. Commit: `git add -A && git commit -m "Add Clerk of Works"`. This first commit prints a `protected-change` notice for several of the files that Clerk added. That is expected, and stops nothing.
+2. Commit: `git add -A && git commit -m "Add Clerk of Works"`. This first commit prints a `protected-change` notice for several of the files that Clerk added. That is expected, and stops nothing. With `--ci`, it may also warn on `change-size`, as Clerk's own files can come to more than 400 lines. That stops nothing either: do not split this commit.
 3. Start your agent and ask it to build something. The clerk steps in only when something is wrong.
 
 ## Add it to an existing project
@@ -123,6 +123,20 @@ The GitHub and Azure files name your main branch, so that a direct push to it is
 The GitLab and Azure templates have not yet been run on those platforms by this project. Their tests run each check script under the platform's shell, but check the result of your first run. The pipeline stays on the version of Clerk that wrote it: [Your pipeline](install.md#your-pipeline) says how to move to a newer one. Then [make the check required](make-the-check-required.md), or a failing check does not stop a merge. Before an agent pushes a branch, [keep your project's secrets from branches](keep-secrets-from-branches.md): Clerk cannot see how they are stored. See [Show findings in CI](show-findings-in-ci.md) for what each platform displays.
 
 A new config has `require_checked = "notice"` under `[provenance]`. The push and the pipeline then name each commit with no `Clerk-Checked` line, such as one made with `git commit --no-verify`, and fail nothing. It is not proof: anyone can type the line, and an honest revert can lack it. The pull request that first adds Clerk is not covered, as main's config judges. `clerk init` never changes a config you already have: `clerk doctor` says if this is off there, and what to write once everyone and the pipeline upgrade.
+
+## What is left for a person
+
+An agent can run `clerk init`, but it cannot finish the set-up. From then on Clerk refuses its edits of `AGENTS.md`, `.clerk/config.toml`, `CODEOWNERS` and the pipeline. That is intended: these files hold the rules that the agent works under. A person does the rest:
+
+1. **Check the commands in `AGENTS.md`**, and add what is missing. Clerk looks for one test command and one lint command. Add the others that your project has, such as a type check or a format check.
+2. **Set `window_tokens`** under `[context]` in `.clerk/config.toml` to the size of your model's context window. Clerk cannot see that size and assumes 200,000 tokens. If the window is larger, it tells the agent to stop too early.
+3. **Name an owner in `CODEOWNERS`**, if you want your code host to ask somebody to review changes to these files.
+4. **[Make the check required](make-the-check-required.md)**, or a failing check does not stop a merge.
+
+**If your main branch already has Clerk's settings**, with `ci_fail_on = "warn"`, a change that adds more than 400 lines of Clerk's own files fails on `change-size` in CI. Setting up three agents and the GitHub pipeline at once does that. Do it in two pull requests, and merge the first before you start the second:
+
+1. One agent and the pipeline: `clerk init --agents claude --ci github`
+2. The other agents: `clerk init --agents kiro,copilot`
 
 ## Apply UK public sector standards
 

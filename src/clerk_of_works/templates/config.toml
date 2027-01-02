@@ -26,8 +26,8 @@ test-weakening = "warn"
 todo-without-ticket = "warn"
 debug-statements = "warn"
 agents-md-size = "warn"
-# In CI, warnings fail pull requests too, for the lines a change adds. Local commits
-# stay gentle. Set to "block" if your team wants only blocking findings to fail.
+# In CI, warnings fail pull requests too, for what a change adds or takes out. Local
+# commits stay gentle. Set to "block" if your team wants only blocking findings to fail.
 ci_fail_on = "warn"
 
 [team]
