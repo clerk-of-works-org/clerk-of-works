@@ -36,8 +36,8 @@ CHECK_THESE = (
 SET_HEAD = "git remote set-head {} --auto"
 TOLD = (
     "run `git remote set-head {0} --auto` (fails if the remote is empty), then `clerk doctor`."
-    " If it still says this, a person changes the file if `main` is wrong, or sets"
-    ' `base = "main"` under `[team]` in .clerk/config.toml if it is right'
+    " If it still says this, a person changes the file if `{1}` is wrong, or sets"
+    ' `base = "{1}"` under `[team]` in .clerk/config.toml if it is right'
 )
 DOES = "only for what the change itself does, such as a line it adds or an assertion it takes out"
 PERSON = "## What is left for a person"
@@ -163,6 +163,21 @@ class CardTests(unittest.TestCase):
                 self.assertEqual(code, 1 if want else 0, "N2: what fails is as today")
                 lines = [x for x in out.splitlines() if "arnings fail this check" in x]
                 self.assertEqual(lines, [want] if want else [], "card, What makes warnings fail")
+        for settings, args, want in (
+            ('fail_on = "warn"\n', (), FAILS.format("fail_on")),
+            ("", ("--strict",), STRICT),
+        ):
+            for how in ("--staged", "--worktree"):
+                with self.subTest("before a commit", args=args, how=how):
+                    project = Project(self)
+                    project.commit({CONFIG: f"[checks]\n{settings}", "test_a.py": tests})
+                    (project.at / "test_a.py").write_text("def test_a():\n    assert 1\n")
+                    (project.at / "app.py").write_text("y = 1\n")
+                    if how == "--staged":
+                        project.git("add", "-A")
+                    code, out = project.clerk("check", how, *args)
+                    self.assertEqual(code, 1, "N2")
+                    self.assertIn(want, out.splitlines(), "N2: it still says why")
 
     @unittest.expectedFailure
     def test_6_init_does_not_say_that_ci_is_left_alone_and_then_add_a_pipeline(self):
@@ -208,7 +223,9 @@ class CardTests(unittest.TestCase):
         other.git("init", "-q", "--bare", "-b", "main", str(other.top / "away.git"))
         other.git("remote", "add", "up", str(other.top / "away.git"))
         other.git("push", "-q", "-u", "up", "main")
-        self.assertIn(TOLD.format("up"), other.init("--ci", "github"), "card: the branch's remote")
+        self.assertIn(
+            TOLD.format("up", "main"), other.init("--ci", "github"), "card: the branch's remote"
+        )
         project = Project(self)
         away = str(project.top / "away.git")
         project.git("init", "-q", "--bare", "-b", "main", away)
@@ -216,16 +233,33 @@ class CardTests(unittest.TestCase):
         project.git("push", "-q", "origin", "main")
         for said in (project.init("--ci", "github"), project.clerk("doctor")[1]):
             [line] = [x for x in said.splitlines() if "could not tell your main branch" in x]
-            self.assertTrue(line.endswith(TOLD.format("origin")), f"card, The main branch: {line}")
+            self.assertTrue(
+                line.endswith(TOLD.format("origin", "main")), f"card, The main branch: {line}"
+            )
         project.git("remote", "set-head", "origin", "--auto")
         self.assertNotIn("could not tell", project.clerk("doctor")[1])
         project.git("branch", "-m", "main", "trunk")
         project.git("push", "-q", "origin", "trunk")
+        self.assert_names_the_file_s_branch()
         project.git("remote", "set-head", "origin", "trunk")
         [line] = [x for x in project.clerk("doctor")[1].splitlines() if "is `trunk`" in x]
         self.assertIn(
             "is `trunk`; if that is wrong, change the file; if it is right", line, "as today"
         )
+
+    def assert_names_the_file_s_branch(self):
+        """A pipeline that names `trunk`, in a clone where git no longer says which is main."""
+        project = Project(self)
+        project.git("branch", "-m", "main", "trunk")
+        project.commit({CONFIG: "[checks]\n"})
+        project.git("init", "-q", "--bare", "-b", "trunk", str(project.top / "away.git"))
+        project.git("remote", "add", "origin", str(project.top / "away.git"))
+        project.git("push", "-q", "origin", "trunk")
+        project.git("remote", "set-head", "origin", "trunk")
+        project.init("--ci", "github")
+        project.git("remote", "set-head", "origin", "--delete")
+        said = project.clerk("doctor")[1]
+        self.assertIn(TOLD.format("origin", "trunk"), said, "card, The main branch: the name")
 
     def test_n1_an_agent_still_may_not_edit_what_is_left_for_a_person(self):
         project = Project(self)
@@ -246,6 +280,22 @@ class CardTests(unittest.TestCase):
         self.assertEqual(config["checks"]["ci_fail_on"], "warn")
         project.git("add", "-A")
         self.assertIn("[warn] change-size", project.clerk("check", "--staged")[1], "decision 2")
+        # The way round that the page gives where main has the settings already.
+        for steps, want in (
+            ((("claude,kiro,copilot", "--ci", "github"),), [1]),
+            ((("claude", "--ci", "github"), ("kiro,copilot",)), [0, 0]),
+        ):
+            project, codes = Project(self), []
+            project.commit({CONFIG: '[checks]\nci_fail_on = "warn"\n'})
+            for n, (agents, *more) in enumerate(steps):
+                project.git("checkout", "-q", "-b", f"step{n}")
+                self.assertEqual(project.clerk("init", "--agents", agents, *more)[0], 0)
+                project.git("add", "-A")
+                project.git("commit", "-q", "-m", "set-up")
+                codes.append(project.clerk("check", "--base", "main", CI="true")[0])
+                project.git("checkout", "-q", "main")
+                project.git("merge", "-q", "--ff-only", f"step{n}")
+            self.assertEqual(codes, want, "card, The pages: in two pull requests")
 
     def test_n3_what_is_there_is_not_changed(self):
         project = Project(self)
@@ -284,7 +334,7 @@ class CardTests(unittest.TestCase):
         part = section("set-up-a-project.md", PERSON)
         for word in ("`AGENTS.md`", "`window_tokens`", f"`{CONFIG}`", "`CODEOWNERS`",
                      "make-the-check-required.md", "That is intended", "Clerk refuses its edits",
-                     "the pipeline", "fails on `change-size`", "accept the finding"):  # fmt: skip
+                     "the pipeline", "fails on `change-size`", "in two pull requests"):  # fmt: skip
             self.assertIn(word, part, "card, The pages: what is left for a person")
         page = (HOW_TO / "set-up-a-project.md").read_text(encoding="utf-8")
         self.assertIn("do not split this commit", page, "card, The pages: the size")
