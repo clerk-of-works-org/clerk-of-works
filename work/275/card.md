@@ -21,8 +21,8 @@ No limit on commits: 50 small ones took 0.8 seconds (now 0.3), 300 real ones 33 
 
 ## Decisions for Ryan
 **Approving takes the advice, (a), in all.**
-1. **More is blocked from the upgrade on: open branches with such a commit, and some pipelines that fetch little history.** (a) **Accept it,** and say so in the changelog. Clerk's own pipelines fetch everything. (b) Warn first: a leaked key then merges where warnings pass.
-2. **A harmless sample that looks like a key, in an earlier commit?** (a) **The comment that allows a secret, added to the same line later, clears it,** and is listed for review, as today. Worse: JSON and `.env` cannot hold that comment, and rewording is no longer enough: the branch is made again, or main allows the file. In a commit message, only a new branch helps. (b) Nothing clears it: each forgotten comment costs a branch.
+1. **More is blocked from the upgrade on: open branches with such a commit, and some pipelines that fetch little history.** (a) **Accept it;** the changelog says so. Clerk's own pipelines fetch everything. (b) Warn first: a leaked key then merges where warnings pass.
+2. **A harmless sample that looks like a key, in an earlier commit?** (a) **The comment that allows a secret, added to the same line later, clears it,** and is listed for review. Worse: JSON and `.env` cannot hold that comment, and rewording is no longer enough: the branch is made again, or main allows the file. In a commit message, only a new branch helps. (b) Nothing clears it: each forgotten comment costs a branch.
 3. **Messages of tags?** (a) **Left out, and the page says so.** Worse: a key there is still pushed with nothing said. (b) Read them at the push, as CI never sees them: another build.
 
 ## What this cannot do
