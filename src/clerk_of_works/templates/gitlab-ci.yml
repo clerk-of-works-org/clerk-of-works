@@ -54,21 +54,28 @@ clerk:
         esac
       fi
       clerk check --base "$BASE" --format codequality > gl-code-quality-report.json || true
+      # Each check runs even if an earlier one failed, so that one run tells everything.
+      # What failed is kept in "failed", and fails the job at the end.
+      failed=""
       # Warnings fail here too when [checks] ci_fail_on = "warn" in .clerk/config.toml.
-      clerk check --base "$BASE"
+      clerk check --base "$BASE" || failed="$failed, clerk check"
       # Looks up each added package, so it needs the network. Fails on one that does not
       # exist or was not looked up. Private packages: [deps] known in .clerk/config.toml.
-      clerk deps --base "$BASE"
+      clerk deps --base "$BASE" || failed="$failed, clerk deps"
       # Your project's own linter and type checker catch what the clerk does not, such
       # as type errors. Uncomment once this job installs your project's tools:
-      # __PROJECT_LINT__
+      # __PROJECT_LINT__ || failed="$failed, your linter"
       # Security analysis of the changed lines with Semgrep's OWASP rules.
-      pip install --quiet semgrep==1.189.0
-      clerk scan --base "$BASE"
-      # Last, so that everything above has still checked the last commit.
+      pip install --quiet semgrep==1.189.0 || failed="$failed, pip install semgrep"
+      clerk scan --base "$BASE" || failed="$failed, clerk scan"
+      # After the checks, so that they have still checked the last commit.
       if [ -n "$push_unknown" ]; then
         echo "clerk: this push fails because the commit from before it is not known here."
         echo "How to check its earlier commits by hand is at the top of this script's log."
+        failed="$failed, the earlier commits of this push"
+      fi
+      if [ -n "$failed" ]; then
+        echo "clerk: failed, or could not run: ${failed#, }"
         exit 1
       fi
   after_script:

@@ -57,18 +57,25 @@ steps:
         echo "##vso[task.logissue type=warning]clerk: only the last commit is checked, as Azure does not say where a push began"
       fi
       clerk check --base "$BASE" --format sarif > "$(Build.ArtifactStagingDirectory)/clerk.sarif" || true
+      # Each check runs even if an earlier one failed, so that one run tells everything.
+      # What failed is kept in "failed", and fails the job at the end.
+      failed=""
       # Warnings fail here too when [checks] ci_fail_on = "warn" in .clerk/config.toml.
-      clerk check --base "$BASE"
+      clerk check --base "$BASE" || failed="$failed, clerk check"
       # Looks up each package that the change adds, so it needs the network. It fails on
       # one that does not exist, and on one it could not look up. For a private package,
       # see [deps] known in .clerk/config.toml.
-      clerk deps --base "$BASE"
+      clerk deps --base "$BASE" || failed="$failed, clerk deps"
       # Your project's own linter and type checker catch what the clerk does not, such
       # as type errors. Uncomment once this job installs your project's tools:
-      # __PROJECT_LINT__
+      # __PROJECT_LINT__ || failed="$failed, your linter"
       # Security analysis of the changed lines with Semgrep's OWASP rules.
-      pip install --quiet semgrep==1.189.0
-      clerk scan --base "$BASE"
+      pip install --quiet semgrep==1.189.0 || failed="$failed, pip install semgrep"
+      clerk scan --base "$BASE" || failed="$failed, clerk scan"
+      if [ -n "$failed" ]; then
+        echo "clerk: failed, or could not run: ${failed#, }"
+        exit 1
+      fi
     displayName: Check changes
   # Task summary appears as an uploaded summary attachment on the build page.
   # The task id is detected from the branch's .clerk/state/ changes.

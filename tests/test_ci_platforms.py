@@ -109,7 +109,7 @@ class PipelineTemplateTests(unittest.TestCase):
         for name in ("gitlab-ci.yml", "azure-pipelines.yml"):
             text = setup.template(name)
             report = text.index("|| true")
-            self.assertIn('clerk check --base "$BASE"\n', text[report:])
+            self.assertIn('clerk check --base "$BASE" || ', text[report:])
 
 
 TEMPLATES = ("github-workflow.yml", "gitlab-ci.yml", "azure-pipelines.yml")
