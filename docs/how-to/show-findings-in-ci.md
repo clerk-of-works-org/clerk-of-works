@@ -79,6 +79,7 @@ GitHub, as a step of its own. If the start of a push is not known, it compares w
 
 ```yaml
 - name: Package lookup
+  if: ${{ !cancelled() }}
   env:
     BASE_REF: ${{ github.base_ref }}
     PUSH_BEFORE: ${{ github.event.before }}
@@ -94,6 +95,37 @@ GitHub, as a step of its own. If the start of a push is not known, it compares w
 ```
 
 GitLab and Azure, in the script that runs `clerk check --base "$BASE"`: `clerk deps --base "$BASE"`.
+
+## Let every check run in a pipeline you already have
+
+In a pipeline from Clerk 0.11.0 and older, the first check that fails keeps the later ones from running. You mend one thing, and only then meet the next. New pipelines run every check, and still fail if any of them failed. Clerk never rewrites a pipeline that is there, so change yours by hand.
+
+**GitHub.** Add this line to each of the steps `Check changes`, `Package lookup`, `Security scan` and `Workflow security`, and to the step that runs your linter, if it is in the same job:
+
+```yaml
+if: ${{ !cancelled() }}
+```
+
+Never use `continue-on-error` for this: the job would then pass although a check failed.
+
+**GitLab and Azure.** All checks are in one script there, so they show one result. The last line of the script's log names what failed, after `clerk: failed, or could not run:`. Put these lines in place of those from the second `clerk check` to `clerk scan`, indented like the lines they replace:
+
+```sh
+failed=""
+clerk check --base "$BASE" || failed="$failed, clerk check"
+clerk deps --base "$BASE" || failed="$failed, clerk deps"
+pip install --quiet semgrep==1.189.0 || failed="$failed, pip install semgrep"
+clerk scan --base "$BASE" || failed="$failed, clerk scan"
+if [ -n "$failed" ]; then
+  echo "clerk: failed, or could not run: ${failed#, }"
+  exit 1
+fi
+```
+
+- Leave what follows `clerk scan` as it is. On GitLab, it fails a push whose start is not known.
+- If you switched on your linter there, keep its line in the block, before the last `if`, and end it with `|| failed="$failed, your linter"`.
+- The lines need `BASE`, which the script from `clerk init` sets further up.
+- A pipeline from Clerk 0.10.0 and older has no `clerk deps` and no `Package lookup` step. The block adds that check, so read [Look up new packages](#look-up-new-packages) first, or leave its line out.
 
 ## Make warnings fail pull requests
 

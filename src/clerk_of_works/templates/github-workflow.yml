@@ -55,8 +55,11 @@ jobs:
           else
             pip install --quiet "$CLERK_PACKAGE"
           fi
+      # Each check runs even if an earlier step failed, so that one run tells everything. The
+      # job still fails if any of them does. A run that a newer push cancels does stop.
       # Warnings fail here too when [checks] ci_fail_on = "warn" in .clerk/config.toml.
       - name: Check changes
+        if: ${{ !cancelled() }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
             base="origin/$BASE_REF"
@@ -70,6 +73,7 @@ jobs:
       # Looks up each added package, so it needs the network. Fails on one that does not
       # exist or was not looked up. Private packages: [deps] known in .clerk/config.toml.
       - name: Package lookup
+        if: ${{ !cancelled() }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
             base="origin/$BASE_REF"
@@ -83,11 +87,13 @@ jobs:
       # as type errors. Uncomment once this job installs your project's tools, or run
       # them in your existing pipeline.
       # - name: Project lint
+      #   if: ${{ !cancelled() }}
       #   run: __PROJECT_LINT__
       # Security analysis of the changed lines with Semgrep's OWASP rules.
       # High-severity issues fail the build. For local rule files on a locked-down network, see
       # https://clerk-of-works-org.github.io/clerk-of-works/how-to/work-on-a-restricted-network/
       - name: Security scan
+        if: ${{ !cancelled() }}
         run: |
           pip install --quiet semgrep==1.189.0
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -118,6 +124,7 @@ jobs:
       # workflows never block you. To check them all once: pip install zizmor,
       # then zizmor .github/workflows
       - name: Workflow security
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
