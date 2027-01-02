@@ -410,11 +410,18 @@ def guard_loop(event: Event, config: Config, state: SessionState) -> list[Findin
     ]
 
 
+_WINDOW = (
+    "If your model's window is larger, ask a person to set `window_tokens` under `[context]` in"
+    " .clerk/config.toml."
+)
+
+
 def context_advice(event: Event, config: Config, state: SessionState) -> str:
     ctx = config.section("context")
     state.estimated_chars += len(json.dumps(event.tool_input, default=str)) + len(event.tool_output)
     used = tokens_from_transcript(event.transcript_path) or estimated_tokens(state)
-    ratio = used / ctx["window_tokens"]
+    window = ctx["window_tokens"]
+    ratio = used / window
     messages = {
         "stop": "Stop now: write a handoff note (`clerk task log`) and end the session; "
         "the next session resumes from task state.",
@@ -422,13 +429,17 @@ def context_advice(event: Event, config: Config, state: SessionState) -> str:
         "or start a fresh session.",
         "advisory": "Finish the current step before starting anything large.",
     }
+    # Clerk cannot see the model's window. Any other number is a person's choice.
+    unset = window == config_mod.DEFAULTS["context"]["window_tokens"]
+    hint = f" {_WINDOW}" if unset else ""
     for level in ("stop", "warning", "advisory"):
         if ratio >= ctx[level]:
             if level in state.levels_fired:
                 return ""
             state.levels_fired.append(level)
             pct = round(ratio * 100)
-            return f"clerk: context about {pct}% full ({used // 1000}k tokens). {messages[level]}"
+            size = f"{used // 1000}k of {window // 1000}k tokens"
+            return f"clerk: context about {pct}% full ({size}). {messages[level]}{hint}"
     return ""
 
 

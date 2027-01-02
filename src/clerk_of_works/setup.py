@@ -198,7 +198,7 @@ def detect_profile(root: Path) -> tuple[str, str]:
         return "C", "no git repository yet"
     found = [name for name, rel in CI_FILES.items() if (root / rel).exists()]
     if found:
-        return "A", f"uses {', '.join(found)}; your CI is left alone"
+        return "A", f"uses {', '.join(found)}; your own pipeline files are not changed"
     return "B", "no CI found"
 
 
@@ -451,6 +451,13 @@ def _with_added(text: str, added: str) -> str:
     return text + (first + added).replace("\n", line_end)
 
 
+_FILL_IN = "<!-- Fill in: how to install, run, test and lint this project. -->"
+_CHECK_THESE = (
+    "<!-- Check these two, and add what else this project has: how to install and run it,"
+    " a type check, a format check. -->"
+)
+
+
 def _agents_md(root: Path) -> Action:
     """What to do with AGENTS.md. One to leave brings its text, if a pack may be listed in it."""
     current = _read_hook(root / "AGENTS.md")
@@ -463,6 +470,8 @@ def _agents_md(root: Path) -> Action:
                 text = text.replace("(add your test command)", f"`{commands.test}`")
             if commands.lint:
                 text = text.replace("(add your lint command)", f"`{commands.lint}`")
+            if commands.test and commands.lint:
+                text = text.replace(_FILL_IN, _CHECK_THESE)
             note = f"{commands.stack} commands filled in; check they are right"
         return Action("AGENTS.md", "create", note, text)
     items = _items(current)
@@ -1483,10 +1492,18 @@ def _push_gap(root: Path) -> Gap | None:
             why = f"{rel} names `{line[3]}`, and your main branch is `{branch}`"
         if branch and not main_branch.PLAIN.fullmatch(branch):
             why += ", which Clerk does not write there, as your code host may read it as a pattern"
+        setting = f"under `[team]` in {CONFIG_PATH.as_posix()}"
         then = f'if that is wrong, change the file; if it is right, set `base = "{line[3]}"`'
-        then += f" under `[team]` in {CONFIG_PATH.as_posix()}"
+        then += f" {setting}"
         if (remote := team.upstream_remote(root)) in git.run(root, "remote", check=False).split():
-            then += f", or run `git remote set-head {remote} --auto` (fails if the remote is empty)"
+            command = f"`git remote set-head {remote} --auto` (fails if the remote is empty)"
+            then += f", or run {command}"
+            if not branch:  # first what an agent may run, as it may not edit either file
+                then = (
+                    f"run {command}, then `clerk doctor`. If it still says this, a person changes"
+                    f' the file if `{line[3]}` is wrong, or sets `base = "{line[3]}"` {setting}'
+                    " if it is right"
+                )
         return Gap(PUSHES, ON_PUSH, why, then)
     return None
 

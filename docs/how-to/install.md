@@ -39,6 +39,30 @@ The clerk runs on Windows. Agent hooks differ by tool:
 
 `clerk doctor` tells you if anything is missing.
 
+## Install it for an agent in the cloud
+
+An agent's session in the cloud starts on a new machine with a fresh clone. The agent's hooks are in the clone, but Clerk is not installed there, and neither are the git hooks. Until both are, **nothing guards that session**. Your pipeline still checks what the session pushes, if it runs Clerk.
+
+For Claude Code on the web:
+
+1. Put this in the **Setup script** of the environment. The environment must be able to reach PyPI.
+
+    ```sh
+    pip install "clerk-of-works==<version>"
+    ```
+
+    - Use the version that `CLERK_PACKAGE` names in your pipeline. With another one, `clerk init` can change files that are committed.
+    - Install it outside a virtual environment, or the hooks may not find it. If the machine's Python refuses `pip`, take [another install method](#choose-an-install-method).
+    - Don't add `|| true`: a failed install should show.
+
+2. At the start of each session, ask the agent to run this. It adds the git hooks and says what is missing:
+
+    ```sh
+    clerk init && clerk doctor
+    ```
+
+Not tried: a real set-up script in the cloud, or the cloud sessions of other hosts.
+
 ## Update to a newer release
 
 1. Read what changed in the [changelog](https://github.com/clerk-of-works-org/clerk-of-works/blob/main/CHANGELOG.md).

@@ -35,7 +35,7 @@ from clerk_of_works import (
     update,
 )
 from clerk_of_works.checks import files, launcher, provenance, secrets
-from clerk_of_works.config import Config, available_packs, find_root, load, merged
+from clerk_of_works.config import CONFIG_PATH, Config, available_packs, find_root, load, merged
 from clerk_of_works.findings import (
     ACCEPTED,
     NOT_CHECKED,
@@ -303,6 +303,15 @@ def _fail_on(config, strict: bool, mode: str) -> str:
     return "warn" if warn or (in_ci and checks_config["ci_fail_on"] == "warn") else "block"
 
 
+def _why_warnings_fail(strict: bool, config: Config) -> str:
+    """What makes them fail, in the order that `_fail_on` asks in."""
+    if strict:
+        return "Strict mode: warnings fail this check."
+    name = "fail_on" if config.section("checks")["fail_on"] == "warn" else "ci_fail_on"
+    where = f"under `[checks]` in {CONFIG_PATH.as_posix()}"
+    return f'Warnings fail this check: `{name} = "warn"` {where}.'
+
+
 def _change_counts(changes: list[git.FileChange]) -> tuple[int, int]:
     """How many files and added lines were checked: not those that git holds a stand-in for,
     nor a submodule. Right only after the checks ran, as they can find a stand-in."""
@@ -488,7 +497,7 @@ def _print_findings(
         blocking = [f.rule for f in findings if fails(f, "block") and f.rule != NOT_CHECKED]
         _print_exception_hints(blocking, report.config)
     if has_blocking(findings, report.fail_on) and not has_blocking(findings):
-        print("Strict mode: warnings fail this check.")
+        print(_why_warnings_fail(args.strict, report.config))
     print(f"Finding wrong? Report it: {REPORT_URL}")
 
 

@@ -110,7 +110,6 @@ class CardTests(unittest.TestCase):
         found = re.search(r"clerk: context about .*?(?=\\n|\"\}|\n|$)", said)
         return found[0] if found else ""
 
-    @unittest.expectedFailure
     def test_2_the_context_warning_names_the_size_it_assumes_and_the_setting(self):
         project = Project(self)
         project.init()
@@ -135,7 +134,6 @@ class CardTests(unittest.TestCase):
         self.assertIn("87% full (348k of 400k tokens). Stop now", said, "card, Context, N2")
         self.assertNotIn("window_tokens", said, "card, Context: a person has set it")
 
-    @unittest.expectedFailure
     def test_5_the_line_on_warnings_names_what_makes_them_fail(self):
         main, own = 'ci_fail_on = "warn"\n', 'fail_on = "warn"\n'
         for settings, args, ci, want in (
@@ -179,7 +177,6 @@ class CardTests(unittest.TestCase):
                     self.assertEqual(code, 1, "N2")
                     self.assertIn(want, out.splitlines(), "N2: it still says why")
 
-    @unittest.expectedFailure
     def test_6_init_does_not_say_that_ci_is_left_alone_and_then_add_a_pipeline(self):
         project = Project(self)
         mine = {".github/workflows/ours.yml": "name: ours\n"}
@@ -194,7 +191,6 @@ class CardTests(unittest.TestCase):
             f"info set-up: uses GitHub Actions; {NOT_CHANGED}", project.clerk("doctor")[1]
         )
 
-    @unittest.expectedFailure
     def test_7_agents_md_does_not_ask_to_fill_in_what_is_filled_in(self):
         for name, files, want, other in (
             ("both", {"pyproject.toml": FILLED}, CHECK_THESE, FILL_IN),
@@ -212,7 +208,6 @@ class CardTests(unittest.TestCase):
                     self.assertIn("- Test: `pytest`\n- Lint: `ruff check .`\n", text)
                 self.assertIn("clerk wrote it, and its rules are in it", project.init(), "N3")
 
-    @unittest.expectedFailure
     def test_8_the_command_that_an_agent_may_run_comes_first_and_works(self):
         alone = Project(self)
         alone.git("branch", "work")
@@ -308,7 +303,6 @@ class CardTests(unittest.TestCase):
         for name in (CONFIG, ".github/workflows/clerk.yml"):
             self.assertEqual((project.at / name).read_text(encoding="utf-8"), files[name])
 
-    @unittest.expectedFailure
     def test_9_the_steps_for_a_session_in_the_cloud_work_in_a_fresh_clone(self):
         part = section("install.md", CLOUD)
         self.assertTrue(part, "card, The pages: a session in the cloud")
@@ -329,7 +323,6 @@ class CardTests(unittest.TestCase):
         self.assertIn("clerk", (project.at / ".git/hooks/pre-commit").read_text())
         self.assertEqual(project.git("status", "--porcelain"), "", "card: changes no such file")
 
-    @unittest.expectedFailure
     def test_1_2_3_4_the_pages_say_it(self):
         part = section("set-up-a-project.md", PERSON)
         for word in ("`AGENTS.md`", "`window_tokens`", f"`{CONFIG}`", "`CODEOWNERS`",
