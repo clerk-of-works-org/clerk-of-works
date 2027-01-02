@@ -330,7 +330,6 @@ class Card275(unittest.TestCase):
     @until_built
     def test_the_pages_say_what_is_covered(self):
         page = (HERE / "docs/explanation/threat-model.md").read_text(encoding="utf-8")
-        self.assertNotIn("may not name a key that is already taken out", page, "card, The pages")
         limit = next(x for x in page.splitlines() if x.startswith("7. **To find every secret.**"))
         for words in ("each commit", "commit message", "tag", "treat it as leaked and change it"):
             self.assertIn(words, limit, "card, The pages: the limit")
@@ -338,6 +337,11 @@ class Card275(unittest.TestCase):
             _, said = clerk(HERE, "explain", rule)
             self.assertIn("removing it in a further commit does not help", said, "card, The pages")
         readme = (HERE / "README.md").read_text(encoding="utf-8")
+        for name, text in (("the page", page), ("the README", readme)):
+            old = "may not name a key that is already taken out"
+            self.assertNotIn(old, text, f"card, The pages: {name}")
+        red = next(x for x in readme.splitlines() if x.startswith("**Red lines:**"))
+        self.assertIn("each commit and commit message", red, "card, The pages: the README")
         scanner = [line for line in readme.splitlines() if "maintained scanner" in line]
         self.assertEqual(len(scanner), 1, "card, The pages: the README, from #129")
         self.assertIn("best effort against mistakes", scanner[0], "card, The pages: the README")
