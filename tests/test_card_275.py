@@ -96,6 +96,14 @@ class Card275(unittest.TestCase):
             _, out = clerk(repo.root, "check", "--base", "main", "--format", form)
             self.assertIn(key, out, f"card, What it says: the commit is named in {form}")
             self.assertNotIn(FAKE_AWS_KEY, out, f"N1: the value is never printed, in {form}")
+        repo = self.branch()
+        repo.git("checkout", "-q", "main")
+        self.commit(repo, ".env", "A=1\n")
+        repo.git("checkout", "-q", "-b", "other")
+        filled = self.commit(repo, ".env", "A=2\n")
+        self.commit(repo, ".env", "A=1\n")
+        said = [f[4] for f in self.judged(repo.root)[1]]
+        self.assertEqual(said, [f"{FORBIDDEN}, in commit {filled}"], "N2: other content is new")
 
     @until_built
     def test_a_key_that_is_still_there_stays_one_finding_with_the_right_advice(self):
@@ -117,17 +125,29 @@ class Card275(unittest.TestCase):
     @until_built
     def test_a_key_in_a_commit_message_is_named_and_no_marker_counts_there(self):
         repo = self.branch()
-        first = self.commit(repo, "a.md", "a\n", f"Say more\n\nIt used {FAKE_AWS_KEY}")
+        first = self.commit(
+            repo, "a.md", "a\n", f"Say more\n\nIt used {FAKE_AWS_KEY}\nand {FAKE_GITHUB_TOKEN}"
+        )
         second = self.commit(repo, "b.md", "b\n", f"Use {FAKE_GITHUB_TOKEN} # {MARKER}")
         self.commit(repo, "c.md", "c\n", f"Say that {NAMED} is no known format")
+        repo.git("checkout", "-q", "main")
+        self.commit(repo, "d.md", "d\n")
+        repo.git("checkout", "-q", "feature")
+        repo.git("merge", "-q", "-m", f"Merge main with {FAKE_AWS_KEY}", "main")
+        merge = repo.git("rev-parse", "HEAD").strip()[:10]
         code, found, out = self.judged(repo.root)
         said = {(f[2], f[4], f[5]) for f in found}
         where = "(value withheld) in line {} of the message of commit {}"
         expected = {
             ("", f"possible {kind} {where.format(n, sha)}", LEAKED.format(f"commit {sha}"))
-            for kind, n, sha in (("AWS access key", 3, first), ("GitHub token", 1, second))
+            for kind, n, sha in (
+                ("AWS access key", 3, first),
+                ("GitHub token", 4, first),
+                ("GitHub token", 1, second),
+                ("AWS access key", 1, merge),
+            )
         }
-        self.assertEqual(said, expected, "card, Commit messages")
+        self.assertEqual(said, expected, "card, Commit messages: each line, and a merge's too")
         self.assertEqual(code, 1, "card, Commit messages: they block")
         self.assertNotIn(FAKE_GITHUB_TOKEN, out, "N1")
 
@@ -156,6 +176,13 @@ class Card275(unittest.TestCase):
             for name, text in (("old.py", KEY), (".env", "A=1\n")):
                 self.commit(repo, name, None)
                 self.commit(repo, name, text)
+            self.assertEqual(self.judged(repo.root)[:2], (0, []), "N2")
+        with self.subTest("a commit of main that the branch picked and took out again"):
+            repo.git("checkout", "-q", "main")
+            self.commit(repo, "newest.py", KEY)
+            repo.git("checkout", "-q", "feature")
+            repo.git("cherry-pick", "main")
+            self.commit(repo, "newest.py", None)
             self.assertEqual(self.judged(repo.root)[:2], (0, []), "N2")
         with self.subTest("a move, where a person turned renames off"):
             repo.git("config", "diff.renames", "false")
@@ -310,6 +337,10 @@ class Card275(unittest.TestCase):
         for rule in ("secrets", "forbidden-files"):
             _, said = clerk(HERE, "explain", rule)
             self.assertIn("removing it in a further commit does not help", said, "card, The pages")
+        readme = (HERE / "README.md").read_text(encoding="utf-8")
+        scanner = [line for line in readme.splitlines() if "maintained scanner" in line]
+        self.assertEqual(len(scanner), 1, "card, The pages: the README, from #129")
+        self.assertIn("best effort against mistakes", scanner[0], "card, The pages: the README")
         checks = (HERE / "docs/reference/checks.md").read_text(encoding="utf-8")
         _, head, part = checks.partition("\n### A key in an earlier commit\n")
         self.assertTrue(head, "card, The pages: the part is there")
