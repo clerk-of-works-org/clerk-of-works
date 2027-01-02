@@ -76,6 +76,12 @@ Steps for a specific job, for when you already know what you want to do.
 
     Stop a merge when Clerk's check fails, on GitHub, GitLab and Azure DevOps.
 
+-   :lucide-key-round:{ .lg .middle } **[Keep secrets from branches](keep-secrets-from-branches.md)**
+
+    ---
+
+    Where to store a project's secrets, because an agent's branch can read a repository secret.
+
 -   :lucide-chart-line:{ .lg .middle } **[Record what the work took](record-what-the-work-took.md)**
 
     ---

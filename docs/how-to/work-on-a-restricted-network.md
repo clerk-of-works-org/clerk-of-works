@@ -64,7 +64,7 @@ The pipelines `clerk init --ci` creates install the clerk over HTTPS, which need
 
 1. Make a key pair just for this: `ssh-keygen -t ed25519 -N "" -C clerk-ci -f clerk-ci`.
 2. On your mirror of the repository, add `clerk-ci.pub` as a **deploy key**, with write access left off.
-3. In your project, add the contents of `clerk-ci` as a secret called `CLERK_SSH_KEY`: a repository secret on GitHub, a masked CI/CD variable on GitLab, or a secret pipeline variable on Azure DevOps.
+3. In your project, add the contents of `clerk-ci` as a secret called `CLERK_SSH_KEY`: a repository secret on GitHub, a masked CI/CD variable on GitLab, or a secret pipeline variable on Azure DevOps. Every branch can read it, so let it open nothing but that copy, and do not limit it to your main branch: see [Clerk's own key](keep-secrets-from-branches.md#clerks-own-key).
 4. Delete both key files from your machine.
 5. In the pipeline file, set `CLERK_REPO` to your copy, for example `github.com/your-org/clerk-of-works`. The copy needs the release tag that `CLERK_REF` names, such as `v<version>`.
 
