@@ -1290,6 +1290,13 @@ SKIPPED, BEFORE_PUSH = "Checks before a push are skipped", "checks before a push
 HOOKS = "Agent hooks may not find Clerk"
 BEFORE_COMMIT, IN_FRAMEWORK = "checks run before each commit", f"clerk hooks in {FRAMEWORK}"
 PIPELINE, CAN_FIND = "a pipeline runs clerk", "hooks can find clerk"
+# Always open, as no check can see it. Neither command may say or hint that a secret is safe.
+SECRETS = Gap(
+    "Secrets may be read by a branch",
+    "secrets that a branch can read",
+    "Clerk cannot see how your code host stores them",
+    f"read where to keep them: {PAGES}keep-secrets-from-branches/",
+)
 
 
 def _look(root: Path, ask: Callable[[Path], Gap | None], what: str, label: str) -> Gap | None:
@@ -1330,9 +1337,11 @@ def base_gap(root: Path) -> Gap | None:
 
 
 def gaps(root: Path, ci: str | None) -> list[Gap]:
-    """What `clerk init` ends with: the first fault in commits, merges, pushes and hooks."""
+    """What `clerk init` ends with: the first fault in commits, merges, pushes and hooks. With
+    ``ci`` also what Clerk cannot see of the secrets."""
     merges = merge_gap(root, ci) or _not_required(root)
-    found = (commit_gap(root), merges, push_gap(root), base_gap(root), find_gap(root))
+    unseen = SECRETS if ci else None
+    found = (commit_gap(root), merges, push_gap(root), base_gap(root), find_gap(root), unseen)
     return [g for g in found if g]
 
 
@@ -1691,6 +1700,7 @@ def _setup_status(root: Path, config: Config, setup_hint: str) -> list[str]:
     )
     lines.extend(_git_hook_status(root))
     lines.extend(_pipeline_status(root))
+    lines.extend([SECRETS.status("info")] if git.is_repo(root) else [])
     lines.extend(_version_status(root))
     lines.extend(_unchecked_status(root, config))
     return lines

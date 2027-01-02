@@ -206,7 +206,6 @@ class Card(unittest.TestCase):
 
 
 class CommandTests(Card):
-    @unittest.expectedFailure
     def test_init_with_a_pipeline_says_that_clerk_cannot_see_the_secrets(self):
         for host in ("github", "gitlab", "azure"):
             with self.subTest(host):
@@ -221,7 +220,6 @@ class CommandTests(Card):
                 said = self.clerk(self.project(), "init", "--agents", "claude", *more)
                 self.assertNotIn("ecrets may be", "\n".join(said), "card, What Clerk says")
 
-    @unittest.expectedFailure
     def test_n1_doctor_says_it_as_information_with_or_without_a_pipeline(self):
         flow = ".github/workflows/ci.yml"
         for setup, text in (
@@ -247,15 +245,12 @@ class CommandTests(Card):
 
 
 class PageTests(Card):
-    @unittest.expectedFailure
     def test_n1_the_steps_on_github(self):
         self.same_part("GitHub", "N1, N3 and card, The page: word for word")
 
-    @unittest.expectedFailure
     def test_n2_the_try_and_its_control(self):
         self.same_part("See that it holds", "N2 and card, The page: word for word")
 
-    @unittest.expectedFailure
     @unittest.skipUnless(SH, "needs a POSIX shell")
     def test_n2_the_try_tells_without_telling_the_value(self):
         lines = re.findall(r"^ +- run: (.*)$", read(PAGE), re.M)
@@ -268,21 +263,17 @@ class PageTests(Card):
                     )
                     self.assertEqual(done.stdout.decode(), says, "N2")
 
-    @unittest.expectedFailure
     def test_n3_the_other_hosts(self):
         for host in ("GitLab", "Azure DevOps"):
             with self.subTest(host):
                 self.same_part(host, "N3 and card, The page: word for word")
 
-    @unittest.expectedFailure
     def test_n4_clerks_own_key(self):
         self.same_part("Clerk's own key", "N4 and card, The page: word for word")
 
-    @unittest.expectedFailure
     def test_n1_the_page_holds_this_and_nothing_else(self):
         self.assertEqual(flat(read(PAGE)), flat(BODY), "N1 to N4 and card, The page: nothing added")
 
-    @unittest.expectedFailure
     def test_n3_the_page_on_what_clerk_protects_says_it_plainly(self):
         lines = [flat(ln) for ln in read(MODEL).splitlines() if ln.strip()]
         for held in HELD:
@@ -292,7 +283,6 @@ class PageTests(Card):
         digest = hashlib.sha256(others.encode()).hexdigest()
         self.assertEqual(digest, OTHERS, "card, The other pages: another line changed")
 
-    @unittest.expectedFailure
     def test_n1_the_other_pages_lead_there_and_promise_nothing(self):
         for name, line in LINES:
             with self.subTest(name=name, line=line[:40]):
