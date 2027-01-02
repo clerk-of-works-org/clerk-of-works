@@ -15,7 +15,7 @@ Someone who hasn't installed the clerk is not locked out: their hooks say it is 
 Decide together:
 
 - **Which packs apply**, for example `packs = ["uk-public-sector"]` for accessibility and government standards.
-- **Whether warnings fail CI.** `ci_fail_on = "warn"` under `[checks]` makes warnings fail in CI, but only on lines a pull request adds. New projects get this from `clerk init`. Set it to `"block"` if you only want blocking findings to fail CI.
+- **Whether warnings fail CI.** `ci_fail_on = "warn"` under `[checks]` makes warnings fail in CI, but only for what the change itself does, such as a line it adds or an assertion it takes out. New projects get this from `clerk init`. Set it to `"block"` if you only want blocking findings to fail CI.
 - **What is shared core.** List migrations, schemas and API contracts under `[paths] shared_core`. Agents need a person's `clerk approve <path>` before they change them, and teammates are warned when a branch touches them.
 - **Who is accountable.** Commits made with agent help get `AI-Assisted-By` and `Accountable-Human` trailers. If your git identity is shared or a bot, each person sets `CLERK_ACCOUNTABLE` to their own name. When you squash-merge, keep the commit messages in the squash commit's description: a squash that keeps only the title drops these lines from your main branch for good. Reports such as `clerk task summary` read the lines wherever a squash merge leaves them in the message.
 

@@ -359,7 +359,7 @@ DEFAULTS: dict[str, Any] = {
         # What fails a check: "block" findings only, or "warn" findings too (strict).
         "fail_on": "block",
         # In CI (the CI environment variable set) on a branch: "warn" makes warnings fail
-        # pull requests too, for the lines the change adds, while commits stay gentle.
+        # pull requests too, for what a change adds or takes out, while commits stay gentle.
         "ci_fail_on": "block",
         "ticket_pattern": r"([A-Z][A-Z0-9]+-\d+|#\d+|https?://\S+)",
     },
